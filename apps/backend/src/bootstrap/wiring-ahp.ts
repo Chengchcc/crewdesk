@@ -70,6 +70,15 @@ export function wireAhp(deps: AhpWiringDeps) {
         payload: JSON.stringify(action.payload),
         response: action.response === null ? null : JSON.stringify(action.response),
       })),
+    listConversationActions: async (conversationId) =>
+      (await agentRunPort.listActionsForConversation(conversationId)).reverse().map((action) => ({
+        actionId: action.actionId,
+        runId: action.runId,
+        kind: action.kind,
+        status: action.status,
+        payload: JSON.stringify(action.payload),
+        response: action.response === null ? null : JSON.stringify(action.response),
+      })),
     getRun: (runId) => agentRunPort.getRun(runId),
     listActiveRuns: (conversationId) =>
       agentRunPort.listRecentRunsForConversations([conversationId], 10 * 60_000).catch(() => []),

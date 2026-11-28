@@ -21,6 +21,7 @@ import { ArtifactCard } from "./ArtifactCard";
 import { DispatchTree } from "./DispatchTree";
 import { MessageBubble } from "./MessageBubble";
 import { ReasoningTrace } from "./ReasoningTrace";
+import { SettledAskCard } from "./SettledAskCard";
 import { TimelineApprovalCard } from "./TimelineApprovalCard";
 import { TimelineMessageActions } from "./TimelineMessageActions";
 import { TimelineTransientTrace } from "./TimelineTransientTrace";
@@ -172,39 +173,6 @@ function extractAnchors(segments: TurnSegment[]): TurnAnchor[] {
   return anchors;
 }
 
-/** One line for what a question was answered with, read from the protocol's `answers`: a map
- *  keyed by question id whose values are `{state, value: {kind: text | selected | selected-many}}`
- *  plus optional free-form text. Unknown shapes render as nothing rather than as a guess. */
-function summarizeAskAnswer(answer: unknown): string {
-  if (typeof answer !== "object" || answer === null) return "";
-  const parts: string[] = [];
-  for (const entry of Object.values(answer as Record<string, unknown>)) {
-    if (typeof entry !== "object" || entry === null) continue;
-    if ("state" in entry && entry.state === "skipped") {
-      parts.push("no answer");
-      continue;
-    }
-    const chosen = "value" in entry ? entry.value : undefined;
-    if (typeof chosen !== "object" || chosen === null) continue;
-    const kind = "kind" in chosen && typeof chosen.kind === "string" ? chosen.kind : "";
-    const value = "value" in chosen ? chosen.value : undefined;
-    if (kind === "selected-many" && Array.isArray(value)) {
-      parts.push(...value.filter((v: unknown): v is string => typeof v === "string"));
-    } else if (
-      (kind === "selected" || kind === "text") &&
-      typeof value === "string" &&
-      value !== ""
-    ) {
-      parts.push(value);
-    }
-    const freeform = "freeformValues" in chosen ? chosen.freeformValues : undefined;
-    if (Array.isArray(freeform)) {
-      parts.push(...freeform.filter((v: unknown): v is string => typeof v === "string"));
-    }
-  }
-  return parts.length === 0 ? "" : `: ${parts.join(", ")}`;
-}
-
 export function Timeline({
   messages,
   conversationId,
@@ -322,6 +290,21 @@ export function Timeline({
     return -1;
   }, [renderItems]);
 
+  // When a settled ask splits one run into before/after turn segments, attach
+  // run-level DispatchTree and ArtifactCards only to the run's last segment so
+  // they never duplicate across the split.
+  const lastTurnIdxByRunId = useMemo(() => {
+    const map = new Map<string, number>();
+    renderItems.forEach(({ seg }, idx) => {
+      if (seg.kind !== "turn") return;
+      const first = seg.rounds[0] ?? seg.conclusion;
+      const last = seg.conclusion ?? seg.rounds[seg.rounds.length - 1];
+      const rid = (first && runIdOf(first)) ?? (last ? runIdOf(last) : null);
+      if (rid) map.set(rid, idx);
+    });
+    return map;
+  }, [renderItems]);
+
   const latestUserText = useMemo(() => {
     for (let j = messages.length - 1; j >= 0; j--) {
       const prev = messages[j]!;
@@ -391,7 +374,9 @@ export function Timeline({
                 : last
                   ? extractText(last.content)
                   : "";
-              const turnArtifacts = turnRunId ? (artifactsByRunId?.get(turnRunId) ?? []) : [];
+              const isLastRunSegment = !turnRunId || lastTurnIdxByRunId.get(turnRunId) === ri;
+              const turnArtifacts =
+                turnRunId && isLastRunSegment ? (artifactsByRunId?.get(turnRunId) ?? []) : [];
 
               return (
                 <div
@@ -430,7 +415,7 @@ export function Timeline({
                   {turnUndone && (
                     <div className="mt-0.5 text-[10px] italic text-(--mute)">↳ undone</div>
                   )}
-                  {turnRunId ? (
+                  {turnRunId && isLastRunSegment ? (
                     <DispatchTree conversationId={conversationId} parentRunId={turnRunId} />
                   ) : null}
                   {turnArtifacts.length > 0 && onPreviewArtifact && onDownloadArtifact && (
@@ -455,6 +440,9 @@ export function Timeline({
                   <SystemNotice text={seg.text} />
                 </div>
               );
+            }
+            if (seg.kind === "ask") {
+              return <SettledAskCard key={seg.id} ask={seg.ask} />;
             }
             // single segment: human / standalone agent (notices rendered above)
             const m = seg.item;
@@ -627,9 +615,7 @@ export function Timeline({
                     {t.ask.response ? (
                       // Answered (here or on another surface): offering the inputs again would
                       // invite an answer the backend can only refuse.
-                      <p data-testid="ask-answered" className="text-xs text-(--mute)">
-                        Answered{summarizeAskAnswer(t.ask.answer)}
-                      </p>
+                      <SettledAskCard ask={t.ask} />
                     ) : (
                       <AskQuestionCard
                         input={{ questions: t.ask.questions as AskQuestionInput["questions"] }}

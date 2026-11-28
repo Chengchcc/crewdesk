@@ -178,6 +178,7 @@ describe("AHP state source", () => {
     const part = chat?.activeTurn?.responseParts.at(-1);
     // The part union needs narrowing before its request is readable.
     if (part === undefined || !("request" in part)) throw new Error("no request part");
+    expect(part).toMatchObject({ response: "accept" });
     // Upstream's `answers` is keyed by question id and names the value kind.
     expect(part.request).toMatchObject({
       id: "a1",
@@ -188,6 +189,44 @@ describe("AHP state source", () => {
     // card needs the question, not just its id.
     expect((part.request as unknown as { _meta?: unknown })._meta).toMatchObject({
       productRequest: expect.anything(),
+    });
+  });
+
+  test("a completed run projects resolved asks from listConversationActions so they survive reload", async () => {
+    const fake = fixture();
+    fake.setRun("r1", "completed");
+    const deps: AhpStateSourceDeps = {
+      ...fake.deps,
+      // Simulate real production wiring where listPendingActions only returns pending rows.
+      listPendingActions: async () => [],
+      listConversationActions: async () => [
+        {
+          actionId: "r1:call-ask",
+          runId: "r1",
+          kind: "ask",
+          status: "resolved",
+          payload: JSON.stringify({
+            callId: "call-ask",
+            questions: [{ id: "path", kind: "select", question: "Which path?" }],
+          }),
+          response: JSON.stringify({
+            answered: true,
+            answer: { answers: [{ id: "path", selectedValues: ["hold"] }] },
+          }),
+        },
+      ],
+    };
+    const chat = await createAhpStateSource(deps).chat(chatUri("c1"));
+    expect(chat?.turns).toHaveLength(1);
+    const part = chat?.turns[0]?.responseParts.find((p) => (p.kind as string) === "inputRequest");
+    expect(part).toMatchObject({
+      kind: "inputRequest",
+      response: "accept",
+      request: {
+        id: "r1:call-ask",
+        message: "ask",
+        answers: { path: { state: "submitted", value: { kind: "selected", value: "hold" } } },
+      },
     });
   });
 

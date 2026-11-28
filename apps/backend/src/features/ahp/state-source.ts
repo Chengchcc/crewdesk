@@ -107,6 +107,19 @@ export interface AhpStateSourceDeps {
       readonly response?: string | null;
     }[]
   >;
+  /** All durable actions (pending, resolved, cancelled) across a conversation's
+   *  runs in chronological order. Preferred over per-run `listPendingActions`
+   *  so resolved asks survive completion and page reloads without N+1 queries. */
+  readonly listConversationActions?: (conversationId: string) => Promise<
+    readonly {
+      readonly actionId: string;
+      readonly runId: string;
+      readonly kind: string;
+      readonly status: string;
+      readonly payload: string;
+      readonly response?: string | null;
+    }[]
+  >;
   readonly getRun: (runId: string) => Promise<AhpRunRow | null>;
   /** The conversation's runs that are still going (running / waiting). A run parked on an
    *  approval has no committed message and no pending input row, and its action stream never
@@ -261,12 +274,34 @@ async function chatView(deps: AhpStateSourceDeps, row: AhpConversationRow): Prom
   const runs = await Promise.all(ids.map((runId) => deps.getRun(runId)));
   const known = runs.filter((run): run is AhpRunRow => run !== null);
 
-  // Actions are fetched per run, so their attribution is not guessed.
-  const paired = await Promise.all(
-    known.map(async (run) =>
-      (await deps.listPendingActions(run.runId)).map((action) => ({ runId: run.runId, action })),
-    ),
-  );
+  // Prefer the conversation-wide durable action log (pending + resolved + cancelled)
+  // so answered asks survive completion and reloads; fall back to per-run lookup
+  // for callers/tests that only supply `listPendingActions`.
+  const actions = deps.listConversationActions
+    ? (await deps.listConversationActions(conversationId)).map((action) => ({
+        actionId: action.actionId,
+        runId: action.runId,
+        kind: action.kind,
+        status: action.status,
+        payload: action.payload,
+        response: action.response ?? null,
+      }))
+    : (
+        await Promise.all(
+          known.map(async (run) =>
+            (
+              await deps.listPendingActions(run.runId)
+            ).map((action) => ({
+              actionId: action.actionId,
+              runId: run.runId,
+              kind: action.kind,
+              status: action.status,
+              payload: action.payload,
+              response: action.response ?? null,
+            })),
+          ),
+        )
+      ).flat();
 
   const canonical = buildTurns({
     ledger: ledger.map((entry) => ({
@@ -290,14 +325,7 @@ async function chatView(deps: AhpStateSourceDeps, row: AhpConversationRow): Prom
         createdAt: run.createdAt,
       }),
     ),
-    pendingActions: paired.flat().map(({ runId, action }) => ({
-      actionId: action.actionId,
-      runId,
-      kind: action.kind,
-      status: action.status,
-      payload: action.payload,
-      response: action.response ?? null,
-    })),
+    pendingActions: actions,
   });
 
   // A ledger turn (no Run: forked history, a dispatcher's note) starts when its
@@ -753,14 +781,17 @@ function inputOutcome(
     return enumValue<NonNullable<InputRequestResponsePart["response"]>>("cancel");
   }
   if (request.status !== "resolved") return undefined;
-  const answer = request.response as { decision?: unknown; timeout?: unknown } | null | undefined;
+  const answer = request.response as
+    | { decision?: unknown; timeout?: unknown; answered?: unknown }
+    | null
+    | undefined;
   if (answer?.timeout === true) {
     return enumValue<NonNullable<InputRequestResponsePart["response"]>>("decline");
   }
-  if (answer?.decision === "allow") {
+  if (answer?.decision === "allow" || answer?.answered === true) {
     return enumValue<NonNullable<InputRequestResponsePart["response"]>>("accept");
   }
-  if (answer?.decision === "deny") {
+  if (answer?.decision === "deny" || answer?.answered === false) {
     return enumValue<NonNullable<InputRequestResponsePart["response"]>>("decline");
   }
   return undefined;

@@ -13,6 +13,13 @@ export interface SenderRef {
   agentId?: string;
 }
 
+export interface SettledAskRecord {
+  readonly callId: string;
+  readonly questions: readonly unknown[];
+  readonly answer?: unknown;
+  readonly response?: "accept" | "decline" | "cancel";
+}
+
 export type UiItem =
   | {
       kind: "message";
@@ -29,7 +36,8 @@ export type UiItem =
        *  links there instead of to the worker's run. */
       dispatchTo?: { conversationId: string };
     }
-  | { kind: "notice"; id: string; text: string };
+  | { kind: "notice"; id: string; text: string }
+  | { kind: "ask"; id: string; ask: SettledAskRecord };
 
 /** "message" variant of UiItem — derived, not a new domain concept. */
 export type MessageItem = Extract<UiItem, { kind: "message" }>;
@@ -174,6 +182,7 @@ function upsertAuthoritative(list: UiItem[], item: MessageItem): UiItem[] {
 export type TurnSegment =
   | { kind: "single"; item: MessageItem }
   | { kind: "notice"; text: string; id: string }
+  | { kind: "ask"; id: string; ask: SettledAskRecord }
   | {
       kind: "turn";
       id: string;
@@ -209,6 +218,11 @@ export function groupTurns(items: UiItem[]): TurnSegment[] {
     const item = items[i]!;
     if (item.kind === "notice") {
       out.push({ kind: "notice", text: item.text, id: item.id });
+      i++;
+      continue;
+    }
+    if (item.kind === "ask") {
+      out.push({ kind: "ask", id: item.id, ask: item.ask });
       i++;
       continue;
     }
@@ -250,10 +264,12 @@ export function groupTurns(items: UiItem[]): TurnSegment[] {
  *  so member-joined notices can't fabricate turn numbers. */
 export function isTurnStart(segments: TurnSegment[], i: number): boolean {
   const seg = segments[i]!;
-  if (seg.kind === "notice") return false;
+  if (seg.kind === "notice" || seg.kind === "ask") return false;
   const sender = segmentSenderOf(seg);
   if (sender.kind === "human") return true;
-  const hasHuman = segments.some((s) => s.kind !== "notice" && segmentSenderOf(s).kind === "human");
+  const hasHuman = segments.some(
+    (s) => s.kind !== "notice" && s.kind !== "ask" && segmentSenderOf(s).kind === "human",
+  );
   if (hasHuman) return false;
   if (i === 0) return true;
   const prevSender = segmentSenderOf(segments[i - 1]!);

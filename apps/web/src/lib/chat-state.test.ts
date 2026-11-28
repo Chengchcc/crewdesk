@@ -482,6 +482,56 @@ describe("an answered question", () => {
       answer: { q1: { state: "submitted", value: { kind: "text", value: "because" } } },
     });
   });
+
+  test("survives reload inside settled turns between before and after replies", () => {
+    const settledTurn = {
+      id: "run-9",
+      state: "complete",
+      startedAt: new Date(0).toISOString(),
+      message: { text: "plan it", origin: { kind: "user" } },
+      responseParts: [
+        { kind: "markdown", id: "run-9:text:0", content: "Which path?" },
+        {
+          kind: "inputRequest",
+          request: {
+            id: "run-9:call-4",
+            message: "ask",
+            _meta: {
+              productRequest: {
+                callId: "call-4",
+                questions: [
+                  {
+                    id: "path",
+                    question: "Pick a path",
+                    options: [{ label: "Hold for now", value: "hold" }],
+                  },
+                ],
+              },
+            },
+            answers: { path: { state: "submitted", value: { kind: "selected", value: "hold" } } },
+          },
+          response: "accept",
+        },
+        { kind: "markdown", id: "run-9:text:2", content: "Understood, holding." },
+      ],
+      usage: undefined,
+    };
+    const items = itemsFromChatState(
+      state([settledTurn]),
+      { memberId: "user", kind: "human" },
+      { memberId: "ag", kind: "agent", agentId: "ag" },
+    );
+    expect(items.map((i) => i.kind)).toEqual(["message", "message", "ask", "message"]);
+    const askItem = items[2];
+    expect(askItem?.kind).toBe("ask");
+    if (askItem?.kind === "ask") {
+      expect(askItem.ask).toMatchObject({
+        callId: "call-4",
+        response: "accept",
+        answer: { path: { state: "submitted", value: { kind: "selected", value: "hold" } } },
+      });
+    }
+  });
 });
 
 describe("#30: continuation is a control event, not a text notice", () => {

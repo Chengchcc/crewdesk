@@ -365,6 +365,18 @@ export function itemsFromChatState(
         }
         return;
       }
+      if (kind === "inputRequest") {
+        const card = cardOf(part);
+        if (card?.kind === "ask") {
+          const reqId = (part as { request?: { id?: string } }).request?.id;
+          items.push({
+            kind: "ask",
+            id: reqId ? `ask:${reqId}` : `${turn.id}:ask:${index}`,
+            ask: card.ask,
+          });
+        }
+        return;
+      }
       if (kind !== "markdown") return;
       const text = contentOf(part);
       if (!text) return;
