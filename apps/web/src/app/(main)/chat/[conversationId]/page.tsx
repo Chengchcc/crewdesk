@@ -7,10 +7,10 @@ export default async function ConversationPage({
   searchParams,
 }: {
   params: Promise<{ conversationId: string }>;
-  searchParams: Promise<{ initial?: string; at?: string }>;
+  searchParams: Promise<{ initial?: string; at?: string; replay?: string }>;
 }) {
   const { conversationId: id } = await params;
-  const { initial, at } = await searchParams;
+  const { initial, at, replay } = await searchParams;
   const env = parseEnv(process.env);
   const client = createServerClient(env.BACKEND_URL, env.BACKEND_AUTH_TOKEN);
   const snapshot = await unwrap(client.api.conversations({ id }).get()).catch(() => null);
@@ -20,6 +20,7 @@ export default async function ConversationPage({
       snapshot={snapshot}
       initialMessage={initial}
       anchorSeq={at ? Number(at) : null}
+      initialReplay={replay === "1"}
     />
   );
 }

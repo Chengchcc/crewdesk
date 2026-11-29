@@ -14,7 +14,7 @@ import { artifactKeys } from "@/features/artifacts/query-keys";
 import type { ConversationController } from "@/hooks/useConversation";
 import type { ArtifactMeta } from "@/lib/api";
 import { api } from "@/lib/api";
-import type { SenderRef, StreamConn } from "@/lib/conversation-reducer";
+import type { SenderRef, StreamConn, UiItem } from "@/lib/conversation-reducer";
 import { t } from "@/lib/i18n";
 import { markRead } from "@/lib/read-seq";
 import type { CommandContext, SkillCommand } from "@/lib/slash-commands";
@@ -61,6 +61,11 @@ export interface ConversationPanelProps {
   aside?: ReactNode;
   /** The scale this conversation runs at: the page's, or the tighter one of a side sheet. */
   density?: ConversationDensity;
+  /** Optional demo-playback / rewind mode: overrides visible Timeline items and docks the replay bar instead of Composer. */
+  replayMode?: {
+    readonly visibleItems: UiItem[];
+    readonly footer: ReactNode;
+  } | null;
 }
 
 /** The content of one conversation: messages, live state and the composer. Everything here is
@@ -80,6 +85,7 @@ export function ConversationPanel({
   marksSeen = true,
   aside,
   density = "page",
+  replayMode = null,
 }: ConversationPanelProps) {
   const router = useRouter();
   const inspector = useChatInspector();
@@ -394,10 +400,10 @@ export function ConversationPanel({
                     </button>
                   ) : null}
                   <Timeline
-                    messages={items}
+                    messages={replayMode ? replayMode.visibleItems : items}
                     conversationId={conversationId}
                     scrollContainerRef={scrollRef}
-                    transients={transientBubbles}
+                    transients={replayMode ? [] : transientBubbles}
                     onResolveApproval={resolveApproval}
                     onMarkUndone={markUndone}
                     onResolveAsk={(runId, callId, answer) => {
@@ -423,7 +429,7 @@ export function ConversationPanel({
                     }}
                     onDownloadArtifact={handleDownloadArtifact}
                   />
-                  {busy && transientBubbles.length === 0 && (
+                  {!replayMode && busy && transientBubbles.length === 0 && (
                     <div className="mt-4">
                       <TimelineTransientTrace msgCount={0} thinking="" tools={[]} />
                     </div>
@@ -434,7 +440,7 @@ export function ConversationPanel({
           </div>
 
           {/* Scroll-to-bottom — floats cleanly above the docked composer */}
-          {scrolledUp && (
+          {scrolledUp && !replayMode && (
             <Button
               type="button"
               size="sm"
@@ -448,35 +454,41 @@ export function ConversationPanel({
             </Button>
           )}
 
-          {/* Composer — docked cleanly at the bottom with soft gradient fade */}
+          {/* Composer or Session Replay Bar — docked cleanly at the bottom */}
           <div className="relative shrink-0 bg-(--canvas)">
             <div
               className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-linear-to-t from-(--canvas) to-transparent"
               aria-hidden
             />
-            {streamConn !== "open" && (
-              <div className="mx-auto flex max-w-[min(760px,100%)] items-center gap-2 px-6 pt-1">
-                <Badge
-                  variant={streamConn === "closed" ? "destructive" : "secondary"}
-                  className="ml-auto h-4 px-1.5 text-[10px]"
-                >
-                  {connectionBadgeLabel(streamConn)}
-                </Badge>
-              </div>
+            {replayMode ? (
+              replayMode.footer
+            ) : (
+              <>
+                {streamConn !== "open" && (
+                  <div className="mx-auto flex max-w-[min(760px,100%)] items-center gap-2 px-6 pt-1">
+                    <Badge
+                      variant={streamConn === "closed" ? "destructive" : "secondary"}
+                      className="ml-auto h-4 px-1.5 text-[10px]"
+                    >
+                      {connectionBadgeLabel(streamConn)}
+                    </Badge>
+                  </div>
+                )}
+                <Composer
+                  conversationId={conversationId}
+                  onSend={send}
+                  onSlashCommand={handleSlashCommand}
+                  disabled={false}
+                  placeholder={busy ? t("Steer or queue a follow-up…") : t("Ask anything…")}
+                  isBusy={busy}
+                  onStop={currentRunId ? stopRun : undefined}
+                  skills={skills}
+                  recommendedSkill={recommendedSkill}
+                  showSkillChips={showSkillChips}
+                  draft={draft ?? starterDraft}
+                />
+              </>
             )}
-            <Composer
-              conversationId={conversationId}
-              onSend={send}
-              onSlashCommand={handleSlashCommand}
-              disabled={false}
-              placeholder={busy ? t("Steer or queue a follow-up…") : t("Ask anything…")}
-              isBusy={busy}
-              onStop={currentRunId ? stopRun : undefined}
-              skills={skills}
-              recommendedSkill={recommendedSkill}
-              showSkillChips={showSkillChips}
-              draft={draft ?? starterDraft}
-            />
           </div>
         </div>
 

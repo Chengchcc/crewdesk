@@ -118,8 +118,19 @@ export function buildRunInput(
     readonly expandableVars?: readonly string[];
   },
 ): BackendRunInput {
-  const bridge = !cliSessionRef && history.length > 0 ? renderHistoryBridge(history) : "";
   const inputText = input.message.text ?? "";
+  // `enqueueAndAcquire` ingests the just-posted user message into the branch's
+  // ledger refs before `projectHistory` runs. Drop that trailing duplicate when
+  // bridging a fresh `session/new` so the current prompt is not sent twice.
+  const priorHistory = (() => {
+    const last = history[history.length - 1];
+    if (last?.message.role !== "user") return history;
+    const sameId = Boolean(input.message.id) && last.message.id === input.message.id;
+    const sameText =
+      inputText.trim() !== "" && (last.message.text ?? "").trim() === inputText.trim();
+    return sameId || sameText ? history.slice(0, -1) : history;
+  })();
+  const bridge = !cliSessionRef && priorHistory.length > 0 ? renderHistoryBridge(priorHistory) : "";
   const runSnapshot: {
     runId: string;
     model: typeof run.modelRef;

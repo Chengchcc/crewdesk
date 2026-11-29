@@ -9,8 +9,10 @@ import {
   FileText,
   FlaskConical,
   FolderOpen,
+  GitFork,
   PanelRight,
   PanelRightClose,
+  Play,
   Sparkles,
   Target,
   Terminal,
@@ -46,6 +48,7 @@ import { useCodingTerminals } from "@/features/coding/hooks";
 import { resolveEditorReturn } from "@/features/conversations/editor-return";
 import { extractConversationTurns } from "@/features/conversations/golden-extract";
 import { useConversationTitle } from "@/features/conversations/hooks";
+import { buildReplayFrames } from "@/features/conversations/replay-steps";
 import { useProjectList } from "@/features/projects/hooks";
 import { pendingProposalsQuery } from "@/features/proposals/queries";
 import { requirementsQuery } from "@/features/requirements/queries";
@@ -53,13 +56,14 @@ import { agentSkillCommandsQuery } from "@/features/skill-packs/queries";
 import { filteredWorkflowExecutionsQuery } from "@/features/workflow/queries";
 import { useConversation } from "@/hooks/useConversation";
 import type { ArtifactMeta, ConversationSnapshot } from "@/lib/api";
-import { api } from "@/lib/api";
+import { api, getForkSourceId } from "@/lib/api";
 import type { SenderRef } from "@/lib/conversation-reducer";
 import { conversationDisplayName } from "@/lib/conversation-title";
 import { t } from "@/lib/i18n";
 import type { SkillCommand } from "@/lib/slash-commands";
 import { executionStatus } from "@/lib/status";
 import { RunDiagnostics } from "./RunDiagnostics";
+import { SessionReplayBar } from "./SessionReplayBar";
 import { UsagePanel } from "./UsagePanel";
 
 interface ConversationCanvasProps {
@@ -67,6 +71,7 @@ interface ConversationCanvasProps {
   snapshot?: ConversationSnapshot | null;
   initialMessage?: string;
   anchorSeq?: number | null;
+  initialReplay?: boolean;
 }
 
 /** What the header says about the live run, or nothing when it is idle. */
@@ -102,6 +107,7 @@ export function ConversationCanvas({
   snapshot,
   initialMessage,
   anchorSeq,
+  initialReplay = false,
 }: ConversationCanvasProps) {
   const router = useRouter();
   const conversation = useConversation(conversationId, snapshot);
@@ -180,6 +186,7 @@ export function ConversationCanvas({
     typeof titleRow.currentRequirementId === "string"
       ? titleRow.currentRequirementId
       : null;
+  const forkSourceId = snapshot ? getForkSourceId(snapshot) : null;
 
   // ADR 0082 D7: real session context (linked requirements, produced artifacts, terminals, workflows).
   const reqsQuery = useQuery(requirementsQuery({ conversationId }));
@@ -250,6 +257,52 @@ export function ConversationCanvas({
   const [exporting, setExporting] = useState(false);
   const [goldenOpen, setGoldenOpen] = useState(false);
   const chatTurns = useMemo(() => extractConversationTurns(state.items), [state.items]);
+  const replayFrames = useMemo(() => buildReplayFrames(state.items), [state.items]);
+  const [replayActive, setReplayActive] = useState(initialReplay);
+  const [replayStep, setReplayStep] = useState(1);
+  const [replayPlaying, setReplayPlaying] = useState(initialReplay);
+  const [replaySpeed, setReplaySpeed] = useState(1);
+
+  const openReplayMode = useCallback(() => {
+    if (replayFrames.length === 0) return;
+    setReplayActive(true);
+    setReplayStep(1);
+    setReplayPlaying(false);
+  }, [replayFrames.length]);
+
+  const exitReplayMode = useCallback(() => {
+    setReplayPlaying(false);
+    setReplayActive(false);
+  }, []);
+
+  const replayModeProp = useMemo(() => {
+    if (!replayActive || replayFrames.length === 0) return null;
+    const clamped = Math.min(replayFrames.length, Math.max(1, replayStep));
+    return {
+      visibleItems: replayFrames.slice(0, clamped).map((f) => f.item),
+      footer: (
+        <SessionReplayBar
+          conversationId={conversationId}
+          frames={replayFrames}
+          step={clamped}
+          playing={replayPlaying}
+          speed={replaySpeed}
+          onStepChange={setReplayStep}
+          onPlayingChange={setReplayPlaying}
+          onSpeedChange={setReplaySpeed}
+          onExit={exitReplayMode}
+        />
+      ),
+    };
+  }, [
+    replayActive,
+    replayFrames,
+    replayStep,
+    replayPlaying,
+    replaySpeed,
+    conversationId,
+    exitReplayMode,
+  ]);
   const handleExport = useCallback(async () => {
     setExporting(true);
     try {
@@ -642,6 +695,19 @@ export function ConversationCanvas({
                 <span>{t("Parent session")}</span>
               </Button>
             )}
+            {forkSourceId && (
+              <Button
+                variant="outline"
+                size="xs"
+                nativeButton={false}
+                render={<Link href={`/chat/${encodeURIComponent(forkSourceId)}`} />}
+                className="shrink-0 gap-1"
+                title={t("Open original conversation before rewind")}
+              >
+                <GitFork className="size-3" />
+                <span>{t("Source session")}</span>
+              </Button>
+            )}
             {editorReturn.primary && (
               <Button
                 variant="outline"
@@ -707,6 +773,18 @@ export function ConversationCanvas({
           >
             <FolderOpen className="size-4" />
           </Button>
+          {replayFrames.length > 0 && (
+            <Button
+              variant={replayActive ? "secondary" : "ghost"}
+              size="icon-sm"
+              onClick={() => (replayActive ? exitReplayMode() : openReplayMode())}
+              aria-label={t("Session playback & rewind")}
+              title={t("Session playback & rewind")}
+              className={replayActive ? "text-(--primary)" : "text-(--mute) hover:text-(--ink)"}
+            >
+              <Play className="size-4" />
+            </Button>
+          )}
           {chatTurns.length > 0 && primaryAgentId && (
             <Button
               variant="ghost"
@@ -779,6 +857,7 @@ export function ConversationCanvas({
           }
           emptyDescription={member?.description || undefined}
           aside={contextAside}
+          replayMode={replayModeProp}
         />
       </ChatInspectorContext.Provider>
 

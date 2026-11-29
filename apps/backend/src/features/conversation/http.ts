@@ -414,6 +414,8 @@ export function conversationRoutes(
             fromSeq: t.Number(),
             editedContent: t.String(),
             senderMemberId: t.Optional(t.String()),
+            inclusive: t.Optional(t.Boolean()),
+            title: t.Optional(t.String()),
           }),
         },
       )

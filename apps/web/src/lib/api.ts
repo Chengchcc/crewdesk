@@ -668,13 +668,24 @@ export const api = {
     });
     return (await resp.json()) as { undoneSeqs: number[] };
   },
-  replayFromMessage: async (id: string, fromSeq: number, editedContent: string) => {
+  replayFromMessage: async (
+    id: string,
+    fromSeq: number,
+    editedContent: string,
+    opts?: { inclusive?: boolean; title?: string },
+  ) => {
     const resp = await fetch(`/api/bff/conversations/${id}/replay`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fromSeq, editedContent }),
+      body: JSON.stringify({
+        fromSeq,
+        editedContent,
+        ...(opts?.inclusive !== undefined ? { inclusive: opts.inclusive } : {}),
+        ...(opts?.title ? { title: opts.title } : {}),
+      }),
     });
+    if (!resp.ok) throw new Error(await resp.text());
     return (await resp.json()) as { newConversationId: string };
   },
   // Workflow

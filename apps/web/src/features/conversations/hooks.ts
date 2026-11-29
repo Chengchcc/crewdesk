@@ -155,8 +155,17 @@ export function useUndoMessages() {
 export function useReplayFromMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { id: string; fromSeq: number; editedContent: string }) =>
-      api.replayFromMessage(params.id, params.fromSeq, params.editedContent),
+    mutationFn: (params: {
+      id: string;
+      fromSeq: number;
+      editedContent: string;
+      inclusive?: boolean;
+      title?: string;
+    }) =>
+      api.replayFromMessage(params.id, params.fromSeq, params.editedContent, {
+        inclusive: params.inclusive,
+        title: params.title,
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: conversationKeys.all });
     },

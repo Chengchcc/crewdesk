@@ -450,9 +450,19 @@ describe("conversation service (Agent Run cutover)", () => {
     await expect(svc.compactConversation(id)).rejects.toThrow(/not configured/);
   });
 
-  test("fork copies the agent binding and history up to fromSeq", async () => {
+  test("fork copies the agent binding, projectId, and live message history up to fromSeq", async () => {
     const id = "cid-l";
-    setupConv(id);
+    const now = Date.now();
+    db.exec(
+      `INSERT INTO project (project_id, name, created_at, updated_at)
+       VALUES ('proj-1', 'Demo Project', ${now}, ${now})`,
+    );
+    port.createConversation({
+      conversationId: id,
+      agentId: "a-1",
+      projectId: "proj-1",
+      createdAt: now,
+    });
     nextAcquired = true;
     activeRunId = null;
     const { seq } = await svc.postMessage({ conversationId: id, content: "hello" });
@@ -460,7 +470,31 @@ describe("conversation service (Agent Run cutover)", () => {
     expect(forked.newConversationId).toBeTruthy();
     const copied = port.getLedgerEntries(forked.newConversationId);
     expect(copied.filter((e) => e.kind === "message")).toHaveLength(1);
-    expect(port.getConversation(forked.newConversationId)!.agentId).toBe("a-1");
+    const forkedConv = port.getConversation(forked.newConversationId)!;
+    expect(forkedConv.agentId).toBe("a-1");
+    expect(forkedConv.projectId).toBe("proj-1");
+  });
+
+  test("replayFromMessage supports inclusive=true to branch cleanly after an assistant step", async () => {
+    const id = "cid-replay-inc";
+    setupConv(id);
+    nextAcquired = true;
+    activeRunId = null;
+    await svc.postMessage({ conversationId: id, content: "step 1" });
+    const { seq: seq2 } = await svc.postMessage({ conversationId: id, content: "step 2 (keep)" });
+    await svc.postMessage({ conversationId: id, content: "step 3 (drop)" });
+
+    const replayed = await svc.replayFromMessage({
+      conversationId: id,
+      fromSeq: seq2,
+      editedContent: "corrected step 3",
+      inclusive: true,
+    });
+    const entries = port
+      .getLedgerEntries(replayed.newConversationId)
+      .filter((e) => e.kind === "message");
+    expect(entries).toHaveLength(3);
+    expect(entries[2]!.content).toMatchObject({ text: "corrected step 3" });
   });
 
   test("undo soft-deletes the latest message and broadcasts an undo entry", async () => {

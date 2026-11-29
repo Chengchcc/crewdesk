@@ -171,12 +171,15 @@ export interface ConversationService {
     conversationId: string;
     count?: number;
   }): Promise<{ undoneSeqs: number[] }>;
-  /** Fork from fromSeq-1, append an edited user message, trigger agent run (replay). */
+  /** Fork from fromSeq-1 (or fromSeq when inclusive=true), append an edited/corrected
+   *  user message, and trigger a fresh clean agent run (replay). */
   replayFromMessage(input: {
     conversationId: string;
     fromSeq: number;
     editedContent: string;
     senderMemberId?: string;
+    inclusive?: boolean;
+    title?: string;
   }): Promise<{ newConversationId: string }>;
 
   // ─── Pending input queue (Composer queue area) ───
@@ -678,15 +681,16 @@ class ConversationServiceImpl implements ConversationService {
         createdAt: Date.now(),
         forkSource: input.conversationId,
         forkFromSeq: input.fromSeq,
+        projectId: source.projectId,
       });
-      this.port.setConversationTitle(
-        id,
-        input.title ?? `Fork of ${input.conversationId.slice(0, 8)}`,
-      );
+      const fallbackTitle = source.title
+        ? `${source.title} (replay)`
+        : `Fork of ${input.conversationId.slice(0, 8)}`;
+      this.port.setConversationTitle(id, input.title ?? fallbackTitle);
 
       const entries = this.port
         .getLedgerEntries(input.conversationId)
-        .filter((e) => e.seq <= input.fromSeq && !e.undone);
+        .filter((e) => e.seq <= input.fromSeq && !e.undone && e.kind === "message");
       for (const entry of entries) {
         this.port.appendLedgerEntry({
           conversationId: id,
@@ -746,10 +750,14 @@ class ConversationServiceImpl implements ConversationService {
     fromSeq: number;
     editedContent: string;
     senderMemberId?: string;
+    inclusive?: boolean;
+    title?: string;
   }): Promise<{ newConversationId: string }> {
+    const cutSeq = input.inclusive ? input.fromSeq : Math.max(0, input.fromSeq - 1);
     const { newConversationId } = await this.forkConversation({
       conversationId: input.conversationId,
-      fromSeq: input.fromSeq - 1,
+      fromSeq: cutSeq,
+      title: input.title,
     });
     await this.postMessage({
       conversationId: newConversationId,
