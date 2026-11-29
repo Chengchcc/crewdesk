@@ -289,4 +289,72 @@ describe("ADR 0085 Evals & Feedback", () => {
     expect(promoted.feedback.promotedSuiteId).toBe("prod-regressions");
     expect(svc.listFeedback({ runId: "run-prod-1" })).toHaveLength(1);
   });
+
+  test("startEvalRun forwards proposalId to runWorkflowCase when testing a pending draft", async () => {
+    const suiteStore = createFsEvalSuiteStore(suiteDir);
+    const sqliteStore = new EvalSqliteStore(db);
+    let seq = 0;
+    const seenProposalIds: Array<string | undefined> = [];
+
+    const svc = createEvalService({
+      db,
+      suiteStore,
+      sqliteStore,
+      ulid: () => `pr-${++seq}`,
+      execution: {
+        runAgentCase: async () => {
+          throw new Error("unused");
+        },
+        runWorkflowCase: async ({ proposalId }) => {
+          seenProposalIds.push(proposalId);
+          return {
+            workflowExecutionId: "exec-draft-1",
+            observation: {
+              input: {},
+              outputText: "ok",
+              status: "success",
+              error: null,
+              activeDurationMs: 120,
+              toolCalls: 1,
+              inputTokens: 10,
+              outputTokens: 5,
+              cacheReadTokens: 0,
+              costUsd: 0.001,
+              skillsActivated: [],
+              tools: [],
+              workflow: {
+                status: "success",
+                exit: "done",
+                visitedNodes: ["start", "end"],
+                budgetExhausted: false,
+              },
+            },
+          };
+        },
+      },
+    });
+
+    svc.saveSuite("wf-gc", {
+      id: "wf-gc",
+      name: "Artifact GC Regression",
+      target: { kind: "workflow", ref: "artifact-gc" },
+      cases: [
+        {
+          id: "c1",
+          name: "Runs cleanly",
+          input: {},
+          graders: [{ type: "workflow_outcome", expectedStatus: "success" }],
+        },
+      ],
+    });
+
+    const run = await svc.startEvalRun("wf-gc", {
+      label: "draft-check",
+      proposalId: "prop-123",
+      wait: true,
+    });
+    expect(run.status).toBe("completed");
+    expect(run.summary?.passRate).toBe(1);
+    expect(seenProposalIds).toEqual(["prop-123"]);
+  });
 });

@@ -202,12 +202,27 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
         };
       },
 
-      runWorkflowCase: async ({ evalRunId, suite, evalCase }) => {
-        const wfPath = join(config.dataDir, "workflows", `${suite.target.ref}.workflow.json`);
-        if (!existsSync(wfPath)) {
-          throw new Error(`Workflow definition "${suite.target.ref}" not found`);
+      runWorkflowCase: async ({ evalRunId, suite, evalCase, proposalId }) => {
+        let rawDef: unknown;
+        if (proposalId) {
+          const propRow = db
+            .query(
+              `SELECT payload FROM proposal
+                WHERE id = ? AND kind = 'workflow_definition' AND status = 'pending'`,
+            )
+            .get(proposalId) as { payload: string } | null;
+          if (!propRow) {
+            throw new Error(`Pending workflow proposal "${proposalId}" not found`);
+          }
+          rawDef = JSON.parse(propRow.payload);
+        } else {
+          const wfPath = join(config.dataDir, "workflows", `${suite.target.ref}.workflow.json`);
+          if (!existsSync(wfPath)) {
+            throw new Error(`Workflow definition "${suite.target.ref}" not found`);
+          }
+          rawDef = JSON.parse(readFileSync(wfPath, "utf8"));
         }
-        const def = parseWorkflow(JSON.parse(readFileSync(wfPath, "utf8")));
+        const def = parseWorkflow(rawDef);
         const wfInput =
           typeof evalCase.input === "object" && evalCase.input !== null
             ? evalCase.input

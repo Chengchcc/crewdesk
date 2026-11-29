@@ -1,14 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FlaskConical, GitCompare, History, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  FlaskConical,
+  GitCompare,
+  Play,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { EvalSuiteEditorDialog } from "@/components/ops/EvalSuiteEditorDialog";
 import { PanelCell, PanelRow, PanelTable, StatusBadge } from "@/components/ops/kit";
 import { Page, PageBody, PageHeader } from "@/components/page";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -29,50 +41,50 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
+import { agentKeys, useAgentList } from "@/features/agents/hooks";
+import { useModelList } from "@/features/models/hooks";
+import {
+  buildDefaultSuiteForm,
+  type EvalSuiteForm,
+  type EvalTargetKind,
+  suiteToForm,
+  targetDomainEditHref,
+  targetDomainHref,
+} from "@/features/ops/eval-form";
 import {
   evalKeys,
   evalRunDetailQuery,
   evalRunDiffQuery,
-  evalSuiteDetailQuery,
   useEvalRuns,
   useEvalSuites,
 } from "@/features/ops/eval-queries";
-import { api, type EvalRunRow, type EvalSuiteRow } from "@/lib/api";
+import { pendingProposalsQuery, proposalKeys } from "@/features/proposals/queries";
+import { workflowKeys } from "@/features/workflow/queries";
+import { api, type EvalRunRow, type EvalSuiteRow, type PendingProposalRow } from "@/lib/api";
 import { formatDurationMs } from "@/lib/duration";
 import { t } from "@/lib/i18n";
 
 type EvalsTab = "suites" | "runs" | "diff";
 
-const TEMPLATE_SUITE = JSON.stringify(
-  {
-    id: "my-skill-eval",
-    name: "My Skill Regression Suite",
-    description: "Verifies skill activation and expected output contracts.",
-    target: { kind: "skill", ref: "refactor" },
-    defaultTrials: 1,
-    budget: { concurrency: 2, maxTotalCostUsd: 0.5 },
-    cases: [
-      {
-        id: "case-1",
-        name: "Triggers skill cleanly",
-        tags: ["smoke"],
-        input: "Please refactor src/example.ts to extract helper functions.",
-        graders: [
-          { type: "skill_activated", skillName: "refactor", expected: true },
-          { type: "output_match", notContains: ["Internal server error"] },
-        ],
-        budget: { maxDurationMs: 120000, maxToolCalls: 20, maxCostUsd: 0.15 },
-      },
-    ],
-  },
-  null,
-  2,
-);
+const KIND_LABELS: Record<EvalTargetKind, string> = {
+  agent: "Member",
+  skill: "Skill",
+  workflow: "Workflow",
+};
 
 function fmtPct(v: number | null | undefined): string {
   if (v === null || v === undefined) return "—";
   return `${Math.round(v * 100)}%`;
+}
+
+function fmtPassSummary(run: EvalRunRow | null | undefined): string {
+  const s = run?.summary;
+  if (!s) return "—";
+  const base = `${s.passedTrials}/${s.totalTrials} (${fmtPct(s.passRate)})`;
+  if (run && run.trials > 1) {
+    return `${base} · pass^${run.trials} ${fmtPct(s.passPowK)}`;
+  }
+  return base;
 }
 
 function evalStatusLook(status: EvalRunRow["status"]) {
@@ -97,8 +109,17 @@ function diffChangeBadge(change: string) {
 export default function EvalsPage() {
   const searchParams = useSearchParams();
   const initialSuite = searchParams.get("suite") ?? undefined;
+  const initialKindParam = searchParams.get("kind");
+  const initialKind: EvalTargetKind | "__all__" =
+    initialKindParam === "agent" || initialKindParam === "skill" || initialKindParam === "workflow"
+      ? initialKindParam
+      : "__all__";
+  const initialNew = searchParams.get("new") === "1";
+  const initialRef = searchParams.get("ref") ?? undefined;
+  const initialName = searchParams.get("name") ?? undefined;
 
   const [tab, setTab] = useState<EvalsTab>(initialSuite ? "runs" : "suites");
+  const [kindFilter, setKindFilter] = useState<EvalTargetKind | "__all__">(initialKind);
   const [suiteFilter, setSuiteFilter] = useState<string>(initialSuite ?? "__all__");
   const [inspectRunId, setInspectRunId] = useState<string | null>(null);
   const [baselineId, setBaselineId] = useState<string>("");
@@ -107,21 +128,36 @@ export default function EvalsPage() {
   // Run dialog state
   const [runModalSuite, setRunModalSuite] = useState<EvalSuiteRow | null>(null);
   const [runLabel, setRunLabel] = useState("");
-  const [runModel, setRunModel] = useState("");
+  const [runModel, setRunModel] = useState("__default__");
+  const [runUsePendingDraft, setRunUsePendingDraft] = useState(false);
   const [runTrials, setRunTrials] = useState("1");
   const [runMaxCost, setRunMaxCost] = useState("0.5");
 
   // Suite editor dialog state
-  const [editorSuiteId, setEditorSuiteId] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editorNewMode, setEditorNewMode] = useState(false);
-  const [editorJson, setEditorJson] = useState("");
-  const [editorCommitMsg, setEditorCommitMsg] = useState("");
-  const [editorNewId, setEditorNewId] = useState("");
+  const [editorSuiteId, setEditorSuiteId] = useState<string | null>(null);
+  const [editorInitialForm, setEditorInitialForm] = useState<EvalSuiteForm | null>(null);
+
+  const deepLinkOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!initialNew || deepLinkOpenedRef.current) return;
+    deepLinkOpenedRef.current = true;
+    const kind: EvalTargetKind = initialKind === "__all__" ? "skill" : initialKind;
+    setEditorNewMode(true);
+    setEditorSuiteId(null);
+    setEditorInitialForm(buildDefaultSuiteForm({ kind, ref: initialRef, name: initialName }));
+    setEditorOpen(true);
+  }, [initialNew, initialKind, initialRef, initialName]);
 
   const queryClient = useQueryClient();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   const suitesQuery = useEvalSuites();
+  const { data: agents = [] } = useAgentList();
+  const modelsQuery = useModelList();
+  const proposalsQuery = useQuery(pendingProposalsQuery());
+  const pendingProposals = proposalsQuery.data?.proposals ?? [];
   const runsQuery = useEvalRuns({
     suiteId: suiteFilter === "__all__" ? undefined : suiteFilter,
     limit: 50,
@@ -129,10 +165,6 @@ export default function EvalsPage() {
   const detailQuery = useQuery({
     ...evalRunDetailQuery(inspectRunId ?? ""),
     enabled: inspectRunId !== null,
-  });
-  const suiteDetailQuery = useQuery({
-    ...evalSuiteDetailQuery(editorSuiteId ?? ""),
-    enabled: editorSuiteId !== null && !editorNewMode,
   });
   const diffQuery = useQuery({
     ...evalRunDiffQuery(baselineId, candidateId),
@@ -144,6 +176,7 @@ export default function EvalsPage() {
       suiteId: string;
       label?: string;
       modelOverride?: string;
+      proposalId?: string;
       trials?: number;
       maxTotalCostUsd?: number | null;
       rerunFailedFrom?: string;
@@ -151,6 +184,7 @@ export default function EvalsPage() {
       api.startEvalRun(input.suiteId, {
         label: input.label || undefined,
         modelOverride: input.modelOverride || undefined,
+        proposalId: input.proposalId || undefined,
         trials: input.trials,
         maxTotalCostUsd: input.maxTotalCostUsd,
         rerunFailedFrom: input.rerunFailedFrom,
@@ -174,16 +208,14 @@ export default function EvalsPage() {
   });
 
   const saveSuiteMutation = useMutation({
-    mutationFn: (input: { suiteId: string; json: string; summary?: string }) => {
-      const parsed = JSON.parse(input.json) as Record<string, unknown>;
-      return api.saveEvalSuite(input.suiteId, {
-        ...parsed,
+    mutationFn: (input: { suiteId: string; payload: Record<string, unknown>; summary?: string }) =>
+      api.saveEvalSuite(input.suiteId, {
+        ...input.payload,
         ...(input.summary ? { summary: input.summary } : {}),
-      });
-    },
+      }),
     onSuccess: () => {
       toast.success(t("Eval suite saved"));
-      setEditorSuiteId(null);
+      setEditorOpen(false);
       setEditorNewMode(false);
       void queryClient.invalidateQueries({ queryKey: evalKeys.all });
     },
@@ -203,43 +235,153 @@ export default function EvalsPage() {
       api.revertEvalSuite(input.suiteId, input.commit),
     onSuccess: () => {
       toast.success(t("Suite reverted"));
-      setEditorSuiteId(null);
+      setEditorOpen(false);
       void queryClient.invalidateQueries({ queryKey: evalKeys.all });
     },
   });
 
-  const suites = suitesQuery.data?.suites ?? [];
+  const adoptModelMutation = useMutation({
+    mutationFn: (input: { agentId: string; model: string }) =>
+      api.updateAgent(input.agentId, { model: input.model }),
+    onSuccess: (_, input) => {
+      toast.success(t("Updated member model to {model}", { model: input.model }));
+      void queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to update member model")),
+  });
+
+  const adoptWorkflowDraftMutation = useMutation({
+    mutationFn: async (input: { workflowId: string; proposal: PendingProposalRow }) => {
+      const def = input.proposal.payload as Record<string, unknown>;
+      await api.saveWorkflowDefinition(input.workflowId, def);
+      await api.resolveProposal(input.proposal.id, "adopted");
+    },
+    onSuccess: (_, input) => {
+      toast.success(t("Workflow draft applied to {id}", { id: input.workflowId }));
+      void queryClient.invalidateQueries({ queryKey: workflowKeys.all });
+      void queryClient.invalidateQueries({ queryKey: workflowKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: proposalKeys.all });
+      void queryClient.invalidateQueries({ queryKey: proposalKeys.pending });
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to apply workflow draft")),
+  });
+
+  const allSuites = suitesQuery.data?.suites ?? [];
+  const suites =
+    kindFilter === "__all__"
+      ? allSuites
+      : allSuites.filter((suite) => suite.target.kind === kindFilter);
   const runs = runsQuery.data?.runs ?? [];
 
+  const catalogModels: Array<{ value: string; label: string }> = [];
+  for (const p of modelsQuery.data?.providers ?? []) {
+    for (const m of p.models) {
+      catalogModels.push({ value: `${p.id}/${m.id}`, label: `${p.name} · ${m.name}` });
+    }
+  }
+
+  function findPendingWorkflowProposal(workflowId: string): PendingProposalRow | null {
+    return (
+      pendingProposals.find((p) => p.kind === "workflow_definition" && p.targetId === workflowId) ??
+      null
+    );
+  }
+
+  function targetDisplayName(kind: EvalTargetKind, ref: string): string {
+    if (kind === "agent") {
+      return agents.find((a) => a.id === ref)?.name ?? ref;
+    }
+    return ref;
+  }
+
+  async function handleAdoptModel(agentId: string, model: string) {
+    const name = targetDisplayName("agent", agentId);
+    const ok = await confirm({
+      title: t("Apply model to member"),
+      description: t("Switch {name} to use {model} for future runs?", { name, model }),
+      confirmText: t("Apply model"),
+    });
+    if (ok) adoptModelMutation.mutate({ agentId, model });
+  }
+
+  async function handleAdoptWorkflowDraft(workflowId: string, proposal: PendingProposalRow) {
+    const ok = await confirm({
+      title: t("Adopt workflow draft"),
+      description: t(
+        "Save the pending draft as the live definition of {id} (recorded in workflow Git history)?",
+        { id: workflowId },
+      ),
+      confirmText: t("Adopt draft"),
+    });
+    if (ok) adoptWorkflowDraftMutation.mutate({ workflowId, proposal });
+  }
+
+  function renderAdoptButtons(run: EvalRunRow, regressions = 0) {
+    if (run.status !== "completed" || regressions > 0) return null;
+    const passed = (run.summary?.passRate ?? 0) > 0;
+    if (!passed) return null;
+
+    if (run.targetKind === "agent" && run.modelRef) {
+      const member = agents.find((a) => a.id === run.targetRef);
+      if (member && member.model !== run.modelRef) {
+        return (
+          <Button
+            type="button"
+            size="sm"
+            disabled={adoptModelMutation.isPending}
+            onClick={() => void handleAdoptModel(run.targetRef, run.modelRef!)}
+          >
+            <CheckCircle2 className="size-3.5" />
+            {t("Apply model")}
+          </Button>
+        );
+      }
+    }
+
+    if (run.targetKind === "workflow") {
+      const pending = findPendingWorkflowProposal(run.targetRef);
+      if (pending) {
+        return (
+          <Button
+            type="button"
+            size="sm"
+            disabled={adoptWorkflowDraftMutation.isPending}
+            onClick={() => void handleAdoptWorkflowDraft(run.targetRef, pending)}
+          >
+            <CheckCircle2 className="size-3.5" />
+            {t("Adopt workflow draft")}
+          </Button>
+        );
+      }
+    }
+
+    return null;
+  }
+
   function openNewSuite() {
+    const kind: EvalTargetKind = kindFilter === "__all__" ? "skill" : kindFilter;
     setEditorNewMode(true);
-    setEditorSuiteId("__new__");
-    setEditorNewId("my-skill-eval");
-    setEditorJson(TEMPLATE_SUITE);
-    setEditorCommitMsg("Create eval suite");
+    setEditorSuiteId(null);
+    setEditorInitialForm(buildDefaultSuiteForm({ kind }));
+    setEditorOpen(true);
   }
 
   function openEditSuite(suite: EvalSuiteRow) {
     setEditorNewMode(false);
     setEditorSuiteId(suite.id);
-    const clean = {
-      id: suite.id,
-      name: suite.name,
-      description: suite.description,
-      target: suite.target,
-      ...(suite.defaultModel ? { defaultModel: suite.defaultModel } : {}),
-      defaultTrials: suite.defaultTrials,
-      ...(suite.budget ? { budget: suite.budget } : {}),
-      cases: suite.cases,
-    };
-    setEditorJson(JSON.stringify(clean, null, 2));
-    setEditorCommitMsg(`Update ${suite.id}`);
+    setEditorInitialForm(suiteToForm(suite));
+    setEditorOpen(true);
   }
 
   function openRunModal(suite: EvalSuiteRow) {
+    const hasDraft =
+      suite.target.kind === "workflow" && findPendingWorkflowProposal(suite.target.ref) !== null;
     setRunModalSuite(suite);
-    setRunLabel("");
-    setRunModel(suite.defaultModel ?? "");
+    setRunUsePendingDraft(hasDraft);
+    setRunLabel(hasDraft ? "draft-check" : "");
+    setRunModel(suite.defaultModel ?? "__default__");
     setRunTrials(String(suite.defaultTrials ?? 1));
     setRunMaxCost(
       suite.budget?.maxTotalCostUsd !== undefined ? String(suite.budget.maxTotalCostUsd) : "0.5",
@@ -257,10 +399,22 @@ export default function EvalsPage() {
   }
 
   const tabs = [
-    { key: "suites", label: t("Suites"), count: suites.length },
+    { key: "suites", label: t("Suites"), count: allSuites.length },
     { key: "runs", label: t("Experiments"), count: runs.length },
     { key: "diff", label: t("A/B Diff") },
   ];
+
+  const kindFilters: Array<{ key: EvalTargetKind | "__all__"; label: string }> = [
+    { key: "__all__", label: t("All") },
+    { key: "agent", label: t("Member") },
+    { key: "skill", label: t("Skill") },
+    { key: "workflow", label: t("Workflow") },
+  ];
+
+  const runModalDraft =
+    runModalSuite && runModalSuite.target.kind === "workflow"
+      ? findPendingWorkflowProposal(runModalSuite.target.ref)
+      : null;
 
   return (
     <Page>
@@ -273,7 +427,7 @@ export default function EvalsPage() {
         kicker={t("Observability · Evals")}
         title={t("Functional Evals")}
         description={t(
-          "Git-versioned regression suites for skills, workflows, and agents. Every trial runs through the real execution pipeline with isolation and budget guards.",
+          "Automated regression suites for Members, Skills, and Workflows. You can also launch or create suites directly from each Member, Skill, or Workflow page.",
         )}
         actions={
           <Button size="sm" onClick={openNewSuite}>
@@ -289,85 +443,105 @@ export default function EvalsPage() {
           onChange={(k) => setTab(k === "runs" || k === "diff" ? k : "suites")}
         />
 
-        {tab === "suites" &&
-          (suites.length === 0 ? (
-            <EmptyState
-              icon={FlaskConical}
-              title={t("No eval suites yet")}
-              description={t(
-                "Create a suite for a skill, workflow, or agent to measure regressions across prompt and model changes.",
-              )}
-            />
-          ) : (
-            <PanelTable
-              label={t("Eval suites")}
-              columns={[
-                t("Suite"),
-                t("Target"),
-                t("Cases"),
-                t("Latest pass rate"),
-                t("pass^k"),
-                t("Actions"),
-              ]}
-            >
-              {suites.map((suite) => (
-                <PanelRow key={suite.id}>
-                  <PanelCell label={t("Suite")}>
-                    <div className="font-medium text-(--ink-strong)">{suite.name}</div>
-                    <small className="block font-mono text-[10px] text-(--mute)">
-                      {suite.id}.eval.json
-                      {suite.commit ? ` · ${suite.commit.slice(0, 7)}` : ""}
-                    </small>
-                  </PanelCell>
-                  <PanelCell label={t("Target")} className="font-mono text-xs">
-                    <span className="rounded border border-(--hairline) px-1.5 py-0.5 text-[10px] uppercase text-(--primary)">
-                      {suite.target.kind}
-                    </span>{" "}
-                    <span>{suite.target.ref}</span>
-                  </PanelCell>
-                  <PanelCell label={t("Cases")} className="font-mono tabular-nums">
-                    {suite.cases.length}
-                  </PanelCell>
-                  <PanelCell label={t("Latest pass rate")} className="font-mono tabular-nums">
-                    {suite.latestRun?.summary ? fmtPct(suite.latestRun.summary.passRate) : "—"}
-                  </PanelCell>
-                  <PanelCell label={t("pass^k")} className="font-mono tabular-nums">
-                    {suite.latestRun?.summary ? fmtPct(suite.latestRun.summary.passPowK) : "—"}
-                  </PanelCell>
-                  <PanelCell label={t("Actions")}>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button size="sm" onClick={() => openRunModal(suite)}>
-                        <Play className="size-3.5" />
-                        {t("Run")}
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => openEditSuite(suite)}>
-                        {t("Edit")}
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title={t("Delete")}
-                        onClick={() => void handleDeleteSuite(suite)}
-                      >
-                        <Trash2 className="size-3.5 text-(--err)" />
-                      </Button>
-                    </div>
-                  </PanelCell>
-                </PanelRow>
+        {tab === "suites" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {kindFilters.map((f) => (
+                <Button
+                  key={f.key}
+                  type="button"
+                  size="sm"
+                  variant={kindFilter === f.key ? "default" : "outline"}
+                  onClick={() => setKindFilter(f.key)}
+                >
+                  {f.label}
+                </Button>
               ))}
-            </PanelTable>
-          ))}
+            </div>
+
+            {suites.length === 0 ? (
+              <EmptyState
+                icon={FlaskConical}
+                title={t("No eval suites yet")}
+                description={t(
+                  "Create a suite for a skill, workflow, or agent to measure regressions across prompt and model changes.",
+                )}
+              />
+            ) : (
+              <PanelTable
+                label={t("Eval suites")}
+                columns={[t("Suite"), t("Target"), t("Cases"), t("Latest result"), t("Actions")]}
+              >
+                {suites.map((suite) => (
+                  <PanelRow key={suite.id}>
+                    <PanelCell label={t("Suite")}>
+                      <div className="font-medium text-(--ink-strong)">{suite.name}</div>
+                      <small className="block font-mono text-[10px] text-(--mute)">
+                        {suite.id}.eval.json
+                        {suite.commit ? ` · ${suite.commit.slice(0, 7)}` : ""}
+                      </small>
+                    </PanelCell>
+                    <PanelCell label={t("Target")} className="text-xs">
+                      <Link
+                        href={targetDomainHref(suite.target.kind, suite.target.ref)}
+                        className="inline-flex items-center gap-1.5 hover:text-(--primary)"
+                      >
+                        <span className="rounded border border-(--hairline) px-1.5 py-0.5 font-mono text-[10px] text-(--primary)">
+                          {t(KIND_LABELS[suite.target.kind])}
+                        </span>
+                        <span className="font-mono">
+                          {targetDisplayName(suite.target.kind, suite.target.ref)}
+                        </span>
+                        <ArrowUpRight className="size-3 text-(--faint)" />
+                      </Link>
+                    </PanelCell>
+                    <PanelCell label={t("Cases")} className="font-mono tabular-nums">
+                      {suite.cases.length}
+                    </PanelCell>
+                    <PanelCell label={t("Latest result")} className="font-mono tabular-nums">
+                      {fmtPassSummary(suite.latestRun)}
+                    </PanelCell>
+                    <PanelCell label={t("Actions")}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button size="sm" onClick={() => openRunModal(suite)}>
+                          <Play className="size-3.5" />
+                          {t("Run")}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => openEditSuite(suite)}>
+                          {t("Edit")}
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title={t("Delete")}
+                          onClick={() => void handleDeleteSuite(suite)}
+                        >
+                          <Trash2 className="size-3.5 text-(--err)" />
+                        </Button>
+                      </div>
+                    </PanelCell>
+                  </PanelRow>
+                ))}
+              </PanelTable>
+            )}
+          </div>
+        )}
 
         {tab === "runs" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
               <Select value={suiteFilter} onValueChange={(v) => setSuiteFilter(v ?? "__all__")}>
                 <SelectTrigger size="sm" aria-label={t("Suite")}>
-                  <SelectValue render={(v) => (v === "__all__" ? t("All suites") : v)} />
+                  <SelectValue
+                    render={(v) => {
+                      if (v === "__all__") return t("All suites");
+                      return allSuites.find((s) => s.id === v)?.name ?? v;
+                    }}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__all__">{t("All suites")}</SelectItem>
-                  {suites.map((s) => (
+                  {allSuites.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
                       {s.name}
                     </SelectItem>
@@ -388,7 +562,7 @@ export default function EvalsPage() {
                 columns={[
                   t("Experiment"),
                   t("Status"),
-                  t("Pass / pass^k"),
+                  t("Pass rate"),
                   t("P95 latency"),
                   t("Cost"),
                   t("Actions"),
@@ -399,7 +573,8 @@ export default function EvalsPage() {
                     <PanelCell label={t("Experiment")}>
                       <div className="font-medium text-(--ink-strong)">{r.label || r.suiteId}</div>
                       <small className="block font-mono text-[10px] text-(--mute)">
-                        {r.suiteId} · {r.evalRunId.slice(0, 10)} · k={r.trials}
+                        {r.suiteId} · {r.evalRunId.slice(0, 10)}
+                        {r.trials > 1 ? ` · k=${r.trials}` : ""}
                         {r.modelRef ? ` · ${r.modelRef}` : ""} ·{" "}
                         {new Date(r.createdAt).toLocaleString()}
                       </small>
@@ -407,10 +582,8 @@ export default function EvalsPage() {
                     <PanelCell label={t("Status")}>
                       <StatusBadge look={evalStatusLook(r.status)} />
                     </PanelCell>
-                    <PanelCell label={t("Pass / pass^k")} className="font-mono tabular-nums">
-                      {r.summary
-                        ? `${fmtPct(r.summary.passRate)} / ${fmtPct(r.summary.passPowK)}`
-                        : "—"}
+                    <PanelCell label={t("Pass rate")} className="font-mono tabular-nums">
+                      {fmtPassSummary(r)}
                     </PanelCell>
                     <PanelCell label={t("P95 latency")} className="font-mono tabular-nums">
                       {r.summary?.p95DurationMs != null
@@ -474,13 +647,27 @@ export default function EvalsPage() {
                     {t("Case results")} ·{" "}
                     {detailQuery.data.run.label || detailQuery.data.run.evalRunId.slice(0, 12)}
                   </h3>
-                  {detailQuery.data.run.summary && (
-                    <span className="font-mono text-[11px] text-(--mute)">
-                      pass@k {fmtPct(detailQuery.data.run.summary.passAtK)} · pass^k{" "}
-                      {fmtPct(detailQuery.data.run.summary.passPowK)} · cache{" "}
-                      {fmtPct(detailQuery.data.run.summary.cacheHitRate)}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {detailQuery.data.run.summary && (
+                      <span className="font-mono text-[11px] text-(--mute)">
+                        {fmtPassSummary(detailQuery.data.run)}
+                        {detailQuery.data.run.summary.cacheHitRate != null
+                          ? ` · cache ${fmtPct(detailQuery.data.run.summary.cacheHitRate)}`
+                          : ""}
+                      </span>
+                    )}
+                    {renderAdoptButtons(detailQuery.data.run)}
+                    <Link
+                      href={targetDomainHref(
+                        detailQuery.data.run.targetKind,
+                        detailQuery.data.run.targetRef,
+                      )}
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      {t("Open target")}
+                      <ArrowUpRight className="size-3.5" />
+                    </Link>
+                  </div>
                 </div>
                 <PanelTable
                   label={t("Case trials")}
@@ -489,7 +676,8 @@ export default function EvalsPage() {
                   {detailQuery.data.results.map((cr) => (
                     <PanelRow key={cr.resultId}>
                       <PanelCell label={t("Case")} className="font-mono text-(--ink-strong)">
-                        {cr.caseId} #{cr.trialIndex + 1}
+                        {cr.caseId}
+                        {detailQuery.data.run.trials > 1 ? ` #${cr.trialIndex + 1}` : ""}
                       </PanelCell>
                       <PanelCell label={t("Result")}>
                         <StatusBadge
@@ -580,6 +768,35 @@ export default function EvalsPage() {
 
             {diffQuery.data ? (
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-(--hairline) bg-(--panel) px-4 py-3">
+                  <p className="text-xs text-(--ink)">
+                    {diffQuery.data.regressions > 0
+                      ? t(
+                          "Regressions detected ({count}). Inspect the failing traces or revert the change in its owning page.",
+                          { count: diffQuery.data.regressions },
+                        )
+                      : diffQuery.data.improvements > 0
+                        ? t(
+                            "Candidate improved {count} case(s) with zero regressions. Review and apply the update on the target page.",
+                            { count: diffQuery.data.improvements },
+                          )
+                        : t("No pass-rate regressions between baseline and candidate.")}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {renderAdoptButtons(diffQuery.data.candidate, diffQuery.data.regressions)}
+                    <Link
+                      href={targetDomainEditHref(
+                        diffQuery.data.candidate.targetKind,
+                        diffQuery.data.candidate.targetRef,
+                      )}
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      {t("Open target")}
+                      <ArrowUpRight className="size-3.5" />
+                    </Link>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   <div className="rounded-[12px] border border-(--hairline) bg-(--panel) px-4 py-3">
                     <div className="font-mono text-[10px] uppercase text-(--faint)">
@@ -694,25 +911,68 @@ export default function EvalsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
+            {runModalDraft && (
+              <div className="rounded-[10px] border border-(--primary)/30 bg-(--primary)/8 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-(--ink-strong)">
+                    <Sparkles className="size-3.5 text-(--primary)" />
+                    {t("Pending workflow draft detected")}
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={runUsePendingDraft ? "default" : "outline"}
+                    onClick={() => setRunUsePendingDraft((prev) => !prev)}
+                  >
+                    {runUsePendingDraft && <Check className="size-3" />}
+                    {t("Test draft")}
+                  </Button>
+                </div>
+                <p className="mt-1 text-[11px] text-(--mute)">
+                  {t("Runs the pending draft without overwriting the live workflow definition.")}
+                </p>
+              </div>
+            )}
             <div>
               <Label>{t("Experiment label")}</Label>
               <Input
                 value={runLabel}
                 onChange={(e) => setRunLabel(e.target.value)}
-                placeholder="e.g. prompt-v2-sonnet"
+                placeholder="e.g. prompt-v2"
               />
             </div>
             <div>
               <Label>{t("Model override (optional)")}</Label>
-              <Input
-                value={runModel}
-                onChange={(e) => setRunModel(e.target.value)}
-                placeholder="provider/model-id"
-              />
+              {catalogModels.length > 0 ? (
+                <Select value={runModel} onValueChange={(v) => setRunModel(v ?? "__default__")}>
+                  <SelectTrigger size="sm" aria-label={t("Model override (optional)")}>
+                    <SelectValue
+                      render={(v) => {
+                        if (v === "__default__") return t("Use target default model");
+                        return catalogModels.find((m) => m.value === v)?.label ?? v;
+                      }}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">{t("Use target default model")}</SelectItem>
+                    {catalogModels.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  value={runModel === "__default__" ? "" : runModel}
+                  onChange={(e) => setRunModel(e.target.value || "__default__")}
+                  placeholder="provider/model-id"
+                />
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>{t("Trials per case (k)")}</Label>
+                <Label>{t("Repeat per case")}</Label>
                 <Input
                   type="number"
                   min={1}
@@ -746,7 +1006,9 @@ export default function EvalsPage() {
                 startMutation.mutate({
                   suiteId: runModalSuite.id,
                   label: runLabel.trim() || undefined,
-                  modelOverride: runModel.trim() || undefined,
+                  modelOverride:
+                    runModel !== "__default__" && runModel.trim() ? runModel.trim() : undefined,
+                  proposalId: runUsePendingDraft && runModalDraft ? runModalDraft.id : undefined,
                   trials,
                   maxTotalCostUsd: Number.isFinite(cap) && cap > 0 ? cap : null,
                 });
@@ -759,96 +1021,18 @@ export default function EvalsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit / Create Suite Dialog with Git History */}
-      <Dialog open={editorSuiteId !== null} onOpenChange={(o) => !o && setEditorSuiteId(null)}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {editorNewMode ? t("New eval suite") : `${t("Edit")} · ${editorSuiteId}`}
-            </DialogTitle>
-            <DialogDescription>
-              {t("Stored as a Git-versioned JSON file under dataDir/evals/.")}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-[65vh] space-y-3 overflow-y-auto py-2">
-            {editorNewMode && (
-              <div>
-                <Label>{t("Suite ID")}</Label>
-                <Input
-                  value={editorNewId}
-                  onChange={(e) => setEditorNewId(e.target.value)}
-                  placeholder="my-skill-eval"
-                />
-              </div>
-            )}
-            <div>
-              <Label>{t("Suite definition JSON")}</Label>
-              <Textarea
-                rows={14}
-                className="font-mono text-xs"
-                value={editorJson}
-                onChange={(e) => setEditorJson(e.target.value)}
-              />
-            </div>
-            <div>
-              <Label>{t("Commit summary")}</Label>
-              <Input value={editorCommitMsg} onChange={(e) => setEditorCommitMsg(e.target.value)} />
-            </div>
-            {!editorNewMode &&
-              suiteDetailQuery.data &&
-              suiteDetailQuery.data.history.length > 0 && (
-                <div className="space-y-1.5 rounded-[10px] border border-(--hairline) p-3">
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-(--faint)">
-                    <History className="size-3.5" />
-                    {t("Git history")}
-                  </div>
-                  {suiteDetailQuery.data.history.slice(0, 6).map((h) => (
-                    <div
-                      key={h.commit}
-                      className="flex items-center justify-between gap-2 font-mono text-[11px]"
-                    >
-                      <span className="truncate text-(--mute)">
-                        {h.commit.slice(0, 7)} · {h.summary}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          editorSuiteId &&
-                          revertSuiteMutation.mutate({ suiteId: editorSuiteId, commit: h.commit })
-                        }
-                      >
-                        {t("Revert")}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditorSuiteId(null)}>
-              {t("Cancel")}
-            </Button>
-            <Button
-              disabled={saveSuiteMutation.isPending}
-              onClick={() => {
-                const id = editorNewMode ? editorNewId.trim() : (editorSuiteId ?? "");
-                if (!id) {
-                  toast.error(t("Suite ID is required"));
-                  return;
-                }
-                saveSuiteMutation.mutate({
-                  suiteId: id,
-                  json: editorJson,
-                  summary: editorCommitMsg.trim() || undefined,
-                });
-              }}
-            >
-              {t("Save suite")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <EvalSuiteEditorDialog
+        open={editorOpen}
+        isNew={editorNewMode}
+        suiteId={editorSuiteId}
+        initialForm={editorInitialForm}
+        saving={saveSuiteMutation.isPending}
+        reverting={revertSuiteMutation.isPending}
+        onClose={() => setEditorOpen(false)}
+        onSave={(input) => saveSuiteMutation.mutate(input)}
+        onRevert={(input) => revertSuiteMutation.mutate(input)}
+      />
+
       {confirmDialog}
     </Page>
   );

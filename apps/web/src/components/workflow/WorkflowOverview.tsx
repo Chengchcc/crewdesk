@@ -202,7 +202,11 @@ export function WorkflowOverview({ workflowId, raw, row, initialTab }: WorkflowO
 
         {tab === "overview" && (
           <div className="space-y-5">
-            <TargetEvalStrip targetKind="workflow" targetRef={workflowId} />
+            <TargetEvalStrip
+              targetKind="workflow"
+              targetRef={workflowId}
+              targetLabel={workflowName(card)}
+            />
             {definition === null && (
               <p
                 role="alert"

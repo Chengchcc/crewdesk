@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { IdentityPanel } from "@/components/IdentityPanel";
 import { AgentRunsTable } from "@/components/ops/AgentRunsTable";
 import { QueryState } from "@/components/ops/QueryState";
+import { TargetEvalStrip } from "@/components/ops/TargetEvalStrip";
 import { UsagePanel } from "@/components/UsagePanel";
 import { Button } from "@/components/ui/button";
 import { WorkspaceExplorer } from "@/components/WorkspaceExplorer";
@@ -116,6 +117,7 @@ function OverviewTab({ agent }: { agent: AgentRow }) {
       : t("PA type · talks with people and dispatches work");
   return (
     <div className="space-y-4">
+      <TargetEvalStrip targetKind="agent" targetRef={agent.id} targetLabel={agent.name} />
       <Facts
         rows={[
           [t("Member role"), kind],

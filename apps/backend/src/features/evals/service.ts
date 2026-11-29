@@ -38,13 +38,15 @@ export interface EvalExecutionHooks {
     workDir?: string;
   }) => Promise<EvalCaseExecutionResult>;
   /** Execute a `workflow` eval case trial through the real Workflow engine
-   *  with `triggeredBy = "eval:<evalRunId>"`. */
+   *  with `triggeredBy = "eval:<evalRunId>"`. When `proposalId` is set, runs the
+   *  pending `workflow_definition` proposal payload instead of the saved file. */
   readonly runWorkflowCase: (input: {
     evalRunId: string;
     suite: EvalSuite;
     evalCase: EvalCase;
     trialIndex: number;
     modelOverride?: string;
+    proposalId?: string;
     workDir?: string;
   }) => Promise<EvalCaseExecutionResult>;
   /** Optional isolated worktree preparation for cases declaring `fixture.projectId`. */
@@ -152,6 +154,7 @@ export function createEvalService(deps: EvalServiceDeps) {
       concurrency: number;
       maxTotalCostUsd: number | null;
       modelOverride?: string;
+      proposalId?: string;
     },
   ): Promise<EvalRunRow> {
     const workItems: Array<{ evalCase: EvalCase; trialIndex: number }> = [];
@@ -189,6 +192,7 @@ export function createEvalService(deps: EvalServiceDeps) {
                   evalCase: item.evalCase,
                   trialIndex: item.trialIndex,
                   modelOverride: opts.modelOverride ?? suite.defaultModel,
+                  proposalId: opts.proposalId,
                   workDir,
                 })
               : await execution.runAgentCase({
@@ -350,6 +354,7 @@ export function createEvalService(deps: EvalServiceDeps) {
       opts?: {
         label?: string;
         modelOverride?: string;
+        proposalId?: string;
         trials?: number;
         concurrency?: number;
         maxTotalCostUsd?: number | null;
@@ -410,6 +415,7 @@ export function createEvalService(deps: EvalServiceDeps) {
         concurrency,
         maxTotalCostUsd,
         modelOverride: opts?.modelOverride,
+        proposalId: opts?.proposalId,
       }).finally(() => {
         inflightRuns.delete(evalRunId);
       });

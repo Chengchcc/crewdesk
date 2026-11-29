@@ -289,6 +289,8 @@ function PackSheet({
   // The skills endpoint reports each skill as its SKILL.md path: that path is the file to open.
   const first = list[0] === undefined ? "" : list[0].dir;
   const selected = picked ?? first;
+  const activeSkill =
+    list.find((skill) => selected === skill.dir || selected.startsWith(`${skill.dir}/`)) ?? list[0];
 
   function open(path: string): void {
     if (hiddenSegment(path) !== null) return;
@@ -375,7 +377,14 @@ function PackSheet({
               )}
             </div>
           </section>
-          <section className="min-h-0 overflow-y-auto p-5">
+          <section className="min-h-0 space-y-4 overflow-y-auto p-5">
+            {activeSkill !== undefined && (
+              <TargetEvalStrip
+                targetKind="skill"
+                targetRef={activeSkill.name}
+                targetLabel={activeSkill.name}
+              />
+            )}
             <PackFileViewer packId={pack.id} path={selected} readable={readable} />
           </section>
         </div>

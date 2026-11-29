@@ -4,11 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
+  CornerLeftUp,
   Download,
   FileText,
+  FlaskConical,
   FolderOpen,
   PanelRight,
   PanelRightClose,
+  Sparkles,
   Target,
   Terminal,
   Workflow,
@@ -31,6 +34,7 @@ import {
   ChatInspectorContext,
   type ChatInspectorTarget,
 } from "@/components/chat-inspector-context";
+import { CollectGoldenSetDialog } from "@/components/ops/CollectGoldenSetDialog";
 import { fmtBytes } from "@/components/ops/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,8 +43,11 @@ import { RoleAvatar, roleKindOf } from "@/components/ui/role-avatar";
 import { useAgentList } from "@/features/agents/hooks";
 import { useArtifacts } from "@/features/artifacts/hooks";
 import { useCodingTerminals } from "@/features/coding/hooks";
+import { resolveEditorReturn } from "@/features/conversations/editor-return";
+import { extractConversationTurns } from "@/features/conversations/golden-extract";
 import { useConversationTitle } from "@/features/conversations/hooks";
 import { useProjectList } from "@/features/projects/hooks";
+import { pendingProposalsQuery } from "@/features/proposals/queries";
 import { requirementsQuery } from "@/features/requirements/queries";
 import { agentSkillCommandsQuery } from "@/features/skill-packs/queries";
 import { filteredWorkflowExecutionsQuery } from "@/features/workflow/queries";
@@ -149,6 +156,24 @@ export function ConversationCanvas({
 
   const { data: titleRow } = useConversationTitle(conversationId);
   const title = titleRow ? conversationDisplayName(titleRow) : agentName;
+  const parentConversationId =
+    (titleRow &&
+    "parentConversationId" in titleRow &&
+    typeof titleRow.parentConversationId === "string"
+      ? titleRow.parentConversationId
+      : null) ??
+    (snapshot &&
+    "parentConversationId" in snapshot &&
+    typeof snapshot.parentConversationId === "string"
+      ? snapshot.parentConversationId
+      : null);
+  const conversationOrigin =
+    (titleRow && "origin" in titleRow && typeof titleRow.origin === "string"
+      ? titleRow.origin
+      : null) ??
+    (snapshot && "origin" in snapshot && typeof snapshot.origin === "string"
+      ? snapshot.origin
+      : null);
   const currentRequirementId =
     titleRow &&
     "currentRequirementId" in titleRow &&
@@ -161,6 +186,7 @@ export function ConversationCanvas({
   const artifactsQuery = useArtifacts({ conversationId });
   const terminalsQuery = useCodingTerminals();
   const workflowsQuery = useQuery(filteredWorkflowExecutionsQuery({ conversationId }));
+  const proposalsQuery = useQuery(pendingProposalsQuery());
 
   const sessionRequirements = reqsQuery.data?.requirements ?? [];
   const sessionArtifacts = artifactsQuery.data?.artifacts ?? [];
@@ -222,6 +248,8 @@ export function ConversationCanvas({
   );
 
   const [exporting, setExporting] = useState(false);
+  const [goldenOpen, setGoldenOpen] = useState(false);
+  const chatTurns = useMemo(() => extractConversationTurns(state.items), [state.items]);
   const handleExport = useCallback(async () => {
     setExporting(true);
     try {
@@ -265,6 +293,16 @@ export function ConversationCanvas({
     (projectsData?.projects ?? []).map((p) => [p.projectId, p.name] as const),
   );
   const roomProjectName = roomProjectId ? (projectById.get(roomProjectId) ?? null) : null;
+  const editorReturn = useMemo(
+    () =>
+      resolveEditorReturn({
+        origin: conversationOrigin,
+        pendingProposals: proposalsQuery.data?.proposals ?? [],
+        projectId: roomProjectId,
+        currentRequirementId,
+      }),
+    [conversationOrigin, proposalsQuery.data?.proposals, roomProjectId, currentRequirementId],
+  );
 
   const terminalParams = new URLSearchParams({ locate: "1", conversation: conversationId });
   if (primaryAgentId) terminalParams.set("agent", primaryAgentId);
@@ -277,6 +315,44 @@ export function ConversationCanvas({
   // ADR 0082 D7: replace the redundant 1:1 Members card with live Session Context.
   const contextPanels = (
     <div className="flex flex-col gap-4">
+      {editorReturn.proposals.length > 0 && (
+        <section className="rounded-[15px] border border-(--primary)/25 bg-(--panel) p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-[550] text-(--ink-strong)">
+              <Sparkles className="size-3.5 text-(--primary)" />
+              {t("Pending drafts")}
+            </h2>
+            <span className="font-mono text-[10px] text-(--faint)">
+              {editorReturn.proposals.length}
+            </span>
+          </div>
+          <ul className="space-y-2">
+            {editorReturn.proposals.slice(0, 5).map((proposal) => (
+              <li
+                key={proposal.id}
+                className="rounded-lg border border-(--hairline) bg-(--canvas-soft)/60 p-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs font-medium text-(--ink)">
+                    {proposal.title}
+                  </span>
+                  <Badge variant="secondary" className="shrink-0 text-[10px]">
+                    {t(proposal.kindLabel)}
+                  </Badge>
+                </div>
+                <div className="mt-2">
+                  <Link
+                    href={proposal.href}
+                    className="inline-flex items-center gap-1 text-[11px] text-(--primary-deep) hover:text-(--primary)"
+                  >
+                    {t("Open in editor")} <ArrowUpRight className="size-3" />
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="rounded-[15px] border border-white/6 bg-(--panel) p-4">
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-xs font-[550] text-(--ink-strong)">
@@ -553,6 +629,41 @@ export function ConversationCanvas({
                 />
               </span>
             )}
+            {parentConversationId && (
+              <Button
+                variant="outline"
+                size="xs"
+                nativeButton={false}
+                render={<Link href={`/chat/${encodeURIComponent(parentConversationId)}`} />}
+                className="shrink-0 gap-1"
+                title={t("Return to parent session")}
+              >
+                <CornerLeftUp className="size-3" />
+                <span>{t("Parent session")}</span>
+              </Button>
+            )}
+            {editorReturn.primary && (
+              <Button
+                variant="outline"
+                size="xs"
+                nativeButton={false}
+                render={<Link href={editorReturn.primary.href} />}
+                className="shrink-0 gap-1 border-(--primary)/35 text-(--primary)"
+                title={
+                  editorReturn.primary.isDraft
+                    ? t("Open draft in editor")
+                    : t(editorReturn.primary.label)
+                }
+              >
+                <Sparkles className="size-3" />
+                <span className="max-w-36 truncate">
+                  {editorReturn.primary.isDraft
+                    ? t("Open draft: {name}", { name: editorReturn.primary.label })
+                    : t(editorReturn.primary.label)}
+                </span>
+                <ArrowUpRight className="size-3" />
+              </Button>
+            )}
           </div>
         </div>
 
@@ -596,6 +707,18 @@ export function ConversationCanvas({
           >
             <FolderOpen className="size-4" />
           </Button>
+          {chatTurns.length > 0 && primaryAgentId && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setGoldenOpen(true)}
+              aria-label={t("Collect Golden Set from this chat")}
+              title={t("Collect Golden Set from this chat")}
+              className="text-(--mute) hover:text-(--ink)"
+            >
+              <FlaskConical className="size-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -706,6 +829,16 @@ export function ConversationCanvas({
             )}
           </aside>
         </>
+      )}
+      {primaryAgentId && (
+        <CollectGoldenSetDialog
+          open={goldenOpen}
+          conversationId={conversationId}
+          agentId={primaryAgentId}
+          agentName={agentName}
+          turns={chatTurns}
+          onClose={() => setGoldenOpen(false)}
+        />
       )}
     </div>
   );
