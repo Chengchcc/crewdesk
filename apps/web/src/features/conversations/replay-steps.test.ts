@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { UiItem } from "@/lib/conversation-reducer";
-import { buildReplayFrames, extractReplayToolResults, resolveRewindTarget } from "./replay-steps";
+import {
+  buildReplayFrames,
+  extractReplayToolResults,
+  replayStreamableText,
+  resolveRewindTarget,
+  sliceReplayItemForStreaming,
+} from "./replay-steps";
 
 function humanMsg(seq: number, text: string, undone?: boolean): UiItem {
   return {
@@ -117,5 +123,36 @@ describe("replay-steps", () => {
       droppedSteps: 1,
       hadDispatchAfter: true,
     });
+  });
+
+  test("replayStreamableText selects assistant text replies and ignores human/tool frames", () => {
+    const frames = buildReplayFrames([
+      humanMsg(1, "Analyze screenshot"),
+      agentMsg(2, "", {
+        blocks: [{ type: "tool_use", id: "c1", name: "resource_read", input: {} }],
+      }),
+      agentMsg(3, "", {
+        blocks: [{ type: "tool_result", tool_use_id: "c1", content: "ok" }],
+      }),
+      agentMsg(4, "## Findings\n\n- Item A\n- Item B"),
+    ]);
+
+    expect(replayStreamableText(frames[0])).toBeNull();
+    expect(replayStreamableText(frames[1])).toBeNull();
+    expect(replayStreamableText(frames[2])).toBeNull();
+    expect(replayStreamableText(frames[3])).toBe("## Findings\n\n- Item A\n- Item B");
+  });
+
+  test("sliceReplayItemForStreaming progressively slices text blocks and sets streaming state", () => {
+    const full = agentMsg(4, "## Findings\n\n- Item A\n- Item B");
+    const partial = sliceReplayItemForStreaming(full, 11);
+    expect(partial.kind).toBe("message");
+    if (partial.kind === "message") {
+      expect(partial.content.state).toBe("streaming");
+      expect(partial.content.blocks).toEqual([{ type: "text", text: "## Findings" }]);
+    }
+
+    const done = sliceReplayItemForStreaming(full, 999);
+    expect(done).toBe(full);
   });
 });

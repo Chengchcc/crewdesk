@@ -228,3 +228,56 @@ export function resolveRewindTarget(
     hadDispatchAfter,
   };
 }
+
+/** Returns the assistant Markdown body when a replay frame is eligible for
+ *  progressive streaming reveal during playback (agent text replies, not pure
+ *  tool-call / tool-result / human / notice frames). */
+export function replayStreamableText(frame: ReplayFrame | null | undefined): string | null {
+  if (frame?.kind !== "agent" || frame.item.kind !== "message") return null;
+  if (frame.item.sender.kind !== "agent") return null;
+  const fullText = extractText(frame.item.content);
+  return fullText.trim().length > 0 ? fullText : null;
+}
+
+/** Produce a streaming-state copy of a replay message with its visible text
+ *  truncated to `revealedChars` so `MessageBubble` / `StreamingMarkdown` render
+ *  progressive Markdown during replay playback. */
+export function sliceReplayItemForStreaming(item: UiItem, revealedChars: number): UiItem {
+  if (item.kind !== "message" || !Number.isFinite(revealedChars)) return item;
+  const fullText = extractText(item.content);
+  if (revealedChars >= fullText.length) return item;
+  const limit = Math.max(0, Math.floor(revealedChars));
+
+  if (Array.isArray(item.content.blocks)) {
+    let remaining = limit;
+    const nextBlocks = item.content.blocks.map((block) => {
+      if (block.type !== "text") return block;
+      if (remaining <= 0) return { ...block, text: "" };
+      if (block.text.length <= remaining) {
+        remaining -= block.text.length;
+        return block;
+      }
+      const sliced = block.text.slice(0, remaining);
+      remaining = 0;
+      return { ...block, text: sliced };
+    });
+    return {
+      ...item,
+      content: {
+        ...item.content,
+        ...(item.content.text !== undefined ? { text: fullText.slice(0, limit) } : {}),
+        blocks: nextBlocks,
+        state: "streaming",
+      },
+    };
+  }
+
+  return {
+    ...item,
+    content: {
+      ...item.content,
+      text: fullText.slice(0, limit),
+      state: "streaming",
+    },
+  };
+}

@@ -16,7 +16,11 @@ import type {
 } from "@microsoft/agent-host-protocol";
 import type { BackendEvent } from "../../features/agent-run/protocol/index.js";
 import { pendingActionId } from "../agent-run/index.js";
-import { type ChatActionTranslator, createChatActionTranslator } from "./run-events.js";
+import {
+  type ChatActionTranslator,
+  createChatActionTranslator,
+  type TurnOpeningImage,
+} from "./run-events.js";
 
 /** Statuses after which a run stops stepping. `commit_failed` is in this set and not in the
  *  product's own terminal list on purpose: the branch stays occupied for the retry, while for a
@@ -57,6 +61,8 @@ const STOPPED_STEPPING: ReadonlySet<string> = new Set([
 export interface RunTurnContext {
   readonly conversationId: string;
   readonly inputText: string;
+  /** Attached images on the initiating message (prefer compact artifact `url`). */
+  readonly inputImages?: readonly TurnOpeningImage[];
   /** The ledger row of that input, so a surface's optimistic item collapses onto it. */
   readonly messageId?: string;
   readonly startedAt: string;
@@ -212,6 +218,9 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
           text: context.inputText,
           startedAt: context.startedAt,
           ...(context.messageId === undefined ? {} : { messageId: context.messageId }),
+          ...(context.inputImages && context.inputImages.length > 0
+            ? { images: context.inputImages }
+            : {}),
         });
         await send(context.conversationId, [...opening, ...translated]);
       });

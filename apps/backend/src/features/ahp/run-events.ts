@@ -42,6 +42,12 @@ import type {
 import type { BackendEvent } from "../../features/agent-run/protocol/index.js";
 import { pendingActionId } from "../agent-run/domain.js";
 
+export interface TurnOpeningImage {
+  readonly mediaType: string;
+  readonly url?: string;
+  readonly base64?: string;
+}
+
 /** What the surface needs in order to show a turn before its first part arrives. */
 export interface TurnOpening {
   /** The message that started the turn. The projection re-states it from the ledger at commit. */
@@ -51,6 +57,8 @@ export interface TurnOpening {
    *  by that id, and a preview without one would sit beside the real message as a second bubble
    *  when the commit re-states the turn. */
   readonly messageId?: string;
+  /** Attached images on the initiating human message, so they remain visible while streaming. */
+  readonly images?: readonly TurnOpeningImage[];
 }
 
 export interface ChatActionTranslator {
@@ -263,6 +271,9 @@ export function createChatActionTranslator(): ChatActionTranslator {
     openTurn(runId, opening) {
       if (openTurns.has(runId)) return [];
       openTurns.set(runId, { startedAt: opening.startedAt });
+      const hasMeta =
+        opening.messageId !== undefined ||
+        (opening.images !== undefined && opening.images.length > 0);
       return [
         {
           type: enumValue<ChatTurnStartedAction["type"]>("chat/turnStarted"),
@@ -271,7 +282,16 @@ export function createChatActionTranslator(): ChatActionTranslator {
           message: {
             text: opening.text,
             origin: { kind: enumValue<Message["origin"]["kind"]>("user") },
-            ...(opening.messageId === undefined ? {} : { _meta: { messageId: opening.messageId } }),
+            ...(hasMeta
+              ? {
+                  _meta: {
+                    ...(opening.messageId === undefined ? {} : { messageId: opening.messageId }),
+                    ...(opening.images && opening.images.length > 0
+                      ? { images: opening.images }
+                      : {}),
+                  },
+                }
+              : {}),
           },
         },
       ];

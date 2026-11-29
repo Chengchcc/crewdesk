@@ -64,6 +64,7 @@ export interface ConversationPanelProps {
   /** Optional demo-playback / rewind mode: overrides visible Timeline items and docks the replay bar instead of Composer. */
   replayMode?: {
     readonly visibleItems: UiItem[];
+    readonly isPlaying?: boolean;
     readonly footer: ReactNode;
   } | null;
 }
@@ -175,31 +176,84 @@ export function ConversationPanel({
     return null;
   }, [items.length, items]);
 
+  const displayedItems = replayMode ? replayMode.visibleItems : items;
+  const lastDisplayedItem = displayedItems.at(-1);
+  const lastDisplayedTextLen =
+    lastDisplayedItem?.kind === "message" ? extractText(lastDisplayedItem.content).length : 0;
+
   const scrollRef = useRef<HTMLDivElement>(null);
-  const prevLen = useRef(items.length);
+  const prevLen = useRef(displayedItems.length);
+  const prevLastTextLen = useRef(lastDisplayedTextLen);
+  const lastScrollTopRef = useRef(0);
+  const programmaticScrollUntilRef = useRef(0);
   const transientTextLen = useMemo(
-    () => Object.values(transients).reduce((n, t) => n + t.text.length, 0),
+    () => Object.values(transients).reduce((n, tr) => n + tr.text.length + tr.thinking.length, 0),
+    [transients],
+  );
+  const transientCardCount = useMemo(
+    () =>
+      Object.values(transients).reduce((n, tr) => n + (tr.approval ? 1 : 0) + (tr.ask ? 1 : 0), 0),
     [transients],
   );
   const [scrolledUp, setScrolledUp] = useState(false);
   const [hasNewBelow, setHasNewBelow] = useState(false);
   const [starterDraft, setStarterDraft] = useState<string | undefined>(undefined);
 
+  const pinScrollToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    programmaticScrollUntilRef.current = performance.now() + 180;
+    el.scrollTop = el.scrollHeight;
+    lastScrollTopRef.current = el.scrollTop;
+    window.requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (!node) return;
+      programmaticScrollUntilRef.current = performance.now() + 180;
+      node.scrollTop = node.scrollHeight;
+      lastScrollTopRef.current = node.scrollTop;
+    });
+  }, []);
+
+  const isReplayActive = replayMode !== null;
+  const isReplayPlaying = replayMode?.isPlaying === true;
+  // Entering replay mode or pressing Play re-pins follow-bottom so playback stays in view.
   useEffect(() => {
-    const grew = items.length > prevLen.current;
-    prevLen.current = items.length;
+    if (isReplayActive || isReplayPlaying) {
+      setScrolledUp(false);
+      setHasNewBelow(false);
+      pinScrollToBottom();
+    }
+  }, [isReplayActive, isReplayPlaying, pinScrollToBottom]);
+
+  useEffect(() => {
+    const grew = displayedItems.length > prevLen.current;
+    const lastTextGrew =
+      displayedItems.length === prevLen.current && lastDisplayedTextLen > prevLastTextLen.current;
+    prevLen.current = displayedItems.length;
+    prevLastTextLen.current = lastDisplayedTextLen;
     if (grew) {
-      if (!scrolledUp && scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      } else if (scrolledUp) {
+      if (!scrolledUp) {
+        pinScrollToBottom();
+      } else {
         setHasNewBelow(true);
       }
     }
-    // Streaming bubbles grow without changing items.length — follow them only when pinned to bottom.
-    if (transientTextLen > 0 && !scrolledUp && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    // Streaming bubbles (live or replay Markdown) & live HITL cards grow without changing item count.
+    if (
+      (lastTextGrew || (!isReplayActive && (transientTextLen > 0 || transientCardCount > 0))) &&
+      !scrolledUp
+    ) {
+      pinScrollToBottom();
     }
-  }, [items.length, transientTextLen, scrolledUp]);
+  }, [
+    displayedItems.length,
+    lastDisplayedTextLen,
+    transientTextLen,
+    transientCardCount,
+    isReplayActive,
+    scrolledUp,
+    pinScrollToBottom,
+  ]);
 
   // One timeline bubble per active run, addressed via its agent member.
   const transientBubbles = useMemo(() => {
@@ -219,8 +273,11 @@ export function ConversationPanel({
   }, [transients, transientTools, agent]);
 
   const scrollToBottom = useCallback(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const el = scrollRef.current;
+    if (el) {
+      programmaticScrollUntilRef.current = performance.now() + 400;
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      setScrolledUp(false);
       setHasNewBelow(false);
     }
   }, []);
@@ -228,9 +285,20 @@ export function ConversationPanel({
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-    setScrolledUp(!atBottom);
-    if (atBottom) setHasNewBelow(false);
+    const prevTop = lastScrollTopRef.current;
+    lastScrollTopRef.current = el.scrollTop;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (atBottom) {
+      setScrolledUp(false);
+      setHasNewBelow(false);
+      return;
+    }
+    // Ignore scroll events triggered while programmatic bottom-pinning is catching up to newly
+    // grown Markdown/image height; only pause auto-scroll when the user actually scrolls up.
+    if (performance.now() < programmaticScrollUntilRef.current && el.scrollTop >= prevTop - 4) {
+      return;
+    }
+    setScrolledUp(true);
   }, []);
 
   // Cmd+K ?at=seq: scroll to the message and flash-highlight it.
@@ -350,13 +418,13 @@ export function ConversationPanel({
           {/* Main scroll area */}
           <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-w-0 overflow-y-auto">
             <div className="mx-auto max-w-[min(760px,100%)] w-full p-6 pb-28">
-              {items.length === 0 && streamConn !== "open" ? (
+              {items.length === 0 && transientBubbles.length === 0 && streamConn !== "open" ? (
                 // The subscription is the history. Until its first snapshot
                 // arrives "start the conversation" is a claim about a room we
                 // have not read yet — the console said it for ten seconds on a
                 // room with 400 messages (audit 2026-11-24).
                 <p className="px-1 py-8 text-sm text-(--mute)">{t("Loading…")}</p>
-              ) : items.length === 0 ? (
+              ) : items.length === 0 && transientBubbles.length === 0 ? (
                 <div className="mx-auto flex max-w-md flex-col items-center justify-center py-24 text-center">
                   {emptyTitle}
                   {emptyDescription && (

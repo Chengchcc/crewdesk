@@ -167,12 +167,22 @@ export function ReasoningTrace({
     : "";
   const conclusionThinking = conclusion ? extractThinking(conclusion.content.blocks) : [];
 
-  const visibleReplies: Array<{ id: string; text: string; createdAt?: number }> = [];
+  const visibleReplies: Array<{
+    id: string;
+    text: string;
+    createdAt?: number;
+    isStreaming?: boolean;
+  }> = [];
   const visibleRoundIds = new Set<string>();
 
   for (const r of roundEntries) {
     if (r.tools.length === 0 && r.narrative) {
-      visibleReplies.push({ id: r.m.id, text: r.narrative, createdAt: r.m.content.createdAt });
+      visibleReplies.push({
+        id: r.m.id,
+        text: r.narrative,
+        createdAt: r.m.content.createdAt,
+        isStreaming: r.m.content.state === "streaming",
+      });
       visibleRoundIds.add(r.m.id);
     }
   }
@@ -181,13 +191,19 @@ export function ReasoningTrace({
       id: conclusion.id,
       text: conclusionText,
       createdAt: conclusion.content.createdAt,
+      isStreaming: conclusion.content.state === "streaming",
     });
   }
   if (visibleReplies.length === 0) {
     for (let i = roundEntries.length - 1; i >= 0; i--) {
       const r = roundEntries[i]!;
       if (r.narrative) {
-        visibleReplies.push({ id: r.m.id, text: r.narrative, createdAt: r.m.content.createdAt });
+        visibleReplies.push({
+          id: r.m.id,
+          text: r.narrative,
+          createdAt: r.m.content.createdAt,
+          isStreaming: r.m.content.state === "streaming",
+        });
         visibleRoundIds.add(r.m.id);
         break;
       }
@@ -333,6 +349,7 @@ export function ReasoningTrace({
           name={name}
           createdAt={reply.createdAt}
           content={reply.text}
+          isStreaming={reply.isStreaming}
           showSender={showSender && !hasTrace && idx === 0}
           isFirst={isFirst && !hasTrace && idx === 0}
           isLast={isLast && idx === visibleReplies.length - 1}

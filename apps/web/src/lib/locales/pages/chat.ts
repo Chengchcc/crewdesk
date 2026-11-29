@@ -157,4 +157,7 @@ export const chatZh: Record<string, string> = {
   "Ref kind: requirement": "需求",
   "Ref kind: chat": "会话",
   "Ref kind: agent": "成员",
+  "Hover or select an item to preview": "悬停或选择左侧条目即可预览内容",
+  "Loading preview…": "正在加载预览…",
+  Deliverables: "交付物",
 };

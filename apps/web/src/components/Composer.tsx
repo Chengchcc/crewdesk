@@ -31,6 +31,7 @@ import { t } from "@/lib/i18n";
 import { type SkillCommand, slashCommands } from "@/lib/slash-commands";
 import { cn } from "@/lib/utils";
 import { ComposerInputQueue } from "./ComposerInputQueue";
+import { ComposerRefPreview } from "./ComposerRefPreview";
 
 /** Composer metrics: the design prototype's well — auto height 52–180px, radius 13. */
 const COMPOSER_MIN_H = 52;
@@ -747,9 +748,9 @@ export function Composer({
           </div>
         </div>
 
-        {/* Resource / URL reference picker popover (artifacts://, wiki, workflows, projects, requirements, chats) */}
+        {/* Resource / URL reference picker popover with live right-hand preview */}
         {showRefPicker && (
-          <div className="absolute bottom-full left-0 z-50 mb-2 w-[min(28rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-(--hairline) bg-(--panel) shadow-lg">
+          <div className="absolute bottom-full left-0 z-50 mb-2 w-[min(46rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-(--hairline) bg-(--panel) shadow-lg">
             <div className="flex items-center justify-between border-b border-(--hairline) px-3 py-2">
               <span className="text-[10px] uppercase tracking-[1.8px] text-(--faint)">
                 {t("Cite resources")}
@@ -820,42 +821,49 @@ export function Composer({
                 ))}
               </div>
             )}
-            <div className="max-h-60 overflow-y-auto py-1" role="listbox">
-              {refLoading && refItems.length === 0 ? (
-                <p className="p-3 text-xs text-(--mute)">{t("Loading resources…")}</p>
-              ) : filteredRefs.length === 0 ? (
-                <p className="p-3 text-xs text-(--mute)">{t("No matching resources")}</p>
-              ) : (
-                filteredRefs.map((item, i) => (
-                  <button
-                    key={`${item.kind}:${item.value}`}
-                    type="button"
-                    role="option"
-                    aria-selected={i === refIndex}
-                    onClick={() => insertReference(item)}
-                    onMouseEnter={() => setRefIndex(i)}
-                    className={cn(
-                      "flex w-full items-center gap-2 px-3 py-2 text-left transition-colors",
-                      i === refIndex ? "bg-white/6 text-(--ink)" : "text-(--mute) hover:bg-white/4",
-                    )}
-                  >
-                    <Badge variant="secondary" className="shrink-0 text-[10px]">
-                      {t(REF_KIND_LABELS[item.kind])}
-                    </Badge>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-mono text-[11px] text-(--ink)">
-                        {item.value}
-                      </div>
-                      {item.label !== item.value && (
-                        <div className="truncate text-[10px] text-(--mute)">
-                          {item.label}
-                          {item.detail && item.detail !== item.label ? ` · ${item.detail}` : ""}
-                        </div>
+            <div className="flex max-h-72 min-h-44">
+              <div className="min-w-0 flex-1 overflow-y-auto py-1" role="listbox">
+                {refLoading && refItems.length === 0 ? (
+                  <p className="p-3 text-xs text-(--mute)">{t("Loading resources…")}</p>
+                ) : filteredRefs.length === 0 ? (
+                  <p className="p-3 text-xs text-(--mute)">{t("No matching resources")}</p>
+                ) : (
+                  filteredRefs.map((item, i) => (
+                    <button
+                      key={`${item.kind}:${item.value}`}
+                      type="button"
+                      role="option"
+                      aria-selected={i === refIndex}
+                      onClick={() => insertReference(item)}
+                      onMouseEnter={() => setRefIndex(i)}
+                      className={cn(
+                        "flex w-full items-center gap-2 px-3 py-2 text-left transition-colors",
+                        i === refIndex
+                          ? "bg-white/6 text-(--ink)"
+                          : "text-(--mute) hover:bg-white/4",
                       )}
-                    </div>
-                  </button>
-                ))
-              )}
+                    >
+                      <Badge variant="secondary" className="shrink-0 text-[10px]">
+                        {t(REF_KIND_LABELS[item.kind])}
+                      </Badge>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-mono text-[11px] text-(--ink)">
+                          {item.value}
+                        </div>
+                        {item.label !== item.value && (
+                          <div className="truncate text-[10px] text-(--mute)">
+                            {item.label}
+                            {item.detail && item.detail !== item.label ? ` · ${item.detail}` : ""}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+              <ComposerRefPreview
+                item={filteredRefs[Math.min(refIndex, filteredRefs.length - 1)] ?? null}
+              />
             </div>
           </div>
         )}

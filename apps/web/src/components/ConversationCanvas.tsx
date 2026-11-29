@@ -48,7 +48,11 @@ import { useCodingTerminals } from "@/features/coding/hooks";
 import { resolveEditorReturn } from "@/features/conversations/editor-return";
 import { extractConversationTurns } from "@/features/conversations/golden-extract";
 import { useConversationTitle } from "@/features/conversations/hooks";
-import { buildReplayFrames } from "@/features/conversations/replay-steps";
+import {
+  buildReplayFrames,
+  replayStreamableText,
+  sliceReplayItemForStreaming,
+} from "@/features/conversations/replay-steps";
 import { useProjectList } from "@/features/projects/hooks";
 import { pendingProposalsQuery } from "@/features/proposals/queries";
 import { requirementsQuery } from "@/features/requirements/queries";
@@ -262,32 +266,86 @@ export function ConversationCanvas({
   const [replayStep, setReplayStep] = useState(1);
   const [replayPlaying, setReplayPlaying] = useState(initialReplay);
   const [replaySpeed, setReplaySpeed] = useState(1);
+  const [replayRevealedChars, setReplayRevealedChars] = useState<number>(
+    initialReplay ? 0 : Number.POSITIVE_INFINITY,
+  );
+
+  const clampedReplayStep = Math.min(Math.max(1, replayFrames.length), Math.max(1, replayStep));
+  const activeReplayFrame =
+    replayActive && replayFrames.length > 0 ? (replayFrames[clampedReplayStep - 1] ?? null) : null;
+  const activeReplayStreamText = replayStreamableText(activeReplayFrame);
+  const isReplayStreaming =
+    replayActive &&
+    replayPlaying &&
+    activeReplayStreamText !== null &&
+    replayRevealedChars < activeReplayStreamText.length;
+
+  useEffect(() => {
+    if (!isReplayStreaming || activeReplayStreamText === null) return;
+    const fullLen = activeReplayStreamText.length;
+    const charsPerTick = Math.max(4, Math.round(14 * replaySpeed));
+    const timer = window.setInterval(() => {
+      setReplayRevealedChars((prev) => {
+        const base = Number.isFinite(prev) ? prev : 0;
+        const next = base + charsPerTick;
+        return next >= fullLen ? Number.POSITIVE_INFINITY : next;
+      });
+    }, 30);
+    return () => window.clearInterval(timer);
+  }, [isReplayStreaming, activeReplayStreamText, replaySpeed]);
+
+  const handleReplayStepChange = useCallback(
+    (nextStep: number, opts?: { stream?: boolean }) => {
+      const clamped = Math.min(Math.max(1, replayFrames.length), Math.max(1, nextStep));
+      setReplayStep(clamped);
+      if (opts?.stream && replayStreamableText(replayFrames[clamped - 1]) !== null) {
+        setReplayRevealedChars(0);
+      } else {
+        setReplayRevealedChars(Number.POSITIVE_INFINITY);
+      }
+    },
+    [replayFrames],
+  );
 
   const openReplayMode = useCallback(() => {
     if (replayFrames.length === 0) return;
     setReplayActive(true);
     setReplayStep(1);
     setReplayPlaying(false);
+    setReplayRevealedChars(Number.POSITIVE_INFINITY);
   }, [replayFrames.length]);
 
   const exitReplayMode = useCallback(() => {
     setReplayPlaying(false);
     setReplayActive(false);
+    setReplayRevealedChars(Number.POSITIVE_INFINITY);
   }, []);
 
   const replayModeProp = useMemo(() => {
     if (!replayActive || replayFrames.length === 0) return null;
     const clamped = Math.min(replayFrames.length, Math.max(1, replayStep));
+    const visibleItems = replayFrames.slice(0, clamped).map((f, idx) => {
+      if (
+        idx === clamped - 1 &&
+        activeReplayStreamText !== null &&
+        replayRevealedChars < activeReplayStreamText.length
+      ) {
+        return sliceReplayItemForStreaming(f.item, replayRevealedChars);
+      }
+      return f.item;
+    });
     return {
-      visibleItems: replayFrames.slice(0, clamped).map((f) => f.item),
+      visibleItems,
+      isPlaying: replayPlaying,
       footer: (
         <SessionReplayBar
           conversationId={conversationId}
           frames={replayFrames}
           step={clamped}
           playing={replayPlaying}
+          streaming={isReplayStreaming}
           speed={replaySpeed}
-          onStepChange={setReplayStep}
+          onStepChange={handleReplayStepChange}
           onPlayingChange={setReplayPlaying}
           onSpeedChange={setReplaySpeed}
           onExit={exitReplayMode}
@@ -300,6 +358,10 @@ export function ConversationCanvas({
     replayStep,
     replayPlaying,
     replaySpeed,
+    replayRevealedChars,
+    activeReplayStreamText,
+    isReplayStreaming,
+    handleReplayStepChange,
     conversationId,
     exitReplayMode,
   ]);

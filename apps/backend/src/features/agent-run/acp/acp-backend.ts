@@ -89,6 +89,9 @@ function promptBlocksOf(message: Message): Array<
     if (block.type === "text" && typeof block.text === "string") {
       out.push({ type: "text", text: block.text });
     } else if (block.type === "image" && block.base64.length > 0) {
+      if (typeof block.url === "string" && block.url.length > 0) {
+        out.push({ type: "text", text: `[Attached image: ${block.url}]` });
+      }
       out.push({ type: "image", data: block.base64, mimeType: block.mediaType });
     }
   }

@@ -11,6 +11,20 @@ export interface ReferenceItem {
   label: string;
   /** Secondary context (folder, path, repo URL, status, etc.). */
   detail?: string;
+  /** Rich metadata already known from the list call, used by the live preview pane. */
+  meta?: {
+    id?: string;
+    mimeType?: string;
+    size?: number;
+    encoding?: "utf8" | "base64";
+    status?: string;
+    summary?: string;
+    repoUrl?: string | null;
+    defaultBranch?: string | null;
+    model?: string;
+    role?: string;
+    updatedAt?: number | null;
+  };
 }
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
@@ -48,6 +62,12 @@ export async function loadComposerReferences(
         value: a.url,
         label: a.filename || a.url,
         detail: a.folder,
+        meta: {
+          mimeType: a.mimeType,
+          size: a.size,
+          encoding: a.encoding,
+          updatedAt: a.updatedAt,
+        },
       });
     }
   }
@@ -59,6 +79,11 @@ export async function loadComposerReferences(
         value: formatResourceUri({ kind: "requirement", requirementId: r.requirementId }),
         label: r.title || r.requirementId,
         detail: r.status,
+        meta: {
+          id: r.requirementId,
+          status: r.status,
+          summary: r.goal,
+        },
       });
     }
   }
@@ -70,6 +95,11 @@ export async function loadComposerReferences(
         value: formatResourceUri({ kind: "workflow", workflowId: w.workflowId }),
         label: w.name || w.workflowId,
         detail: w.workflowId,
+        meta: {
+          id: w.workflowId,
+          summary: w.description,
+          updatedAt: w.updatedAt,
+        },
       });
     }
   }
@@ -81,6 +111,10 @@ export async function loadComposerReferences(
         value: formatResourceUri({ kind: "wiki", path: p.path }),
         label: p.title || p.path,
         detail: p.path,
+        meta: {
+          id: p.path,
+          status: p.status,
+        },
       });
     }
   }
@@ -92,6 +126,11 @@ export async function loadComposerReferences(
         value: formatResourceUri({ kind: "project", projectId: p.projectId }),
         label: p.name || p.projectId,
         detail: p.repoUrl ?? p.projectId,
+        meta: {
+          id: p.projectId,
+          repoUrl: p.repoUrl,
+          defaultBranch: p.defaultBranch,
+        },
       });
     }
   }
@@ -106,6 +145,11 @@ export async function loadComposerReferences(
         value: formatResourceUri({ kind: "chat", conversationId: c.conversationId }),
         label: c.title?.trim() || c.conversationId.slice(0, 12),
         detail: c.conversationId,
+        meta: {
+          id: c.conversationId,
+          summary: c.lastMessagePreview ?? undefined,
+          updatedAt: c.lastActivityAt ?? c.createdAt,
+        },
       });
     }
   }
@@ -117,6 +161,12 @@ export async function loadComposerReferences(
         value: formatResourceUri({ kind: "agent", agentId: a.id }),
         label: a.name || a.id,
         detail: a.id,
+        meta: {
+          id: a.id,
+          role: a.role ?? undefined,
+          model: a.model,
+          summary: a.description,
+        },
       });
     }
   }
@@ -139,6 +189,7 @@ export function filterReferences(
       item.value.toLowerCase().includes(q) ||
       item.label.toLowerCase().includes(q) ||
       (item.detail?.toLowerCase().includes(q) ?? false) ||
+      (item.meta?.summary?.toLowerCase().includes(q) ?? false) ||
       item.kind.includes(q)
     );
   });

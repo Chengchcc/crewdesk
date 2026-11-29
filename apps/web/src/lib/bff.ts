@@ -28,12 +28,16 @@ const HOP_BY_HOP = new Set([
 
 const PASSTHROUGH_RESPONSE = new Set([
   "content-type",
-  // content-length/content-encoding are NOT forwarded: undici transparently
-  // decompresses the body, so the originals would mismatch the re-sent bytes.
+  // content-length/content-encoding are NOT forwarded from upstream directly:
+  // undici transparently decompresses the body; for buffered non-SSE responses
+  // we compute the exact byteLength below.
   "cache-control",
   "etag",
   "last-modified",
   "location",
+  "x-content-type-options",
+  "content-disposition",
+  "content-security-policy",
 ]);
 
 function hasBody(method: string): boolean {
@@ -116,10 +120,26 @@ export async function proxyRequest(
       return Response.json(rewritten, { headers: { "Cache-Control": "no-store" } });
     }
     const responseHeaders = passthroughHeaders(upstream.headers);
-    responseHeaders.set("Cache-Control", "no-transform");
+    if (isSsePath(pathSegments)) {
+      responseHeaders.set("Cache-Control", "no-transform");
+      responseHeaders.set("X-Accel-Buffering", "no");
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: responseHeaders,
+      });
+    }
+
+    // Buffer non-SSE responses (JSON & binary images like /api/artifacts/raw)
+    // so Bun's Next.js HTTP adapter never aborts mid-stream over SSH tunnels
+    // and browsers receive an exact Content-Length + upstream Cache-Control.
+    const body = await upstream.arrayBuffer();
+    responseHeaders.set("Content-Length", String(body.byteLength));
+    if (!responseHeaders.has("cache-control")) {
+      responseHeaders.set("Cache-Control", "no-transform");
+    }
     responseHeaders.set("X-Accel-Buffering", "no");
 
-    return new Response(upstream.body, {
+    return new Response(body, {
       status: upstream.status,
       headers: responseHeaders,
     });

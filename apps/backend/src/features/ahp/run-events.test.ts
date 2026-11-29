@@ -297,3 +297,28 @@ test("our action sequence reaches `completed` in the upstream reducer", () => {
   expect(part?.toolCall.status).toBe("completed");
   expect(part?.toolCall.success).toBe(true);
 });
+
+test("openTurn attaches initiating image metadata so images stay visible while live", () => {
+  const translator = createChatActionTranslator();
+  const empty = {
+    turns: [],
+    queue: [],
+    status: "idle",
+    _meta: {},
+  } as unknown as ChatState;
+  const actions = translator.openTurn("run-img", {
+    startedAt: new Date().toISOString(),
+    text: "分析这个图片",
+    messageId: "msg-1",
+    images: [{ mediaType: "image/png", url: "artifacts://attachments/abc.png" }],
+  });
+  let state = empty;
+  for (const action of actions) state = chatReducer(state, action as never);
+  const meta = (state.activeTurn?.message as { _meta?: Record<string, unknown> } | undefined)
+    ?._meta;
+  expect(state.activeTurn?.message.text).toBe("分析这个图片");
+  expect(meta?.messageId).toBe("msg-1");
+  expect(meta?.images).toEqual([
+    { mediaType: "image/png", url: "artifacts://attachments/abc.png" },
+  ]);
+});

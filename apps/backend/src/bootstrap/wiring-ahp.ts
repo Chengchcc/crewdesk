@@ -1,4 +1,5 @@
 import { chatUri } from "@chengchenccc/ahp-client";
+import { type ContentBlock, extractText } from "@chengchenccc/message";
 import type { BackendConfig } from "../config.js";
 import type { AgentService } from "../features/agent/index.js";
 import type { AgentRunPort } from "../features/agent-run/ports.js";
@@ -118,9 +119,22 @@ export function wireAhp(deps: AhpWiringDeps) {
     if (!run) return null;
     const inputs = await agentRunPort.listInputs(run.branchId).catch(() => []);
     const input = inputs.find((candidate) => candidate.runId === runId);
+    const inputImages = (input?.message.blocks ?? [])
+      .filter(
+        (b): b is Extract<ContentBlock, { type: "image" }> =>
+          b.type === "image" &&
+          typeof b.mediaType === "string" &&
+          ((typeof b.url === "string" && b.url.length > 0) ||
+            (typeof b.base64 === "string" && b.base64.length > 0)),
+      )
+      .map((b) => ({
+        mediaType: b.mediaType,
+        ...(b.url ? { url: b.url } : { base64: b.base64 }),
+      }));
     return {
       conversationId: run.conversationId,
-      inputText: input?.message.text ?? "",
+      inputText: input ? extractText(input.message) : "",
+      ...(inputImages.length > 0 ? { inputImages } : {}),
       ...(input?.message.id === undefined ? {} : { messageId: input.message.id }),
       startedAt: new Date(run.createdAt).toISOString(),
       status: run.status,

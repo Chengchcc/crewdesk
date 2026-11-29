@@ -58,6 +58,7 @@ export function SessionReplayBar({
   frames,
   step,
   playing,
+  streaming = false,
   speed,
   onStepChange,
   onPlayingChange,
@@ -68,8 +69,9 @@ export function SessionReplayBar({
   frames: readonly ReplayFrame[];
   step: number;
   playing: boolean;
+  streaming?: boolean;
   speed: number;
-  onStepChange: (nextStep: number) => void;
+  onStepChange: (nextStep: number, opts?: { stream?: boolean }) => void;
   onPlayingChange: (nextPlaying: boolean) => void;
   onSpeedChange: (nextSpeed: number) => void;
   onExit: () => void;
@@ -104,19 +106,20 @@ export function SessionReplayBar({
   );
   const editedToolCount = Object.keys(toolOverrides).length;
 
-  // Auto-advance timer when playing
+  // Auto-advance timer when playing (waits while the active assistant reply is streaming Markdown)
   useEffect(() => {
-    if (!playing || !currentFrame) return;
+    if (!playing || !currentFrame || streaming) return;
     if (clamped >= total) {
       onPlayingChange(false);
       return;
     }
-    const delay = Math.max(300, Math.round(currentFrame.durationMs / speed));
+    const baseMs = currentFrame.kind === "agent" ? 850 : currentFrame.durationMs;
+    const delay = Math.max(300, Math.round(baseMs / speed));
     const timer = window.setTimeout(() => {
-      onStepChange(clamped + 1);
+      onStepChange(clamped + 1, { stream: true });
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [playing, currentFrame, clamped, total, speed, onStepChange, onPlayingChange]);
+  }, [playing, streaming, currentFrame, clamped, total, speed, onStepChange, onPlayingChange]);
 
   // Keyboard shortcuts for smooth demos (disabled while typing in rewind dialog)
   useEffect(() => {
@@ -127,7 +130,7 @@ export function SessionReplayBar({
       if (e.key === " ") {
         e.preventDefault();
         if (clamped >= total && !playing) {
-          onStepChange(1);
+          onStepChange(1, { stream: true });
           onPlayingChange(true);
         } else {
           onPlayingChange(!playing);
@@ -362,7 +365,7 @@ export function SessionReplayBar({
                 size="sm"
                 onClick={() => {
                   if (clamped >= total && !playing) {
-                    onStepChange(1);
+                    onStepChange(1, { stream: true });
                     onPlayingChange(true);
                   } else {
                     onPlayingChange(!playing);
