@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import * as schema from "../../infra/db/schema.js";
 import type {
+  EvalActualModelRef,
   EvalCaseResultRow,
   EvalRunRow,
   EvalRunStatus,
@@ -42,7 +43,29 @@ function toEvalRunRow(r: typeof schema.evalRun.$inferSelect): EvalRunRow {
   };
 }
 
-function toCaseResultRow(r: typeof schema.evalCaseResult.$inferSelect): EvalCaseResultRow {
+function parseActualModelRef(raw: string | null | undefined): EvalActualModelRef | null {
+  if (!raw) return null;
+  const parsed = parseJson<Record<string, unknown> | null>(raw, null);
+  if (!parsed || typeof parsed !== "object") return null;
+  const backendKind = typeof parsed.backendKind === "string" ? parsed.backendKind : "";
+  const modelId = typeof parsed.modelId === "string" ? parsed.modelId : "";
+  if (!backendKind && !modelId) return null;
+  return {
+    backendKind,
+    modelId,
+    ...(typeof parsed.harnessModel === "string" && parsed.harnessModel
+      ? { harnessModel: parsed.harnessModel }
+      : {}),
+    ...(typeof parsed.reasoningEffort === "string" && parsed.reasoningEffort
+      ? { reasoningEffort: parsed.reasoningEffort }
+      : {}),
+  };
+}
+
+function toCaseResultRow(
+  r: typeof schema.evalCaseResult.$inferSelect,
+  agentRunModelRef?: string | null,
+): EvalCaseResultRow {
   return {
     resultId: r.resultId,
     evalRunId: r.evalRunId,
@@ -50,6 +73,7 @@ function toCaseResultRow(r: typeof schema.evalCaseResult.$inferSelect): EvalCase
     trialIndex: r.trialIndex,
     runId: r.runId,
     workflowExecutionId: r.workflowExecutionId,
+    actualModelRef: parseActualModelRef(agentRunModelRef),
     passed: r.passed !== 0,
     score: Number(r.score),
     graderResults: parseJson<GraderOutcome[]>(r.graderResultsJson, []),
@@ -235,11 +259,15 @@ export class EvalSqliteStore {
 
   listCaseResults(evalRunId: string): EvalCaseResultRow[] {
     return this.#d
-      .select()
+      .select({
+        caseResult: schema.evalCaseResult,
+        agentRunModelRef: schema.agentRun.modelRef,
+      })
       .from(schema.evalCaseResult)
+      .leftJoin(schema.agentRun, eq(schema.evalCaseResult.runId, schema.agentRun.runId))
       .where(eq(schema.evalCaseResult.evalRunId, evalRunId))
       .all()
-      .map(toCaseResultRow);
+      .map((row) => toCaseResultRow(row.caseResult, row.agentRunModelRef));
   }
 
   // ─── run_feedback (ADR 0085 D7) ───

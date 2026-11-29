@@ -7,6 +7,7 @@ import { openDb } from "../../infra/sqlite/db.js";
 import { EvalSqliteStore } from "./adapter-sqlite.js";
 import { type EvalSuite, parseEvalSuite } from "./domain.js";
 import { gradeEvalTrial } from "./graders.js";
+import { type EvalMockAskSession, resolveEvalMockAsk } from "./mock-ask.js";
 import { createEvalService } from "./service.js";
 import { createFsEvalSuiteStore } from "./suite-store.js";
 
@@ -527,5 +528,157 @@ describe("ADR 0085 Evals & Feedback", () => {
         reasoningEffort: "low",
       },
     ]);
+  });
+
+  test("getEvalRun echoes actual persisted agent_run.model_ref on each case result for drift detection", async () => {
+    const suiteStore = createFsEvalSuiteStore(suiteDir);
+    const sqliteStore = new EvalSqliteStore(db);
+    let seq = 0;
+
+    const now = Date.now();
+    db.query(
+      `INSERT INTO agent_run (run_id, branch_id, conversation_id, agent_id, model_ref, status, idempotency_key, config_revision, created_at)
+       VALUES ('run-echo-1', 'b-echo', 'eval:e1:c1:0', 'default', ?, 'completed', 'k-echo-1', 1, ?)`,
+    ).run(
+      JSON.stringify({
+        backendKind: "acp",
+        modelId: "acp/oma",
+        harnessModel: "deepseek/deepseek-flash",
+        reasoningEffort: "low",
+      }),
+      now,
+    );
+
+    const svc = createEvalService({
+      db,
+      suiteStore,
+      sqliteStore,
+      ulid: () => `ec-${++seq}`,
+      execution: {
+        runAgentCase: async () => ({
+          runId: "run-echo-1",
+          observation: {
+            input: "hello",
+            outputText: "hi",
+            status: "completed",
+            error: null,
+            activeDurationMs: 500,
+            toolCalls: 0,
+            inputTokens: 10,
+            outputTokens: 5,
+            cacheReadTokens: 0,
+            costUsd: 0.001,
+            skillsActivated: [],
+            tools: [],
+          },
+        }),
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    svc.saveSuite("echo-suite", {
+      id: "echo-suite",
+      name: "Echo Model Ref Suite",
+      target: { kind: "agent", ref: "default" },
+      cases: [
+        {
+          id: "c1",
+          name: "Echo check",
+          input: "hello",
+          graders: [{ type: "output_match", contains: ["hi"] }],
+        },
+      ],
+    });
+
+    const run = await svc.startEvalRun("echo-suite", {
+      modelOverride: "deepseek/deepseek-flash",
+      reasoningEffort: "low",
+      wait: true,
+    });
+    const detail = svc.getEvalRun(run.evalRunId);
+    expect(detail.results).toHaveLength(1);
+    expect(detail.results[0]?.actualModelRef).toEqual({
+      backendKind: "acp",
+      modelId: "acp/oma",
+      harnessModel: "deepseek/deepseek-flash",
+      reasoningEffort: "low",
+    });
+  });
+
+  test("resolveEvalMockAsk supports multi-turn sequential replies, keyword/id matchers, select options, and round caps", () => {
+    const parsed = parseEvalSuite({
+      id: "multi-turn-ask",
+      name: "Multi-turn Clarify -> Dispatch",
+      target: { kind: "agent", ref: "default" },
+      cases: [
+        {
+          id: "c1",
+          name: "Clarify then dispatch",
+          input: "点登录一直转圈，帮我修一下",
+          fixture: {
+            mockAnswers: [
+              "复现步骤：打开 /login 点提交；范围 src/auth/**；验收 bun test src/auth 通过",
+              { match: "环境", answer: "staging", selectedValues: ["staging"] },
+            ],
+          },
+          graders: [
+            { type: "tool_called", toolName: "ask_question", minCalls: 1 },
+            { type: "tool_called", toolName: "dispatch", minCalls: 1 },
+          ],
+        },
+      ],
+    });
+    expect(parsed.cases[0]?.fixture?.mockAnswers).toHaveLength(2);
+
+    // 1. Sequential multi-turn strings + safety cap when exhausted
+    const seqSession: EvalMockAskSession = {
+      mockAnswers: ["Round 1: staging env", "Round 2: src/auth/**"],
+      round: 0,
+    };
+    const r1 = resolveEvalMockAsk(seqSession, [
+      {
+        id: "q_env",
+        kind: "select",
+        question: "Which environment?",
+        options: [
+          { value: "staging", label: "Staging" },
+          { value: "prod", label: "Production" },
+        ],
+      },
+    ]);
+    expect(r1).toEqual({
+      answers: [{ id: "q_env", selectedValues: ["staging"], freeText: "Round 1: staging env" }],
+    });
+    const r2 = resolveEvalMockAsk(seqSession, [
+      { id: "q_scope", kind: "text", question: "Which files?" },
+    ]);
+    expect(r2).toEqual({
+      answers: [{ id: "q_scope", selectedValues: [], freeText: "Round 2: src/auth/**" }],
+    });
+    // Exhausted -> returns null so sandbox stops instead of looping
+    expect(
+      resolveEvalMockAsk(seqSession, [{ id: "q_extra", kind: "text", question: "Anything else?" }]),
+    ).toBeNull();
+
+    // 2. Structured matchers by questionId & keyword
+    const matchSession: EvalMockAskSession = {
+      mockAnswers: [
+        { questionId: "repro", answer: "Click login button" },
+        { match: "验收", answer: "bun test passes" },
+      ],
+      round: 0,
+    };
+    const rMatch = resolveEvalMockAsk(matchSession, [
+      { id: "repro", kind: "text", question: "How to reproduce?" },
+      { id: "q2", kind: "text", question: "请问验收标准是什么？" },
+    ]);
+    expect(rMatch).toEqual({
+      answers: [
+        { id: "repro", selectedValues: [], freeText: "Click login button" },
+        { id: "q2", selectedValues: [], freeText: "bun test passes" },
+      ],
+    });
   });
 });

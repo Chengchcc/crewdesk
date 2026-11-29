@@ -22,12 +22,16 @@ export interface EvalCaseForm {
   expectedWorkflowStatus: "success" | "failure" | "waiting_human" | "any";
   /** Comma-separated node IDs the workflow must visit. */
   requiredNodes: string;
+  /** Simulated human replies to `ask_question`, one per line (multi-turn clarify -> dispatch). */
+  mockAnswersText: string;
   /** Advanced graders (regex, jsonEquals, command_check, llm_judge, etc.) preserved across form edits. */
   extraGraders: EvalGraderPayload[];
   /** Preserved non-form case fields (tags, fixture, budget, trials). */
   preserved?: {
     tags?: string[];
     fixture?: Record<string, unknown>;
+    /** Structured object mockAnswers from JSON mode preserved across visual edits. */
+    structuredMockAnswers?: unknown[];
     budget?: Record<string, unknown>;
     trials?: number;
   };
@@ -105,6 +109,7 @@ export function createEmptyCaseForm(kind: EvalTargetKind, index: number): EvalCa
     mustNotContain: "",
     expectedWorkflowStatus: kind === "workflow" ? "success" : "any",
     requiredNodes: "",
+    mockAnswersText: "",
     extraGraders: [],
   };
 }
@@ -208,6 +213,14 @@ export function suiteToForm(suite: EvalSuiteRow): EvalSuiteForm {
       }
     }
 
+    const rawFixture = c.fixture as Record<string, unknown> | undefined;
+    const rawMockAnswers = Array.isArray(rawFixture?.mockAnswers) ? rawFixture.mockAnswers : [];
+    const stringMockAnswers = rawMockAnswers.filter((x): x is string => typeof x === "string");
+    const structuredMockAnswers = rawMockAnswers.filter((x) => typeof x !== "string");
+    const restFixture = rawFixture
+      ? Object.fromEntries(Object.entries(rawFixture).filter(([k]) => k !== "mockAnswers"))
+      : undefined;
+
     return {
       id: c.id || `case-${idx + 1}`,
       name: c.name,
@@ -219,10 +232,12 @@ export function suiteToForm(suite: EvalSuiteRow): EvalSuiteForm {
       mustNotContain: mustNotContain.join(", "),
       expectedWorkflowStatus,
       requiredNodes: requiredNodes.join(", "),
+      mockAnswersText: stringMockAnswers.join("\n"),
       extraGraders,
       preserved: {
         ...(c.tags?.length ? { tags: c.tags } : {}),
-        ...(c.fixture ? { fixture: c.fixture as Record<string, unknown> } : {}),
+        ...(restFixture && Object.keys(restFixture).length > 0 ? { fixture: restFixture } : {}),
+        ...(structuredMockAnswers.length > 0 ? { structuredMockAnswers } : {}),
         ...(c.budget ? { budget: c.budget as Record<string, unknown> } : {}),
         ...(c.trials !== undefined ? { trials: c.trials } : {}),
       },
@@ -315,12 +330,22 @@ export function formToSuitePayload(form: EvalSuiteForm): Record<string, unknown>
       );
     }
 
+    const mockLines = c.mockAnswersText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const mergedMockAnswers = [...mockLines, ...(c.preserved?.structuredMockAnswers ?? [])];
+    const fixture: Record<string, unknown> = {
+      ...(c.preserved?.fixture ?? {}),
+      ...(mergedMockAnswers.length > 0 ? { mockAnswers: mergedMockAnswers } : {}),
+    };
+
     return {
       id: caseId,
       name: caseName,
       tags: c.preserved?.tags ?? [],
       input,
-      ...(c.preserved?.fixture ? { fixture: c.preserved.fixture } : {}),
+      ...(Object.keys(fixture).length > 0 ? { fixture } : {}),
       graders,
       ...(c.preserved?.budget
         ? { budget: c.preserved.budget }

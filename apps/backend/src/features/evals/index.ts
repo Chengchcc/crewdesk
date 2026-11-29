@@ -2,9 +2,11 @@ export { EvalSqliteStore } from "./adapter-sqlite.js";
 export {
   diffEvalRuns,
   EVAL_SUITE_ID_RE,
+  type EvalActualModelRef,
   type EvalCase,
   type EvalCaseDiffItem,
   type EvalCaseResultRow,
+  type EvalMockAnswer,
   type EvalRunDiff,
   type EvalRunRow,
   type EvalRunStatus,
@@ -25,6 +27,7 @@ export {
   type WorkflowExecutionFact,
 } from "./graders.js";
 export { evalRoutes } from "./http.js";
+export { type EvalMockAskSession, resolveEvalMockAsk } from "./mock-ask.js";
 export {
   buildDefaultRoutingSuite,
   createEvalService,

@@ -393,4 +393,12 @@ export const observabilityZh: Record<string, string> = {
   "Updated SOUL prompt for {name}": "已将实验 Prompt 应用到 {name}",
   "Failed to update member prompt": "更新成员 Prompt 失败",
   "Suite not found": "未找到对应评测集",
+  "Persisted model_ref": "实际落库模型 (model_ref)",
+  "Model config drift detected": "检测到模型配置漂移",
+  "Requested {requested}, executed {actual}": "请求 {requested}，实际执行 {actual}",
+  "Verified executed model": "已核验实际执行模型",
+  "Simulated user replies to ask_question (optional, one per line)":
+    "模拟用户对 ask_question 的回复（可选，每行一轮）",
+  "One scripted reply per ask round to test multi-turn clarify -> dispatch…":
+    "每行一条预设回复，用于跑通「追问 → 补充信息 → 派发」多轮评测…",
 };

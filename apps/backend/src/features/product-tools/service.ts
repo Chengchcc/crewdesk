@@ -470,6 +470,14 @@ export interface ProductToolsServiceDeps {
   /** A human answer reached the durable row (a late one too - it repairs the row). The surface
    *  layer turns it into whatever its channel says; the product states the fact. */
   readonly onAskAnswered?: (input: { runId: string; callId: string }) => void;
+  /** ADR 0085 eval sandbox: optional scripted human answers for `ask_question`
+   *  in automated eval trials (supports multi-turn clarify -> supply info -> dispatch).
+   *  Returning `null` falls back to single-turn interception. */
+  readonly resolveEvalAskAnswer?: (input: {
+    conversationId: string;
+    runId: string;
+    questions: readonly AskQuestionItem[];
+  }) => AskQuestionResult | null;
 }
 
 export interface ProductToolsService {
@@ -1476,15 +1484,32 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     // hang 120s until MCP timeout and blow the case duration budget.
     if (run.authorization?.startsWith("eval:") === true || run.conversationId.startsWith("eval:")) {
       const inputHash = JSON.stringify({ tool: input.tool, args: input.args });
-      const result = JSON.stringify({
-        evalIntercepted: true,
-        capturedQuestions: parsed.questions.map((q) => ({
-          id: q.id,
-          question: q.question,
-          kind: q.kind,
-        })),
-        note: "Eval sandbox: clarifying question captured for grading. Briefly present your clarifying question to the user and conclude this turn without calling ask_question again.",
-      });
+      const existing = await callPort.getCall(run.runId, input.callId);
+      if (existing) {
+        if (existing.toolName !== input.tool || existing.inputHash !== inputHash) {
+          throw new ProductToolRejectedError(
+            `call id ${input.callId} reused with a different tool/input`,
+          );
+        }
+        return { content: existing.result ?? "{}" };
+      }
+      const scripted =
+        deps.resolveEvalAskAnswer?.({
+          conversationId: run.conversationId,
+          runId: run.runId,
+          questions: parsed.questions,
+        }) ?? null;
+      const result = scripted
+        ? JSON.stringify(scripted)
+        : JSON.stringify({
+            evalIntercepted: true,
+            capturedQuestions: parsed.questions.map((q) => ({
+              id: q.id,
+              question: q.question,
+              kind: q.kind,
+            })),
+            note: "Eval sandbox: clarifying question captured for grading. Briefly present your clarifying question to the user and conclude this turn without calling ask_question again.",
+          });
       await callPort.recordCall({
         runId: run.runId,
         callId: input.callId,

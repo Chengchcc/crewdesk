@@ -23,6 +23,7 @@ import {
 import { createConversationFeature } from "../features/conversation/conversation-compose.js";
 import { sqliteConversationAdapter } from "../features/conversation/index.js";
 import { createConfiguredSummarizer } from "../features/conversation/summarize.js";
+import { type EvalMockAskSession, resolveEvalMockAsk } from "../features/evals/index.js";
 import { createMcpRuntimeStatusStore } from "../features/mcp/index.js";
 import type {
   ProductToolsService,
@@ -362,6 +363,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
   });
 
   const recallByRun = new Map<string, readonly RecallHit[]>();
+  const evalMockAskSessions = new Map<string, EvalMockAskSession>();
   const {
     reminderSvc,
     productTools,
@@ -397,6 +399,10 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     },
     getAgentRunExecution: () => agentRunExecutionRef,
     getWorkflowTools: () => workflowToolsRef,
+    resolveEvalAskAnswer: ({ conversationId, questions }) => {
+      const session = evalMockAskSessions.get(conversationId);
+      return session ? resolveEvalMockAsk(session, questions) : null;
+    },
   });
   productToolsRef = productTools;
   mcpUrls.workflow = workflowMcpUrl;
@@ -487,6 +493,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     convPort,
     convSvc: conv.convSvc,
     workflowExecutionService,
+    evalMockAskSessions,
   });
 
   const { passwordSvc, prepare, start, dispose } = await wireLifecycle({

@@ -514,6 +514,22 @@ export function EvalSuiteEditorDialog({
                       </div>
                     </div>
 
+                    {form.targetKind !== "workflow" && (
+                      <div>
+                        <Label className="text-[11px]">
+                          {t("Simulated user replies to ask_question (optional, one per line)")}
+                        </Label>
+                        <Textarea
+                          rows={2}
+                          value={c.mockAnswersText}
+                          onChange={(e) => updateCase(idx, { mockAnswersText: e.target.value })}
+                          placeholder={t(
+                            "One scripted reply per ask round to test multi-turn clarify -> dispatch…",
+                          )}
+                        />
+                      </div>
+                    )}
+
                     {c.extraGraders.length > 0 && (
                       <p className="font-mono text-[10px] text-(--mute)">
                         {t("+{count} advanced grader(s) preserved (edit in JSON mode)", {

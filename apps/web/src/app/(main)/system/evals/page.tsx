@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   FlaskConical,
@@ -103,6 +104,44 @@ function diffChangeBadge(change: string) {
     return { label: "still failing", shape: "✕", tone: "err" as const };
   if (change === "unchanged_pass") return { label: "pass", shape: "●", tone: "ok" as const };
   return { label: change, shape: "○", tone: "muted" as const };
+}
+
+type ActualModelRefLike = {
+  backendKind: string;
+  modelId: string;
+  harnessModel?: string;
+  reasoningEffort?: string;
+};
+
+function effectiveModelLabel(ref: ActualModelRefLike): string {
+  return ref.harnessModel || ref.modelId || ref.backendKind;
+}
+
+function formatActualModelRef(ref: ActualModelRefLike): string {
+  const model = effectiveModelLabel(ref);
+  const effort = ref.reasoningEffort ? ` · ${ref.reasoningEffort}` : "";
+  const runtime =
+    ref.harnessModel && ref.modelId
+      ? ` (${ref.modelId})`
+      : ref.backendKind
+        ? ` (${ref.backendKind})`
+        : "";
+  return `${model}${effort}${runtime}`;
+}
+
+function detectModelDrift(
+  run: EvalRunRow,
+  actual: ActualModelRefLike | null | undefined,
+): { drifted: boolean; requested: string; actual: string } | null {
+  if (!actual) return null;
+  const actualModel = effectiveModelLabel(actual);
+  const actualEffort = actual.reasoningEffort ?? null;
+  const modelDrift = Boolean(run.modelRef && run.modelRef !== actualModel);
+  const effortDrift = Boolean(run.reasoningEffort && run.reasoningEffort !== actualEffort);
+  if (!modelDrift && !effortDrift) return null;
+  const requestedParts = [run.modelRef, run.reasoningEffort].filter(Boolean).join(" · ");
+  const actualParts = [actualModel, actualEffort].filter(Boolean).join(" · ");
+  return { drifted: true, requested: requestedParts, actual: actualParts };
 }
 
 export default function EvalsPage() {
@@ -763,6 +802,56 @@ export default function EvalsPage() {
                     </Link>
                   </div>
                 </div>
+                {(() => {
+                  const uniqueRefs = new Map<string, ActualModelRefLike>();
+                  for (const cr of detailQuery.data.results) {
+                    if (!cr.actualModelRef) continue;
+                    const key = JSON.stringify(cr.actualModelRef);
+                    if (!uniqueRefs.has(key)) uniqueRefs.set(key, cr.actualModelRef);
+                  }
+                  if (uniqueRefs.size === 0) return null;
+                  const refs = [...uniqueRefs.values()];
+                  const drift = refs
+                    .map((ref) => detectModelDrift(detailQuery.data!.run, ref))
+                    .find((d) => d !== null);
+                  return (
+                    <div
+                      className={`flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2 font-mono text-[11px] ${
+                        drift
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                          : "border-(--hairline) bg-(--canvas-soft)/45 text-(--mute)"
+                      }`}
+                    >
+                      {drift ? (
+                        <>
+                          <AlertTriangle className="size-3.5 shrink-0 text-amber-400" />
+                          <span className="font-semibold text-amber-300">
+                            {t("Model config drift detected")}
+                          </span>
+                          <span>
+                            {t("Requested {requested}, executed {actual}", {
+                              requested: drift.requested,
+                              actual: drift.actual,
+                            })}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="size-3.5 shrink-0 text-(--ok)" />
+                          <span className="text-(--ink-strong)">{t("Persisted model_ref")}:</span>
+                          {refs.map((ref, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded-md border border-(--hairline) bg-(--panel) px-2 py-0.5 text-(--ink)"
+                            >
+                              {formatActualModelRef(ref)}
+                            </span>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
                 <EvalRunVisualSummary
                   detail={detailQuery.data}
                   expectedCases={
@@ -783,48 +872,64 @@ export default function EvalsPage() {
                   label={t("Case trials")}
                   columns={[t("Case"), t("Result"), t("Graders"), t("Duration"), t("Trace")]}
                 >
-                  {detailQuery.data.results.map((cr) => (
-                    <PanelRow key={cr.resultId}>
-                      <PanelCell label={t("Case")} className="font-mono text-(--ink-strong)">
-                        {cr.caseId}
-                        {detailQuery.data.run.trials > 1 ? ` #${cr.trialIndex + 1}` : ""}
-                      </PanelCell>
-                      <PanelCell label={t("Result")}>
-                        <StatusBadge
-                          look={
-                            cr.passed
-                              ? { label: "passed", shape: "●", tone: "ok" }
-                              : { label: "failed", shape: "✕", tone: "err" }
-                          }
-                        />
-                      </PanelCell>
-                      <PanelCell label={t("Graders")}>
-                        <div className="space-y-1 font-mono text-[11px]">
-                          {cr.graderResults.map((g, gi) => (
-                            <div key={gi} className={g.passed ? "text-(--mute)" : "text-(--err)"}>
-                              {g.passed ? "✓" : "✕"} [{g.label}] {g.reason}
-                            </div>
-                          ))}
-                        </div>
-                      </PanelCell>
-                      <PanelCell label={t("Duration")} className="font-mono tabular-nums">
-                        {cr.activeDurationMs != null ? formatDurationMs(cr.activeDurationMs) : "—"}
-                        {" · "}${cr.costUsd.toFixed(4)}
-                      </PanelCell>
-                      <PanelCell label={t("Trace")}>
-                        {cr.runId ? (
-                          <Link
-                            href={`/system/runs/${cr.runId}`}
-                            className="font-mono text-xs text-(--primary) hover:underline"
-                          >
-                            {t("Open trace")}
-                          </Link>
-                        ) : (
-                          <span className="text-(--faint)">—</span>
-                        )}
-                      </PanelCell>
-                    </PanelRow>
-                  ))}
+                  {detailQuery.data.results.map((cr) => {
+                    const caseDrift = detectModelDrift(detailQuery.data!.run, cr.actualModelRef);
+                    return (
+                      <PanelRow key={cr.resultId}>
+                        <PanelCell label={t("Case")} className="font-mono text-(--ink-strong)">
+                          <div>
+                            {cr.caseId}
+                            {detailQuery.data.run.trials > 1 ? ` #${cr.trialIndex + 1}` : ""}
+                          </div>
+                          {cr.actualModelRef && (
+                            <small
+                              className={`block text-[10px] ${
+                                caseDrift ? "text-amber-400" : "text-(--faint)"
+                              }`}
+                            >
+                              {formatActualModelRef(cr.actualModelRef)}
+                            </small>
+                          )}
+                        </PanelCell>
+                        <PanelCell label={t("Result")}>
+                          <StatusBadge
+                            look={
+                              cr.passed
+                                ? { label: "passed", shape: "●", tone: "ok" }
+                                : { label: "failed", shape: "✕", tone: "err" }
+                            }
+                          />
+                        </PanelCell>
+                        <PanelCell label={t("Graders")}>
+                          <div className="space-y-1 font-mono text-[11px]">
+                            {cr.graderResults.map((g, gi) => (
+                              <div key={gi} className={g.passed ? "text-(--mute)" : "text-(--err)"}>
+                                {g.passed ? "✓" : "✕"} [{g.label}] {g.reason}
+                              </div>
+                            ))}
+                          </div>
+                        </PanelCell>
+                        <PanelCell label={t("Duration")} className="font-mono tabular-nums">
+                          {cr.activeDurationMs != null
+                            ? formatDurationMs(cr.activeDurationMs)
+                            : "—"}
+                          {" · "}${cr.costUsd.toFixed(4)}
+                        </PanelCell>
+                        <PanelCell label={t("Trace")}>
+                          {cr.runId ? (
+                            <Link
+                              href={`/system/runs/${cr.runId}`}
+                              className="font-mono text-xs text-(--primary) hover:underline"
+                            >
+                              {t("Open trace")}
+                            </Link>
+                          ) : (
+                            <span className="text-(--faint)">—</span>
+                          )}
+                        </PanelCell>
+                      </PanelRow>
+                    );
+                  })}
                 </PanelTable>
               </section>
             )}

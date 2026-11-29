@@ -78,6 +78,7 @@ export interface ProductToolsWiringDeps {
   ) => Promise<void>;
   getAgentRunExecution: () => AgentRunExecutionService | null;
   getWorkflowTools: () => NonNullable<ProductToolsServiceDeps["workflows"]> | null;
+  resolveEvalAskAnswer?: ProductToolsServiceDeps["resolveEvalAskAnswer"];
 }
 
 /** Enabled, non-archived roster as capability cards — read by `team_list`. */
@@ -205,6 +206,7 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
     injectSteer,
     getAgentRunExecution,
     getWorkflowTools,
+    resolveEvalAskAnswer,
   } = deps;
 
   const rosterCards = () => buildRosterCards(agentSvc, projectSvc);
@@ -253,6 +255,7 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
           console.error(`[bootstrap] ask announcement failed for ${input.runId}:`, err),
         );
     },
+    ...(resolveEvalAskAnswer ? { resolveEvalAskAnswer } : {}),
     recallForRun: (runId) => recallByRun.get(runId) ?? [],
     // ADR 0074 S2: observations (text-answer mismatch) go to the ops log.
     observe: (runId, kind, payload) => opsStore.appendRunEvent(runId, kind, payload),

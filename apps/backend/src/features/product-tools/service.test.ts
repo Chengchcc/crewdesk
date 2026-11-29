@@ -1982,4 +1982,77 @@ describe("ADR 0084: workflow_* product tools", () => {
       "cancel",
     ]);
   });
+
+  test("eval sandbox returns scripted mockAnswers for ask_question and falls back to interception when exhausted", async () => {
+    let round = 0;
+    const evalRunId = await createRun("登录转圈帮我修", "eval:run-1");
+
+    const evalSvc = createProductToolsService({
+      runPort,
+      contextPort,
+      conversationPort: convPort,
+      callPort: sqliteProductToolCallAdapter(db),
+      artifactService: {
+        upload: async () => ({ url: "artifacts://a/b.txt" }),
+        download: async () => ({ content: "x", encoding: "utf8", mimeType: "text/plain" }),
+      } as never,
+      idGen: { ulid: () => `ev-${Math.random().toString(36).slice(2, 8)}` },
+      resolveEvalAskAnswer: ({ questions }) => {
+        if (round++ >= 1) return null;
+        return {
+          answers: questions.map((q) => ({
+            id: q.id,
+            selectedValues: [],
+            freeText: "复现：/login 点提交；范围：src/auth/**；验收：bun test 通过",
+          })),
+        };
+      },
+    });
+
+    const evalIdentity = identity(evalRunId);
+
+    // Round 1 -> scripted human answer returned immediately
+    const first = await evalSvc.call({
+      identity: evalIdentity,
+      callId: "ask-1",
+      idempotencyKey: `${evalRunId}:ask-1`,
+      tool: "ask_question",
+      args: {
+        questions: [{ id: "q1", kind: "text", question: "请提供复现步骤和验收标准" }],
+      },
+    });
+    expect(JSON.parse(first.content)).toEqual({
+      answers: [
+        {
+          id: "q1",
+          selectedValues: [],
+          freeText: "复现：/login 点提交；范围：src/auth/**；验收：bun test 通过",
+        },
+      ],
+    });
+
+    // Idempotent replay of ask-1 returns stored answer without consuming another round
+    const replay = await evalSvc.call({
+      identity: evalIdentity,
+      callId: "ask-1",
+      idempotencyKey: `${evalRunId}:ask-1`,
+      tool: "ask_question",
+      args: {
+        questions: [{ id: "q1", kind: "text", question: "请提供复现步骤和验收标准" }],
+      },
+    });
+    expect(replay.content).toBe(first.content);
+
+    // Round 2 -> mock answers exhausted, falls back to single-turn interception
+    const second = await evalSvc.call({
+      identity: evalIdentity,
+      callId: "ask-2",
+      idempotencyKey: `${evalRunId}:ask-2`,
+      tool: "ask_question",
+      args: {
+        questions: [{ id: "q2", kind: "text", question: "还有其他补充吗？" }],
+      },
+    });
+    expect(JSON.parse(second.content)).toMatchObject({ evalIntercepted: true });
+  });
 });

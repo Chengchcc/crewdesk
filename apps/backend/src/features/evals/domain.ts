@@ -73,10 +73,25 @@ export const evalCaseBudgetSchema = z.object({
   maxCostUsd: z.number().positive().optional(),
 });
 
+export const evalMockAnswerSchema = z.union([
+  z.string().min(1),
+  z.object({
+    questionId: z.string().min(1).optional(),
+    match: z.string().min(1).optional(),
+    selectedValues: z.array(z.string()).optional(),
+    answer: z.string().min(1),
+  }),
+]);
+
+export type EvalMockAnswer = z.infer<typeof evalMockAnswerSchema>;
+
 export const evalCaseFixtureSchema = z.object({
   projectId: z.string().min(1).optional(),
   ref: z.string().min(1).optional(),
   files: z.record(z.string(), z.string()).optional(),
+  /** Simulated human replies for `ask_question` in automated eval runs.
+   *  Supports multi-turn clarify -> supply info -> dispatch chains. */
+  mockAnswers: z.array(evalMockAnswerSchema).optional(),
 });
 
 export const evalCaseSchema = z.object({
@@ -182,6 +197,13 @@ export interface EvalRunRow {
   readonly terminalAt: number | null;
 }
 
+export interface EvalActualModelRef {
+  readonly backendKind: string;
+  readonly modelId: string;
+  readonly harnessModel?: string;
+  readonly reasoningEffort?: string;
+}
+
 export interface EvalCaseResultRow {
   readonly resultId: string;
   readonly evalRunId: string;
@@ -189,6 +211,8 @@ export interface EvalCaseResultRow {
   readonly trialIndex: number;
   readonly runId: string | null;
   readonly workflowExecutionId: string | null;
+  /** Actual persisted `agent_run.model_ref` executed for this trial (anti-drift echo). */
+  readonly actualModelRef: EvalActualModelRef | null;
   readonly passed: boolean;
   readonly score: number;
   readonly graderResults: GraderOutcome[];
