@@ -5,6 +5,7 @@ import {
   confirmInbound,
   findConversationByTopicKey,
   forgetConversationBinding,
+  getConversationBinding,
   getMemberBinding,
   inboundExists,
   isApprovedAccessRequester,
@@ -12,6 +13,7 @@ import {
   newestConversationForChat,
   putConversationBinding,
   putMemberBinding,
+  rebindConversation,
   rememberTopicKeys,
   reserveInbound,
   setTopicRoot,
@@ -22,6 +24,7 @@ import { isBotMentioned, isMentionAll } from "./event-parser.js";
 import { larkImageKeysOf, stripImageMarkers } from "./image-fetch.js";
 import { decideInbound, type LarkAccessConfig, normalizeGroups } from "./inbound-policy.js";
 import type { WorkflowCardState } from "./run-card/workflow-card.js";
+import { parseSlashCommand, SLASH_HELP_TEXT } from "./slash-commands.js";
 import { topicKeysToRemember, topicLookupKeys, topicRootMessageId } from "./topic-routing.js";
 
 export interface IngestContext {
@@ -63,6 +66,13 @@ export interface IngestContext {
   /** Called when a stale binding is forgotten (404 from backend) so the caller
    *  closes and deletes its orphaned AHP watcher. */
   onForgetBinding?: (conversationId: string) => void;
+  /** Called when an existing conversation binding is rebound to a new
+   *  conversation (e.g. `/new` inside a group topic). */
+  onRebindBinding?: (
+    oldConversationId: string,
+    newConversationId: string,
+    larkChatId: string,
+  ) => void;
   /** Fetch a Feishu image (#65): a message's image is a resource of that
    *  message, so the id is part of the call. Absent or failed = logged; a
    *  message that is nothing but an unresolvable image is skipped. */
@@ -453,11 +463,13 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     }
   }
 
-  // ─── Control command: /stop cancels this chat's live Run cards ───
-  // Not a conversation message: reserve for idempotency, cancel via the
-  // Run control API, confirm, and answer in-chat directly. Requires addressed
-  // so unmentioned group chatter never stops active runs.
-  if (addressed && event.content.trim() === "/stop") {
+  // ─── Slash commands (addressed only: DMs or @-mentioned in groups) ───
+  const slashCmd = addressed ? parseSlashCommand(event.content, event.mentions) : null;
+  if (slashCmd?.kind === "help") {
+    await ctx.onCommandReply?.(event.chat_id, SLASH_HELP_TEXT);
+    return { action: "consumed", triggered: false, triggeredRuns: [] };
+  }
+  if (slashCmd?.kind === "stop") {
     if (inboundExists(db, event.event_id, event.message_id)) {
       return { action: "skipped", triggered: false, triggeredRuns: [] };
     }
@@ -486,10 +498,49 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     await ctx.onCommandReply?.(event.chat_id, reply);
     return { action: "consumed", triggered: false, triggeredRuns: [] };
   }
-  // ─── Control command: /run <workflow-id> [prompt] starts a workflow ───
-  // The chat-side weld for the webhook trigger: a topic turns into a durable
-  // execution with the topic as context. Gated on `addressed`.
-  if (addressed && event.content.trim() === "/run") {
+  if (slashCmd?.kind === "compact") {
+    if (inboundExists(db, event.event_id, event.message_id)) {
+      return { action: "skipped", triggered: false, triggeredRuns: [] };
+    }
+    reserveInbound(db, event.event_id, event.message_id, event.chat_id);
+    const lookupKeysForCompact = topicLookupKeys(event);
+    let targetConv: string | null = null;
+    if (event.chat_type !== "group") {
+      targetConv = newestConversationForChat(db, event.chat_id);
+    } else {
+      for (const k of lookupKeysForCompact) {
+        const cid = findConversationByTopicKey(db, event.chat_id, k);
+        if (cid) {
+          targetConv = cid;
+          break;
+        }
+      }
+      targetConv ??= newestConversationForChat(db, event.chat_id);
+    }
+    if (!targetConv) {
+      confirmInbound(db, event.event_id, null, null);
+      await ctx.onCommandReply?.(event.chat_id, "当前还没有进行中的对话。");
+      return { action: "consumed", triggered: false, triggeredRuns: [] };
+    }
+    const { error, status } = await client.api.conversations({ id: targetConv }).compact.post();
+    confirmInbound(db, event.event_id, targetConv, null);
+    if (error) {
+      const reply =
+        status === 501
+          ? "当前后端未配置会话压缩模型（BACKEND_SUMMARY_MODEL），如需清空上下文请发送 /new。"
+          : "压缩对话失败，请稍后重试。";
+      await ctx.onCommandReply?.(event.chat_id, reply);
+      return {
+        action: "consumed",
+        conversationId: targetConv,
+        triggered: false,
+        triggeredRuns: [],
+      };
+    }
+    await ctx.onCommandReply?.(event.chat_id, "已压缩当前对话的历史上下文。");
+    return { action: "consumed", conversationId: targetConv, triggered: false, triggeredRuns: [] };
+  }
+  if (slashCmd?.kind === "run_list") {
     const { data } = await client.api["workflow-definitions"].get();
     const defs = (data?.definitions ?? []).filter((d) => d.valid && !d.scriptNodesBlocked);
     const reply =
@@ -506,18 +557,15 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     await ctx.onCommandReply?.(event.chat_id, reply);
     return { action: "consumed", triggered: false, triggeredRuns: [] };
   }
-  const runMatch = addressed
-    ? /^\/run ([A-Za-z0-9._-]+)(?:\s+([\s\S]+))?$/.exec(event.content.trim())
-    : null;
-  if (runMatch) {
+  if (slashCmd?.kind === "run") {
     if (inboundExists(db, event.event_id, event.message_id)) {
       return { action: "skipped", triggered: false, triggeredRuns: [] };
     }
     reserveInbound(db, event.event_id, event.message_id, event.chat_id);
-    const workflowId = runMatch[1]!;
+    const workflowId = slashCmd.workflowId;
     const { data, error } = await client.api["workflow-executions"].post({
       workflowRef: { path: `${workflowId}.workflow.json` },
-      input: { source: "lark", chatId: event.chat_id, prompt: runMatch[2] ?? "" },
+      input: { source: "lark", chatId: event.chat_id, prompt: slashCmd.prompt },
     });
     confirmInbound(db, event.event_id, null, null);
     const execId = !error ? (data as { executionId?: string }).executionId : undefined;
@@ -546,6 +594,119 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
       });
     }
     return { action: "consumed", triggered: false, triggeredRuns: [] };
+  }
+  if (slashCmd?.kind === "new") {
+    if (inboundExists(db, event.event_id, event.message_id)) {
+      return { action: "skipped", triggered: false, triggeredRuns: [] };
+    }
+    reserveInbound(db, event.event_id, event.message_id, event.chat_id);
+    const { data: convData, error: convError } = await client.api.conversations.post({
+      agentId: selfAgentId,
+    });
+    if (convError || typeof convData !== "object" || convData === null) {
+      console.error(`[ingest] /new create conversation failed: ${JSON.stringify(convError)}`);
+      confirmInbound(db, event.event_id, null, null);
+      await ctx.onCommandReply?.(event.chat_id, "开启新对话失败，请稍后重试。");
+      return { action: "error", triggered: false, triggeredRuns: [] };
+    }
+    const freshRoom = (convData as Record<string, unknown>).conversationId as string;
+    const newLookupKeys = topicLookupKeys(event);
+    const newRememberKeys = topicKeysToRemember(event);
+    let mid = getMemberBinding(db, event.chat_id, event.sender_id);
+    if (!mid) {
+      mid = `human:lark:${event.sender_id}`;
+      putMemberBinding(db, event.chat_id, event.sender_id, mid);
+    }
+
+    if (event.chat_type !== "group") {
+      // DM single-room model (ADR 0067 D4): insert a strictly newer binding so
+      // `newestConversationForChat` routes all subsequent messages here.
+      const prevId = newestConversationForChat(db, event.chat_id);
+      const prevBinding = prevId ? getConversationBinding(db, prevId) : null;
+      const nextCreatedAt = Math.max(Date.now(), (prevBinding?.createdAt ?? 0) + 1);
+      putConversationBinding(db, {
+        conversationId: freshRoom,
+        larkChatId: event.chat_id,
+        chatType: event.chat_type,
+        chatMode: prevBinding?.chatMode ?? null,
+        topicRootMessageId: null,
+        createdAt: nextCreatedAt,
+      });
+      onNewBinding?.(freshRoom, event.chat_id);
+    } else {
+      let oldTopicConv: string | null = null;
+      for (const k of newLookupKeys) {
+        const cid = findConversationByTopicKey(db, event.chat_id, k);
+        if (cid) {
+          oldTopicConv = cid;
+          break;
+        }
+      }
+      if (oldTopicConv && rebindConversation(db, oldTopicConv, freshRoom)) {
+        rememberTopicKeys(db, event.chat_id, freshRoom, newRememberKeys, Date.now());
+        if (ctx.onRebindBinding) {
+          ctx.onRebindBinding(oldTopicConv, freshRoom, event.chat_id);
+        } else {
+          onNewBinding?.(freshRoom, event.chat_id);
+        }
+      } else {
+        db.transaction(() => {
+          putConversationBinding(db, {
+            conversationId: freshRoom,
+            larkChatId: event.chat_id,
+            chatType: event.chat_type,
+            chatMode: null,
+            topicRootMessageId: topicRootMessageId(event),
+            createdAt: Date.now(),
+          });
+          rememberTopicKeys(db, event.chat_id, freshRoom, newRememberKeys, Date.now());
+        })();
+        onNewBinding?.(freshRoom, event.chat_id);
+      }
+    }
+
+    if (!slashCmd.initialPrompt) {
+      confirmInbound(db, event.event_id, freshRoom, null);
+      await ctx.onCommandReply?.(event.chat_id, "已开启新的对话。");
+      return { action: "consumed", conversationId: freshRoom, triggered: false, triggeredRuns: [] };
+    }
+
+    // `/new <prompt>`: immediately send the prompt into the fresh room.
+    const { data: msgData, error: msgError } = await client.api
+      .conversations({ id: freshRoom })
+      .messages.post({
+        senderMemberId: event.chat_type === "group" ? mid : undefined,
+        trigger: true,
+        content: slashCmd.initialPrompt,
+        mode: "normal",
+      });
+    if (msgError || typeof msgData !== "object" || msgData === null) {
+      console.error(`[ingest] /new POST /messages failed: ${JSON.stringify(msgError)}`);
+      return { action: "error", conversationId: freshRoom, triggered: false, triggeredRuns: [] };
+    }
+    const body = msgData as Record<string, unknown>;
+    const seq = body.seq as number;
+    const triggeredRuns = (body.triggeredRuns ?? []) as Array<{
+      agentId: string;
+      runId: string;
+      inputId?: string;
+      queued?: boolean;
+    }>;
+    confirmInbound(db, event.event_id, freshRoom, seq);
+    for (const entry of triggeredRuns) {
+      if (entry.runId) {
+        ctx.onTriggeredRun?.(entry.runId, freshRoom, event.message_id, entry.agentId);
+      } else if (entry.queued && entry.inputId) {
+        ctx.onQueuedInput?.(entry.inputId, freshRoom, event.message_id, entry.agentId);
+      }
+    }
+    return {
+      action: "consumed",
+      conversationId: freshRoom,
+      ledgerSeq: seq,
+      triggered: true,
+      triggeredRuns,
+    };
   }
   // ─── Step 0: Idempotent reserve (local sqlite transaction) ───
   // Reserve before POST: if POST succeeds but confirm fails, the event won't re-POST.

@@ -91,6 +91,7 @@ import { renderWorkflowCard } from "./run-card/workflow-card.js";
 import { safeAgentId } from "./safe-agent-id.js";
 import { sendTextOnly } from "./send-text-only.js";
 import { sendMessage } from "./sender.js";
+import { parseSlashCommand } from "./slash-commands.js";
 import { replyInThreadFor, topicLookupKeys } from "./topic-routing.js";
 import { sendImageIntoTopic, sendIntoTopic } from "./topic-send.js";
 
@@ -813,6 +814,14 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         watchers.delete(oldConversationId);
       }
     },
+    onRebindBinding: (oldConversationId, newConversationId, larkChatId) => {
+      const oldWatcher = watchers.get(oldConversationId);
+      if (oldWatcher) {
+        oldWatcher.close();
+        watchers.delete(oldConversationId);
+      }
+      ensureWatcher(newConversationId, larkChatId);
+    },
     // ADR 0031: a triggered run gets its streaming card immediately.
     // ADR 0037 decision 2: a message that has to wait gets its own card in a
     // queued state; when the backend promotes it into a run, the SAME card
@@ -1044,10 +1053,9 @@ const merger = new MergeHold<LarkMessageEvent>({
   },
 });
 
-function isControlCommandText(content: string): boolean {
-  const trimmed = content.trim();
-  if (trimmed === "/stop" || trimmed === "/run" || trimmed.startsWith("/run ")) return true;
-  return parseOwnerCommand(trimmed) !== null;
+function isControlCommandEvent(event: LarkMessageEvent): boolean {
+  if (parseSlashCommand(event.content, event.mentions) !== null) return true;
+  return parseOwnerCommand(event.content) !== null;
 }
 
 /** The key holds are tracked under: `<conversationId>:<sender_id>` so messages
@@ -1082,12 +1090,12 @@ async function handleEvent(event: LarkMessageEvent): Promise<void> {
     channelError = null;
   }
 
-  // Non-user senders and control commands (/stop, /run, /approve, /deny) MUST
-  // bypass MergeHold so bot messages never piggyback on a user batch and /stop
-  // executes immediately instead of being glued into prompt text.
+  // Non-user senders and control commands (/new, /clear, /compact, /help, /stop,
+  // /run, /approve, /deny) MUST bypass MergeHold so bot messages never piggyback
+  // on a user batch and commands execute immediately.
   if (
     (event.sender_type !== undefined && event.sender_type !== "user") ||
-    isControlCommandText(event.content)
+    isControlCommandEvent(event)
   ) {
     await runIngest(event);
     return;
