@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { TokenProvider } from "../lark-api.js";
 
 /**
@@ -83,6 +84,17 @@ export interface CardKitClient {
  *  short enough that a hung connection frees the write lane quickly. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
+const PlainRecordSchema = z.record(z.string(), z.unknown());
+
+function parseEnvelope(raw: unknown): ApiEnvelope {
+  if (typeof raw !== "object" || raw === null) return {};
+  const code = "code" in raw && typeof raw.code === "number" ? raw.code : undefined;
+  const msg = "msg" in raw && typeof raw.msg === "string" ? raw.msg : undefined;
+  const parsedData = "data" in raw ? PlainRecordSchema.safeParse(raw.data) : null;
+  const data = parsedData?.success ? parsedData.data : undefined;
+  return { code, msg, data };
+}
+
 export function createCardKitClient(tokens: TokenProvider): CardKitClient {
   async function rawCall(
     base: string,
@@ -97,37 +109,49 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(body),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       // Bounded: a hung card write must fail, not park the chat's lane.
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   }
 
   /** One authorized call; retries once with a fresh token on rejection.
-   *
-   *  Every call carries a timeout: a HUNG request would otherwise hold the
-   *  chat's write lane forever (all paced writes queue behind it), freezing
-   *  every card in that chat — observed live as an elapsed-time line stuck at
-   *  "1s" while card_seq never moved. */
-  async function call(method: string, path: string, body: unknown): Promise<Response> {
-    const token = await tokens.getToken();
-    const first = await rawCall(tokens.getBaseUrl(), token, method, path, body);
-    const envelope = (await first
-      .clone()
-      .json()
-      .catch(() => ({}))) as ApiEnvelope;
-    const tokenRejected = first.status === 401 || envelope.code === 99991663;
-    if (!tokenRejected) return first;
-    tokens.invalidate();
-    const fresh = await tokens.getToken();
-    return rawCall(tokens.getBaseUrl(), fresh, method, path, body);
+   *  Never throws: network, timeout, and token failures return CardKitErr
+   *  so callers (seal, flush, queued-card) degrade cleanly instead of crashing. */
+  async function call(
+    method: string,
+    path: string,
+    body: unknown,
+  ): Promise<{ ok: true; resp: Response } | CardKitErr> {
+    try {
+      const token = await tokens.getToken();
+      const first = await rawCall(tokens.getBaseUrl(), token, method, path, body);
+      const envelope = parseEnvelope(
+        await first
+          .clone()
+          .json()
+          .catch(() => null),
+      );
+      const tokenRejected = first.status === 401 || envelope.code === 99991663;
+      if (!tokenRejected) return { ok: true, resp: first };
+      tokens.invalidate();
+      const fresh = await tokens.getToken();
+      const second = await rawCall(tokens.getBaseUrl(), fresh, method, path, body);
+      return { ok: true, resp: second };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        retryable: true,
+      };
+    }
   }
 
   async function parse(resp: Response): Promise<{ envelope: ApiEnvelope; result: CardKitResult }> {
     if (resp.status === 429 || resp.status >= 500) {
       return { envelope: {}, result: { ok: false, error: `HTTP ${resp.status}`, retryable: true } };
     }
-    const envelope = (await resp.json().catch(() => ({}))) as ApiEnvelope;
+    const envelope = parseEnvelope(await resp.json().catch(() => null));
     if (typeof envelope.code === "number" && envelope.code !== 0) {
       return {
         envelope,
@@ -142,17 +166,24 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
         },
       };
     }
+    if (!resp.ok) {
+      return {
+        envelope,
+        result: { ok: false, error: `HTTP ${resp.status}`, retryable: false },
+      };
+    }
     return { envelope, result: { ok: true } };
   }
 
   return {
     async addReaction(messageId, emojiType) {
-      const resp = await call(
+      const called = await call(
         "POST",
         `/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/reactions`,
         { reaction_type: { emoji_type: emojiType } },
       );
-      const { envelope, result } = await parse(resp);
+      if (!called.ok) return called;
+      const { envelope, result } = await parse(called.resp);
       if (!result.ok) return result;
       const reactionId = envelope.data?.reaction_id;
       if (typeof reactionId !== "string" || !reactionId) {
@@ -161,19 +192,21 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
       return { ok: true, reactionId };
     },
     async removeReaction(messageId, reactionId) {
-      const resp = await call(
+      const called = await call(
         "DELETE",
         `/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(reactionId)}`,
         undefined,
       );
-      return (await parse(resp)).result;
+      if (!called.ok) return called;
+      return (await parse(called.resp)).result;
     },
     async createCard(card) {
-      const resp = await call("POST", "/open-apis/cardkit/v1/cards", {
+      const called = await call("POST", "/open-apis/cardkit/v1/cards", {
         type: "card_json",
         data: JSON.stringify(card),
       });
-      const { envelope, result } = await parse(resp);
+      if (!called.ok) return called;
+      const { envelope, result } = await parse(called.resp);
       if (!result.ok) return result;
       const cardId = envelope.data?.card_id;
       if (typeof cardId !== "string" || !cardId) {
@@ -183,12 +216,13 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
     },
 
     async getChatInfo(chatId) {
-      const resp = await call(
+      const called = await call(
         "GET",
         `/open-apis/im/v1/chats/${encodeURIComponent(chatId)}`,
         undefined,
       );
-      const { envelope, result } = await parse(resp);
+      if (!called.ok) return null;
+      const { envelope, result } = await parse(called.resp);
       if (!result.ok) return null;
       const data = envelope.data;
       if (typeof data !== "object" || data === null) return null;
@@ -218,8 +252,9 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
       } else {
         body.receive_id = chatId;
       }
-      const resp = await call("POST", path, body);
-      const { envelope, result } = await parse(resp);
+      const called = await call("POST", path, body);
+      if (!called.ok) return called;
+      const { envelope, result } = await parse(called.resp);
       if (!result.ok) {
         // ADR 0067: a plain group is asked to thread, and the platform may
         // refuse the flag. The card is the answer - losing it is worse than
@@ -255,30 +290,33 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
     },
 
     async streamElement({ cardId, elementId, content, sequence, uuid }) {
-      const resp = await call(
+      const called = await call(
         "PUT",
         `/open-apis/cardkit/v1/cards/${cardId}/elements/${elementId}/content`,
         { uuid, content, sequence },
       );
-      const { result } = await parse(resp);
+      if (!called.ok) return called;
+      const { result } = await parse(called.resp);
       return result;
     },
 
     async updateCard(cardId, card, sequence) {
-      const resp = await call("PUT", `/open-apis/cardkit/v1/cards/${cardId}`, {
+      const called = await call("PUT", `/open-apis/cardkit/v1/cards/${cardId}`, {
         card: { type: "card_json", data: JSON.stringify(card) },
         sequence,
       });
-      const { result } = await parse(resp);
+      if (!called.ok) return called;
+      const { result } = await parse(called.resp);
       return result;
     },
 
     async closeStreaming(cardId, sequence) {
-      const resp = await call("PATCH", `/open-apis/cardkit/v1/cards/${cardId}/settings`, {
+      const called = await call("PATCH", `/open-apis/cardkit/v1/cards/${cardId}/settings`, {
         settings: JSON.stringify({ streaming_mode: false }),
         sequence,
       });
-      const { result } = await parse(resp);
+      if (!called.ok) return called;
+      const { result } = await parse(called.resp);
       return result;
     },
   };

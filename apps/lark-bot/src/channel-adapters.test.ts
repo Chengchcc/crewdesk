@@ -247,8 +247,10 @@ describe("comment events become triggers", () => {
     expect(toCommentTrigger(commentEvent({ commentId: "" }))).toBeNull();
   });
 
-  test("the trigger id falls back to the thread identity", () => {
+  test("the trigger id falls back to the thread + reply identity", () => {
     const trigger = toCommentTrigger(commentEvent({ raw: undefined }));
-    expect(trigger?.eventId).toBe("EWvsdouioonNMSxlY95m4uIly9w:7696351432357728318");
+    expect(trigger?.eventId).toBe(
+      "EWvsdouioonNMSxlY95m4uIly9w:7696351432357728318:7696351432374521914",
+    );
   });
 });

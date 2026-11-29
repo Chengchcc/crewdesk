@@ -35,18 +35,23 @@ export interface MergeHoldOptions<T> {
    *  watcher went away) must not swallow messages forever. */
   maxHoldMs: number;
   onFlush: (batch: readonly T[]) => void | Promise<void>;
+  /** Optional dedup key per item (e.g. event_id / message_id) so platform
+   *  redeliveries while held are never appended twice into one prompt. */
+  dedupKey?: (item: T) => string;
   clock?: MergeHoldClock;
 }
 
 export class MergeHold<T> {
-  private readonly held = new Map<string, { items: T[]; timer: unknown }>();
+  private readonly held = new Map<string, { items: T[]; seen: Set<string>; timer: unknown }>();
   private readonly maxHoldMs: number;
   private readonly onFlush: (batch: readonly T[]) => void | Promise<void>;
+  private readonly dedupKey?: (item: T) => string;
   private readonly clock: MergeHoldClock;
 
   constructor(options: MergeHoldOptions<T>) {
     this.maxHoldMs = options.maxHoldMs;
     this.onFlush = options.onFlush;
+    this.dedupKey = options.dedupKey;
     this.clock = options.clock ?? realClock;
   }
 
@@ -54,11 +59,15 @@ export class MergeHold<T> {
    *  arriving for this key accumulate instead of being ingested. */
   hold(key: string): void {
     if (this.held.has(key)) return;
-    const entry = { items: [] as T[], timer: undefined as unknown };
+    const entry = { items: [] as T[], seen: new Set<string>(), timer: undefined as unknown };
     entry.timer = this.clock.setTimeout(() => {
       // The release never came. Deliver what we have rather than keep holding:
       // a stuck hold is worse than a late answer.
-      void this.flush(key);
+      void this.flush(key).catch((err) => {
+        console.error(
+          `[merge-hold] flush failed for ${key}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
     }, this.maxHoldMs);
     this.held.set(key, entry);
   }
@@ -71,7 +80,24 @@ export class MergeHold<T> {
    *  held keys are the only ones this accepts (a message that arrives when
    *  nothing is queued must go straight through, not wait for anything). */
   add(key: string, item: T): void {
-    this.held.get(key)?.items.push(item);
+    const entry = this.held.get(key);
+    if (!entry) return;
+    if (this.dedupKey) {
+      const id = this.dedupKey(item);
+      if (id.length > 0) {
+        if (entry.seen.has(id)) return;
+        entry.seen.add(id);
+      }
+    }
+    entry.items.push(item);
+  }
+
+  /** Release every held key matching a prefix (e.g. a conversation whose queued
+   *  input was promoted, cancelled, or steered). */
+  async releaseMatching(predicate: (key: string) => boolean): Promise<void> {
+    for (const key of [...this.held.keys()]) {
+      if (predicate(key)) await this.flush(key);
+    }
   }
 
   /** The queued input was picked up by a run: deliver what accumulated as one

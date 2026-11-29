@@ -60,6 +60,8 @@ const ACK_EMOJI = "OnIt";
  *  completed a minute earlier (run_card.status=completed, no update failures,
  *  header never replaced). Whatever drops the terminal frame, the card must
  *  not inherit it: the backend already knows, so the watcher asks. */
+const BACKEND_PROBE_TIMEOUT_MS = 10_000;
+
 async function fetchRunStatus(
   backendUrl: string,
   token: string | null,
@@ -67,7 +69,10 @@ async function fetchRunStatus(
 ): Promise<{ status: string; error: string | null } | null> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers["x-auth-token"] = token;
-  const resp = await fetch(`${backendUrl}/api/agent-runs/${runId}`, { headers });
+  const resp = await fetch(`${backendUrl}/api/agent-runs/${runId}`, {
+    headers,
+    signal: AbortSignal.timeout(BACKEND_PROBE_TIMEOUT_MS),
+  });
   if (resp.status === 404) {
     // The run is not in the backend at all (pruned, or from before a reset).
     // No later probe will ever succeed, so the caller must settle on what it
@@ -141,6 +146,9 @@ export interface RunCardWatcherOptions {
    *  card must now stream this run (ADR 0037 decision 2 — one message, one
    *  card). The first flush replaces the queued frame with the run frame. */
   adopt?: { cardKitId: string; larkMessageId: string };
+  /** Called once this card reaches a terminal/settled state so the host can
+   *  prune it from live maps and free timers/closures. */
+  onSettled?: (runId: string) => void;
 }
 
 export interface RunCardWatcherHandle {
@@ -162,7 +170,7 @@ interface OutcomeMessageLike {
  * canonical ledger commit is built from. */
 export function finalAnswerText(messages: OutcomeMessageLike[] | null | undefined): string | null {
   for (const m of [...(messages ?? [])].reverse()) {
-    if (m.role !== "assistant") continue;
+    if (typeof m !== "object" || m === null || m.role !== "assistant") continue;
     const text = extractText(m).trim();
     if (text !== "") return text;
   }
@@ -184,7 +192,10 @@ export async function fetchPendingActions(
 ): Promise<PendingActionState | null> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers["x-auth-token"] = token;
-  const resp = await fetch(`${backendUrl}/api/agent-runs/${runId}`, { headers });
+  const resp = await fetch(`${backendUrl}/api/agent-runs/${runId}`, {
+    headers,
+    signal: AbortSignal.timeout(BACKEND_PROBE_TIMEOUT_MS),
+  });
   if (!resp.ok) return null;
   // The run's actions live INSIDE the run object (GET /api/agent-runs/:id ->
   // { run: { …, pendingActions }, inputs }). Reading them at the top level
@@ -220,21 +231,44 @@ async function fetchRunOutcome(
 ): Promise<OutcomeMessageLike[] | null | undefined> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers["x-auth-token"] = token;
-  const resp = await fetch(`${backendUrl}/api/agent-runs/${runId}`, { headers });
+  const resp = await fetch(`${backendUrl}/api/agent-runs/${runId}`, {
+    headers,
+    signal: AbortSignal.timeout(BACKEND_PROBE_TIMEOUT_MS),
+  });
   if (!resp.ok) return null;
+  const OutcomeMessageSchema = z
+    .object({
+      role: z.string().optional(),
+      text: z.string().nullable().optional(),
+      blocks: z
+        .array(z.object({ type: z.string(), text: z.string().optional() }).passthrough())
+        .nullable()
+        .optional(),
+    })
+    .passthrough();
   const body = z
     .object({
       run: z
         .object({
           terminalResult: z
-            .object({ messages: z.array(z.unknown()).nullable().optional() })
+            .object({
+              messages: z.array(z.unknown()).nullable().optional(),
+            })
             .nullable()
             .optional(),
         })
         .optional(),
     })
-    .parse(await resp.json());
-  return body.run?.terminalResult?.messages as OutcomeMessageLike[] | undefined;
+    .safeParse(await resp.json().catch(() => null));
+  if (!body.success) return null;
+  const rawMessages = body.data.run?.terminalResult?.messages;
+  if (!rawMessages) return rawMessages;
+  const valid: OutcomeMessageLike[] = [];
+  for (const item of rawMessages) {
+    const parsed = OutcomeMessageSchema.safeParse(item);
+    if (parsed.success) valid.push(parsed.data);
+  }
+  return valid;
 }
 
 export async function watchRunCard(
@@ -359,8 +393,10 @@ export async function watchRunCard(
       return seq;
     },
     onPersist: persist,
-    // A restart resumes the remembered degrade instead of hammering CardKit.
+    // A restart resumes the remembered degrade and streaming state instead of
+    // hammering CardKit or streaming into a closed card.
     degradedAtStart: existing?.degraded ?? false,
+    streamingClosedAtStart: existing ? !existing.streamingEnabled : false,
   });
 
   let pendingChars = 0;
@@ -392,6 +428,8 @@ export async function watchRunCard(
       stopTicker();
       return;
     }
+    // Never tick while parked on an interactive form/approval card.
+    if (state.waiting !== null) return;
     updater.request();
   }, STATUS_TICK_MS);
 
@@ -437,9 +475,29 @@ export async function watchRunCard(
     if (outcome.error) updateRunCard(db, runId, { lastError: outcome.error });
   }
 
+  let terminalWatchdog: Timer | undefined;
+  const stopWatchdog = () => {
+    if (terminalWatchdog !== undefined) {
+      clearInterval(terminalWatchdog);
+      terminalWatchdog = undefined;
+    }
+  };
+  let settledNotified = false;
+  const notifySettled = () => {
+    if (settledNotified) return;
+    settledNotified = true;
+    stopTicker();
+    stopWatchdog();
+    opts.onSettled?.(runId);
+  };
+
   /** Terminal seal (ADR 0031 §3): full-card replace with canonical text. */
   async function seal(): Promise<void> {
     stopTicker();
+    stopWatchdog();
+    // Wait for initial card creation/send to settle before reading cardKitId so
+    // a fast run never races drive() into posting an orphaned live card after seal.
+    await drivePromise.catch(() => {});
     // Drain the painter first. The seal's replace runs outside the flush
     // controller, so an in-flight element update could otherwise reach the
     // platform after it and carry a LOWER sequence — which the platform
@@ -529,28 +587,43 @@ export async function watchRunCard(
   }
 
   const drive = async () => {
-    if (aborted) return;
+    if (aborted || sealedOnce) return;
 
     // ── Create the card entity + send its message reference ──
     if (!cardKitId) {
       const created = await cardClient.createCard(renderCard(state, meta));
       if (!created.ok) {
-        // Hand the run back to the text bridge; it delivers the final row.
+        // Hand the run back to the text bridge; stop this watcher so seal()
+        // does not duplicate ahp-delivery's text fallback.
+        cardKitId = null;
+        aborted = true;
+        sealedOnce = true;
         updateRunCard(db, runId, {
           status: "fallback_text",
           cardSendFailed: 1,
           lastError: created.error,
         });
+        notifySettled();
+        return;
+      }
+      if (aborted) {
+        cardKitId = null;
         return;
       }
       cardKitId = created.cardId;
       const sent = await cardClient.sendCard(larkChatId, cardKitId, { replyTo, replyInThread });
       if (!sent.ok) {
+        // Clear cardKitId + abort watcher so an unsent card entity is never
+        // streamed to or sealed into `completed` (which would swallow fallback text).
+        cardKitId = null;
+        aborted = true;
+        sealedOnce = true;
         updateRunCard(db, runId, {
           status: "fallback_text",
           cardSendFailed: 1,
           lastError: sent.error,
         });
+        notifySettled();
         return;
       }
       larkMessageId = sent.messageId;
@@ -563,16 +636,14 @@ export async function watchRunCard(
       // for a chain, `thread_id` once a thread exists).
       const keys = sent.threadId ? [sent.messageId, sent.threadId] : [sent.messageId];
       rememberTopicKeys(db, larkChatId, conversationId, keys, Date.now());
+      if (replyTo === null) setTopicRoot(db, conversationId, sent.messageId);
+      if (aborted || sealedOnce || state.terminal) return;
       // The first content flush can run while the card does not exist yet (it
       // races this creation), and a flush that finds no card is consumed, not
       // retried. Re-request here so the first frame is painted the moment the
       // card is real. Always true in principle; visible since the write lane
       // made creation slower (#87).
       updater.request();
-      // Fallback for a send with no reply target at all (a run nobody typed,
-      // or a legacy conversation with no recorded root): the card we just
-      // posted is then the thing a reply will hang off.
-      if (replyTo === null) setTopicRoot(db, conversationId, sent.messageId);
       persist();
     }
   };
@@ -631,62 +702,81 @@ export async function watchRunCard(
       if (sealedOnce) return;
       sealedOnce = true;
       stopTicker();
-      await updater.finish();
+      stopWatchdog();
       await seal();
       await leaveTerminalReaction();
+      notifySettled();
       return;
     }
     maybeFlush(Math.max(0, state.output.length - before.output.length));
   };
 
-  void drive();
+  const drivePromise = drive().catch((err: unknown) => {
+    console.error(
+      `[lark-bot] card ${runId}: drive failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
 
   /** Terminal watchdog: if the chat channel never delivers the fold, seal from
-   *  the backend's own terminal fact. Cheap (one GET per 15s, only while a
+   *  the backend's own terminal fact. Cheap (one GET per 5s, only while a
    *  card is live) and stops the moment the card seals or closes. */
   let loggedProbeFailure = false;
+  let probing = false;
   const probeTerminal = async (): Promise<void> => {
-    if (aborted || sealedOnce || state.terminal) return;
-    const fact = await fetchRunStatus(backendUrl, backendAuthToken, runId).catch((err: unknown) => {
-      if (!loggedProbeFailure) {
-        loggedProbeFailure = true;
-        console.error(
-          `[lark-bot] card ${runId}: terminal probe threw: ${err instanceof Error ? err.message : String(err)}`,
-        );
+    if (probing || aborted || sealedOnce || state.terminal) return;
+    probing = true;
+    try {
+      const fact = await fetchRunStatus(backendUrl, backendAuthToken, runId).catch(
+        (err: unknown) => {
+          if (!loggedProbeFailure) {
+            loggedProbeFailure = true;
+            console.error(
+              `[lark-bot] card ${runId}: terminal probe threw: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+          return null;
+        },
+      );
+      // Re-check after await: update() or close() may have settled while in flight.
+      if (aborted || sealedOnce || state.terminal) return;
+      if (fact === null) {
+        if (!loggedProbeFailure) {
+          loggedProbeFailure = true;
+          console.error(`[lark-bot] card ${runId}: terminal probe got no run fact; still live`);
+        }
+        return;
       }
-      return null;
-    });
-    if (fact === null) {
-      if (!loggedProbeFailure) {
-        loggedProbeFailure = true;
-        console.error(`[lark-bot] card ${runId}: terminal probe got no run fact; still live`);
+      if (fact.status === "gone") {
+        // Nothing left to wait for. Mark terminal so the card renders frozen and
+        // the row leaves the live set (restart recovery only re-drives live rows).
+        console.error(`[lark-bot] card ${runId}: the run no longer exists; sealing what we have`);
+        state = {
+          ...state,
+          terminal: { status: "cancelled", error: "run no longer exists" },
+        };
+        sealedOnce = true;
+        stopWatchdog();
+        await seal();
+        await leaveTerminalReaction();
+        notifySettled();
+        return;
       }
-      return;
-    }
-    if (fact.status === "gone") {
-      // Nothing left to wait for. Seal with whatever text exists so the row
-      // leaves the live set (restart recovery only re-drives live rows).
-      console.error(`[lark-bot] card ${runId}: the run no longer exists; sealing what we have`);
+      const terminal = cardTerminalOf(fact.status);
+      if (terminal === null) return;
+      state = {
+        ...state,
+        terminal: { status: terminal.status, error: fact.error },
+      };
       sealedOnce = true;
-      clearInterval(terminalWatchdog);
-      await updater.finish();
+      stopWatchdog();
       await seal();
       await leaveTerminalReaction();
-      return;
+      notifySettled();
+    } finally {
+      probing = false;
     }
-    const terminal = cardTerminalOf(fact.status);
-    if (terminal === null) return;
-    state = {
-      ...state,
-      terminal: { status: terminal.status, error: fact.error },
-    };
-    sealedOnce = true;
-    clearInterval(terminalWatchdog);
-    await updater.finish();
-    await seal();
-    await leaveTerminalReaction();
   };
-  const terminalWatchdog = setInterval(() => {
+  terminalWatchdog = setInterval(() => {
     void probeTerminal().catch((err: unknown) => {
       console.error(
         `[lark-bot] card ${runId}: terminal probe failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -701,7 +791,7 @@ export async function watchRunCard(
     close: () => {
       aborted = true;
       stopTicker();
-      clearInterval(terminalWatchdog);
+      stopWatchdog();
     },
   };
 }

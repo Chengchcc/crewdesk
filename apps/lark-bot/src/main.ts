@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   ownerDecidedText,
   ownerNoticeText,
+  parseOwnerCommand,
   requesterApprovedText,
   requesterDeniedText,
   requesterPendingText,
@@ -18,6 +19,7 @@ import type { WatcherHandle } from "./ahp-watcher.js";
 import { watchConversationOverAhp } from "./ahp-watcher.js";
 import { parseArgs } from "./args.js";
 import {
+  chatHasConversations,
   countPendingDeliveries,
   decideAccessRequest,
   ensureTopicRoot,
@@ -29,11 +31,13 @@ import {
   getConversationBinding,
   getInputCard,
   getRunCard,
+  isApprovedAccessRequester,
   listBoundChats,
   listConversationBindings,
   listNonTerminalRunCards,
   newestConversationForChat,
   putCommentSubscription,
+  putWorkflowCard,
   recordAccessRequest,
   updateChatMode,
 } from "./bindings-sqlite.js";
@@ -44,11 +48,11 @@ import {
   toCommentTrigger,
   toLarkMessageEvent,
 } from "./channel-adapters.js";
-import { chatNameOf, chatsNeedingName, rememberChatName } from "./chat-names.js";
+import { chatNameOf, chatsNeedingName, pruneChatNames, rememberChatName } from "./chat-names.js";
 import { createClient } from "./client.js";
 import { ackCommentProcessing, markCommentDone } from "./comment-ack.js";
 import { formatPendingQuestion, parseApprovalAnswer } from "./comment-approval.js";
-import { commentBodyOf } from "./comment-body.js";
+import { commentBodyOf, commentReplyTextOf } from "./comment-body.js";
 import { commentChatId, isCommentChatId } from "./comment-scope.js";
 import { collectHealth, deriveLarkHealthState, postHeartbeat } from "./diagnostics.js";
 import { composeCommentRunText, fetchDocText } from "./doc-context.js";
@@ -56,6 +60,12 @@ import { subscribeDocEvents } from "./doc-subscription.js";
 import type { LarkMessageEvent } from "./event-parser.js";
 import { fetchLarkImage, larkImageKeysOf } from "./image-fetch.js";
 import { imageBytesFromArtifact } from "./image-upload.js";
+import {
+  authorizeChatActor,
+  type LarkAccessConfig,
+  matchesAllowlist,
+  normalizeGroups,
+} from "./inbound-policy.js";
 import { ingest } from "./ingest.js";
 import { ingestComment } from "./ingest-comment.js";
 import {
@@ -106,9 +116,13 @@ const { appId, appSecret, baseUrl } = resolveProfileCredentials(profile);
 // Live transport + credential health tracked for truthful heartbeats.
 let everConnected = false;
 let authError: string | null = null;
+/** Tracked separately so cardTokens (which reads fresh disk credentials) cannot
+ *  clear an alert that the running WebSocket holds a stale in-memory secret. */
+let diskCredentialMismatch: string | null = null;
 let channelError: string | null = null;
 let unrecoverableError: string | null = null;
 let emitHeartbeatNow: (() => Promise<void>) | null = null;
+const effectiveAuthError = (): string | null => diskCredentialMismatch ?? authError;
 
 const channel = createLarkChannel({
   appId,
@@ -173,8 +187,8 @@ async function replyIntoComment(conversationId: string, text: string): Promise<v
 
 /** A comment in a parked thread answers the pending action instead of starting
  *  a run (ADR 0037's rule - a reply in the thread IS the answer). Deliberately
- *  checked BEFORE the mention gate: "允许" is not an @-mention. Returns true when
- *  the comment was consumed as an answer. */
+ *  checked BEFORE the mention gate: "允许" is not an @-mention. Caller MUST
+ *  have already authorized `trigger.operatorOpenId`. Returns true when consumed. */
 async function maybeResolveCommentPending(trigger: CommentTrigger): Promise<boolean> {
   if (!isCommentFileType(trigger.fileType)) return false;
   const conversationId = findConversationByComment(state.db, trigger.fileToken, trigger.commentId);
@@ -186,12 +200,44 @@ async function maybeResolveCommentPending(trigger: CommentTrigger): Promise<bool
     .fetch({ fileToken: trigger.fileToken, fileType: trigger.fileType }, trigger.commentId)
     .catch(() => null);
   if (!fetched) return false;
-  const decision = parseApprovalAnswer(commentBodyOf(fetched, trigger.replyId));
+  // Raw reply text without the inline-comment quote prefix so exact answers
+  // ("允许"/"拒绝") match even on inline selected-text comments.
+  const replyText = commentReplyTextOf(fetched, trigger.replyId);
+  if (replyText === "") return false;
+
+  if (pending.kind === "ask") {
+    const { error } = await actionBackendClient.api["product-tools"].ask.resolve.post({
+      runId: pending.runId,
+      callId: pending.callId,
+      answer: {
+        answers: [{ id: pending.questionId, selectedValues: [], freeText: replyText }],
+      },
+    });
+    commentPending.delete(conversationId);
+    if (error) {
+      console.error(
+        `[lark-bot] comment ask answer failed for ${pending.callId}: ${JSON.stringify(error)}`,
+      );
+      await replyIntoComment(
+        conversationId,
+        "没能把你的回答送进那条 run（可能已经过期），请再试一次。",
+      ).catch(() => {});
+      return true;
+    }
+    console.log(`[lark-bot] comment answered ask ${pending.callId}`);
+    await replyIntoComment(conversationId, "已收到你的回答，继续执行。").catch(() => {});
+    return true;
+  }
+
+  const decision = parseApprovalAnswer(replyText);
   if (!decision) return false;
 
   const { error } = await actionBackendClient.api["agent-runs"]({
     runId: pending.runId,
   }).approval.post({ callId: pending.callId, decision });
+  // Clear pending even on error so an expired/already-resolved action never
+  // permanently hijacks later replies in this comment thread.
+  commentPending.delete(conversationId);
   if (error) {
     console.error(
       `[lark-bot] comment answer failed for ${pending.callId}: ${JSON.stringify(error)}`,
@@ -202,7 +248,6 @@ async function maybeResolveCommentPending(trigger: CommentTrigger): Promise<bool
     ).catch(() => {});
     return true;
   }
-  commentPending.delete(conversationId);
   console.log(`[lark-bot] comment answered ${pending.callId} with ${decision}`);
   await replyIntoComment(
     conversationId,
@@ -215,9 +260,32 @@ async function maybeResolveCommentPending(trigger: CommentTrigger): Promise<bool
 async function surfaceCommentPending(conversationId: string, chat: ChatState): Promise<void> {
   const runId = commentRunIds.get(conversationId);
   if (!runId) return;
-  const pending = cardStateFromChatTurn(chat, runId)?.pendingAction;
-  if (!pending) return;
+  const projected = cardStateFromChatTurn(chat, runId);
+  if (projected?.terminal) {
+    commentPending.delete(conversationId);
+    commentRunIds.delete(conversationId);
+    return;
+  }
+  const pending = projected?.pendingAction;
+  if (!pending) {
+    // Clear stale entry once resolved (e.g. via Web) or expired.
+    if (commentPending.get(conversationId)?.runId === runId) {
+      commentPending.delete(conversationId);
+    }
+    return;
+  }
   if (commentPending.get(conversationId)?.callId === pending.callId) return;
+
+  // Reserve synchronously BEFORE awaiting network I/O so concurrent AHP frames
+  // do not post duplicate prompts into the same comment thread.
+  const entry = {
+    runId,
+    callId: pending.callId,
+    kind: pending.kind,
+    questionId: pending.questionId,
+    askedIn: "",
+  };
+  commentPending.set(conversationId, entry);
 
   const text = formatPendingQuestion({
     kind: pending.kind,
@@ -226,9 +294,11 @@ async function surfaceCommentPending(conversationId: string, chat: ChatState): P
   });
   try {
     await replyIntoComment(conversationId, text);
-    commentPending.set(conversationId, { runId, callId: pending.callId, askedIn: "" });
     console.log(`[lark-bot] comment asked for ${pending.kind} ${pending.callId}`);
   } catch (err) {
+    if (commentPending.get(conversationId)?.callId === pending.callId) {
+      commentPending.delete(conversationId);
+    }
     console.error(
       `[lark-bot] comment question failed for ${conversationId}: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -244,8 +314,12 @@ async function sendIntoComment(conversationId: string, text: string): Promise<vo
   const binding = getCommentBinding(state.db, conversationId);
   if (!binding || !isCommentFileType(binding.fileType)) return;
   const target = await channel.comments.resolveTarget(binding.fileToken, binding.fileType);
-  const ackedReplyId = commentAckReplyIds.get(conversationId);
-  if (target && ackedReplyId) await markCommentDone(channel.comments, target, ackedReplyId);
+  const ackKey = commentChatId(binding.fileToken, binding.commentId);
+  const ackedReplyId = commentAckReplyIds.get(ackKey);
+  if (target && ackedReplyId) {
+    commentAckReplyIds.delete(ackKey);
+    await markCommentDone(channel.comments, target, ackedReplyId);
+  }
 }
 
 const ConversationCreated = z.object({ conversationId: z.string().min(1) });
@@ -254,9 +328,10 @@ const TriggeredRuns = z.object({
   triggeredRuns: z.array(z.object({ runId: z.string().min(1) })).optional(),
 });
 
-/** The reply that carries a comment line's acknowledgement, per conversation.
- *  Memory-only on purpose: after a restart an in-flight run keeps its
- *  processing reaction instead of risking a mark on the wrong reply. */
+/** The reply that carries a comment line's acknowledgement, keyed by
+ *  `commentChatId(fileToken, commentId)`. Memory-only on purpose: after a
+ *  restart an in-flight run keeps its processing reaction instead of risking a
+ *  mark on the wrong reply. */
 const commentAckReplyIds = new Map<string, string>();
 
 /** The run each comment line started, so its chat state can be read for a
@@ -266,7 +341,10 @@ const commentRunIds = new Map<string, string>();
 /** The question a parked comment line is waiting on, and the reply it was asked
  *  in. Memory-only, like the acknowledgement: a restart forgets it, and the
  *  worst case is a parked run the thread does not ask about. */
-const commentPending = new Map<string, { runId: string; callId: string; askedIn: string }>();
+const commentPending = new Map<
+  string,
+  { runId: string; callId: string; kind: "approval" | "ask"; questionId: string; askedIn: string }
+>();
 
 /** One comment notice: subscribe the document, read the body, start a turn. */
 async function handleComment(trigger: CommentTrigger): Promise<void> {
@@ -287,6 +365,18 @@ async function handleComment(trigger: CommentTrigger): Promise<void> {
   if (body === "") {
     console.log(`[lark-bot] comment ${trigger.commentId} has no readable body; skipping`);
     return;
+  }
+
+  // Place processing reaction only after confirming a readable body so empty
+  // mentions never leave an orphaned "Typing" reaction behind.
+  const ackKey = commentChatId(trigger.fileToken, trigger.commentId);
+  if (trigger.replyId) {
+    const acked = await ackCommentProcessing(
+      channel.comments,
+      { fileToken: trigger.fileToken, fileType: trigger.fileType },
+      trigger.replyId,
+    );
+    if (acked) commentAckReplyIds.set(ackKey, trigger.replyId);
   }
 
   // The comment is the REQUEST; the document is the CONTEXT. Without the text,
@@ -325,6 +415,9 @@ async function handleComment(trigger: CommentTrigger): Promise<void> {
     // back into the comment thread (see sendIntoComment).
     onNewBinding: (conversationId, chatId) => ensureWatcher(conversationId, chatId),
   });
+  if (result.action !== "triggered") {
+    commentAckReplyIds.delete(ackKey);
+  }
   // Remembered so a parked action can be surfaced into this thread later; the
   // chat state does not name its run, and the card lane gets the id from its
   // own callback instead.
@@ -341,6 +434,19 @@ const watchers = new Map<string, WatcherHandle>();
 // watcher below is where they read what their run is doing (ADR 0040 decision 4). They are
 // declared before the watchers so a state arriving during startup already has somewhere to go.
 const cardWatchers = new Map<string, RunCardWatcherHandle>();
+/** Synchronous single-flight set preventing concurrent startRunCard calls for
+ *  the same runId (e.g. onTriggeredRun racing onChatState) from creating two cards. */
+const startingCards = new Set<string>();
+
+function activeTurnAuthorAgentId(chat: ChatState): string | undefined {
+  for (const part of chat.activeTurn?.responseParts ?? []) {
+    if ("_meta" in part && typeof part._meta === "object" && part._meta !== null) {
+      const author = "authorAgentId" in part._meta ? part._meta.authorAgentId : undefined;
+      if (typeof author === "string" && author.length > 0) return author;
+    }
+  }
+  return undefined;
+}
 
 function ensureWatcher(conversationId: string, larkChatId: string) {
   if (watchers.has(conversationId)) return;
@@ -390,8 +496,19 @@ function ensureWatcher(conversationId: string, larkChatId: string) {
       // not get a retro card (startup painted three stale ones once). A run that
       // completes before its first state frame still falls back to text, which
       // is the status quo and is better than a card nobody was waiting for.
+      // Only IM chats carry run cards (never comment threads, whose synthetic
+      // chatId would create orphaned cards and suppress comment text delivery),
+      // and never for another worker agent's turn (ADR 0060 D3).
       const live = chat.activeTurn?.id;
-      if (live && !cardWatchers.has(live) && !getRunCard(state.db, live)) {
+      const authorAgentId = activeTurnAuthorAgentId(chat);
+      if (
+        live &&
+        !isCommentChatId(larkChatId) &&
+        isOwnAgentRun(args.agentId, authorAgentId) &&
+        !cardWatchers.has(live) &&
+        !startingCards.has(live) &&
+        !getRunCard(state.db, live)
+      ) {
         console.log(`[lark-bot] run ${live} came from another surface; starting its card`);
         void startRunCard(live, conversationId, larkChatId, null);
       }
@@ -410,18 +527,19 @@ function ensureWatcher(conversationId: string, larkChatId: string) {
       ensureWatcher(newConvId, larkChatId);
     },
     // M15.1: Send text directly to Lark (not through conversation ingest).
-    // Still inside the topic (ADR 0037): the watcher knows the conversation,
-    // whose binding carries the chat mode and the topic root it was created by.
-    sendTextOnly: async (chatId, text) => {
+    // Still inside the topic (ADR 0037): uses `overrideConversationId` when
+    // rebinding so the notice targets the newly bound conversation.
+    sendTextOnly: async (chatId, text, overrideConversationId) => {
+      const targetConvId = overrideConversationId ?? conversationId;
       if (isCommentChatId(chatId)) {
-        await sendIntoComment(conversationId, text);
+        await sendIntoComment(targetConvId, text);
         return;
       }
       const result = await sendIntoTopic({
         db: state.db,
         profile,
         chatId,
-        conversationId,
+        conversationId: targetConvId,
         text,
       });
       if (!result.ok) {
@@ -445,7 +563,10 @@ function ensureWatcher(conversationId: string, larkChatId: string) {
       }
       const res = await fetch(
         `${args.backendUrl}/api/artifacts/download?url=${encodeURIComponent(uri)}`,
-        args.backendAuthToken ? { headers: { "x-auth-token": args.backendAuthToken } } : {},
+        {
+          ...(args.backendAuthToken ? { headers: { "x-auth-token": args.backendAuthToken } } : {}),
+          signal: AbortSignal.timeout(15_000),
+        },
       );
       if (!res.ok) throw new Error(`artifact fetch failed: http ${res.status}`);
       // The download route answers the store's honest shape: bytes as base64 in
@@ -473,20 +594,15 @@ function ensureWatcher(conversationId: string, larkChatId: string) {
   console.log(`[lark-bot] AHP watcher started: ${conversationId} → ${larkChatId}`);
 }
 
-// Restore AHP watchers for existing conversations (one per topic)
-for (const binding of listConversationBindings(state.db)) {
-  ensureWatcher(binding.conversationId, binding.larkChatId);
-}
-
 // ─── Run cards (ADR 0031) — one per live run ───
 // Hot path is direct HTTPS (CardKit client + tenant token recovered from
 // lark-cli's local secret store); lark-cli keeps profiles, inbound events
 // and the rare plain-text fallback sends.
 const cardTokens = createTokenProvider(profile, {
   onAuthResult: (ok, error) => {
-    const prev = authError;
+    const prev = effectiveAuthError();
     authError = ok ? null : (error ?? "Lark tenant token authentication failed");
-    if (prev !== authError) void emitHeartbeatNow?.();
+    if (prev !== effectiveAuthError()) void emitHeartbeatNow?.();
   },
 });
 const cardClient = createCardKitClient(cardTokens);
@@ -498,85 +614,105 @@ async function startRunCard(
   sourceMessageId: string | null = null,
   adopt?: { cardKitId: string; larkMessageId: string },
 ) {
-  if (cardWatchers.has(runId)) return;
-  // Where this answer belongs (ADR 0037 + 0067 D4). A GROUP chat answers into
-  // its conversation's topic; a DM is one flat room, so its card is posted into
-  // the chat with no reply target at all - a reply here would carve the DM into
-  // a topic the operator never asked for.
-  const binding = getConversationBinding(state.db, conversationId);
-  let chatMode = binding?.chatMode ?? null;
-  if (chatMode === null) {
-    chatMode = await cardClient.getChatMode(larkChatId);
-    if (chatMode) updateChatMode(state.db, conversationId, chatMode);
+  if (isCommentChatId(larkChatId)) return;
+  if (cardWatchers.has(runId) || startingCards.has(runId)) return;
+  startingCards.add(runId);
+  try {
+    // Where this answer belongs (ADR 0037 + 0067 D4). A GROUP chat answers into
+    // its conversation's topic; a DM is one flat room, so its card is posted into
+    // the chat with no reply target at all - a reply here would carve the DM into
+    // a topic the operator never asked for.
+    const binding = getConversationBinding(state.db, conversationId);
+    let chatMode = binding?.chatMode ?? null;
+    if (chatMode === null) {
+      chatMode = await cardClient.getChatMode(larkChatId);
+      if (chatMode) updateChatMode(state.db, conversationId, chatMode);
+    }
+    const isDirect = chatMode === "p2p" || binding?.chatType === "p2p";
+    const replyTo = isDirect ? null : ensureTopicRoot(state.db, larkChatId, conversationId);
+    // Reply targeting: a topic chat must carry `reply_in_thread` or the card
+    // lands outside the topic; a plain group asks for it too (a rejection falls
+    // back to a flat send, see sendCard); a DM never does.
+    const replyInThread = replyInThreadFor(chatMode);
+    const handle = await watchRunCard(runId, conversationId, larkChatId, {
+      db: state.db,
+      backendUrl: args.backendUrl,
+      backendAuthToken: args.backendAuthToken,
+      cardClient,
+      webUrl: runPageUrl(cardHost, runId),
+      roomUrl: roomPageUrl(cardHost, conversationId),
+      sourceMessageId,
+      replyTo,
+      replyInThread,
+      ...(adopt ? { adopt } : {}),
+      onSettled: (settledId) => {
+        cardWatchers.delete(settledId);
+      },
+      sendText: async (chatId, text, idempotencyKey, reply) => {
+        const result = await sendMessage(profile, chatId, text, idempotencyKey, reply);
+        if (!result.ok) throw new Error(result.error ?? "unknown lark send error");
+      },
+    });
+    cardWatchers.set(runId, handle);
+    console.log(
+      `[lark-bot] run card started: ${runId} → ${larkChatId}${replyTo ? ` (topic reply → ${replyTo})` : ""}`,
+    );
+  } finally {
+    startingCards.delete(runId);
   }
-  const isDirect = chatMode === "p2p";
-  const replyTo = isDirect ? null : ensureTopicRoot(state.db, larkChatId, conversationId);
-  // Reply targeting: a topic chat must carry `reply_in_thread` or the card
-  // lands outside the topic; a plain group asks for it too (a rejection falls
-  // back to a flat send, see sendCard); a DM never does.
-  const replyInThread = replyInThreadFor(chatMode);
-  const handle = await watchRunCard(runId, conversationId, larkChatId, {
-    db: state.db,
-    backendUrl: args.backendUrl,
-    backendAuthToken: args.backendAuthToken,
-    cardClient,
-    webUrl: runPageUrl(cardHost, runId),
-    roomUrl: roomPageUrl(cardHost, conversationId),
-    sourceMessageId,
-    replyTo,
-    replyInThread,
-    ...(adopt ? { adopt } : {}),
-    sendText: async (chatId, text, idempotencyKey, reply) => {
-      const result = await sendMessage(profile, chatId, text, idempotencyKey, reply);
-      if (!result.ok) throw new Error(result.error ?? "unknown lark send error");
-    },
-  });
-  cardWatchers.set(runId, handle);
-  console.log(
-    `[lark-bot] run card started: ${runId} → ${larkChatId}${replyTo ? ` (topic reply → ${replyTo})` : ""}`,
-  );
 }
 
-// Restart recovery: re-drive cards that were still live when we died.
-for (const card of listNonTerminalRunCards(state.db)) {
-  void startRunCard(card.runId, card.conversationId, card.larkChatId, card.sourceMessageId);
-}
-// Queued inputs need their watchers back too: the backend may promote a
-// waiting message into a run long after we died, and nothing else notices -
-// the card would sit on "queued" forever while the run answers nowhere. The
-// card itself is adopted (never re-sent); the promoted run takes it over.
-for (const inputId of liveQueuedInputCards(state.db)) {
-  const row = getInputCard(state.db, inputId);
-  if (!row) continue;
-  const binding = getConversationBinding(state.db, row.conversationId);
-  startQueuedCard(inputId, row.conversationId, row.larkChatId, {
-    db: state.db,
-    backendUrl: args.backendUrl,
-    backendAuthToken: args.backendAuthToken,
-    cardClient,
-    // A DM is a flat room (ADR 0067 D4): no reply target, even for a binding
-    // restored from before the rule changed.
-    replyTo: binding?.chatMode === "p2p" ? null : (binding?.topicRootMessageId ?? null),
-    replyInThread: replyInThreadFor(binding?.chatMode ?? null),
-    onPromoted: (promotedInput, runId, cardKitId, larkMessageId) => {
-      if (!cardKitId || !larkMessageId) return;
-      console.log(`[lark-bot] queued card promoted (restored): ${promotedInput} → run ${runId}`);
-      void startRunCard(runId, row.conversationId, row.larkChatId, null, {
-        cardKitId,
-        larkMessageId,
-      });
-    },
-  });
+/** Restore AHP watchers, live run cards, and queued input cards AFTER credential
+ *  verification and channel.connect() succeed so aborted startups never leave
+ *  orphan watchers mutating SQLite. */
+function startRestoredWatchers(): void {
+  for (const binding of listConversationBindings(state.db)) {
+    ensureWatcher(binding.conversationId, binding.larkChatId);
+  }
+  for (const card of listNonTerminalRunCards(state.db)) {
+    void startRunCard(card.runId, card.conversationId, card.larkChatId, card.sourceMessageId);
+  }
+  for (const inputId of liveQueuedInputCards(state.db)) {
+    const row = getInputCard(state.db, inputId);
+    if (!row) continue;
+    const binding = getConversationBinding(state.db, row.conversationId);
+    startQueuedCard(inputId, row.conversationId, row.larkChatId, {
+      db: state.db,
+      backendUrl: args.backendUrl,
+      backendAuthToken: args.backendAuthToken,
+      cardClient,
+      // A DM is a flat room (ADR 0067 D4): no reply target, even for a binding
+      // restored from before the rule changed.
+      replyTo: binding?.chatMode === "p2p" ? null : (binding?.topicRootMessageId ?? null),
+      replyInThread: replyInThreadFor(binding?.chatMode ?? null),
+      onPromoted: (promotedInput, runId, cardKitId, larkMessageId) => {
+        if (!cardKitId || !larkMessageId) return;
+        console.log(`[lark-bot] queued card promoted (restored): ${promotedInput} → run ${runId}`);
+        void startRunCard(runId, row.conversationId, row.larkChatId, null, {
+          cardKitId,
+          larkMessageId,
+        });
+      },
+    });
+  }
 }
 
 // M16: Surface health heartbeat (every 30s)
 /** Resolve display names for newly bound chats, off the beat's critical path.
  *  One API call per chat, once an hour at most (chat-names.ts). */
+let refreshingNames = false;
 async function refreshChatNames(): Promise<void> {
-  const bound = listBoundChats(state.db).map((chat) => chat.chatId);
-  for (const chatId of chatsNeedingName(bound)) {
-    const info = await cardClient.getChatInfo(chatId).catch(() => null);
-    rememberChatName(chatId, info?.name ?? null);
+  if (refreshingNames) return;
+  refreshingNames = true;
+  try {
+    const bound = listBoundChats(state.db).map((chat) => chat.chatId);
+    pruneChatNames(new Set(bound));
+    for (const chatId of chatsNeedingName(bound)) {
+      const info = await cardClient.getChatInfo(chatId).catch(() => null);
+      rememberChatName(chatId, info?.name ?? null);
+    }
+  } finally {
+    refreshingNames = false;
   }
 }
 
@@ -593,11 +729,12 @@ async function probeActiveCredentials(force = false): Promise<void> {
   try {
     const disk = resolveProfileCredentials(profile);
     if (disk.appId !== appId || disk.appSecret !== appSecret) {
-      authError = "Lark credentials changed on disk; restart lark-bot to apply";
+      diskCredentialMismatch = "Lark credentials changed on disk; restart lark-bot to apply";
       return;
     }
+    diskCredentialMismatch = null;
   } catch (err) {
-    authError = `Lark profile unreadable: ${err instanceof Error ? err.message : String(err)}`;
+    diskCredentialMismatch = `Lark profile unreadable: ${err instanceof Error ? err.message : String(err)}`;
     return;
   }
 
@@ -615,7 +752,7 @@ async function emitHeartbeat(): Promise<void> {
   const derived = deriveLarkHealthState({
     wsState,
     everConnected,
-    authError,
+    authError: effectiveAuthError(),
     channelError,
     unrecoverableError,
   });
@@ -669,6 +806,13 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
       // runtime — startup restores the rest).
       ensureWatcher(conversationId, larkChatId);
     },
+    onForgetBinding: (oldConversationId) => {
+      const oldWatcher = watchers.get(oldConversationId);
+      if (oldWatcher) {
+        oldWatcher.close();
+        watchers.delete(oldConversationId);
+      }
+    },
     // ADR 0031: a triggered run gets its streaming card immediately.
     // ADR 0037 decision 2: a message that has to wait gets its own card in a
     // queued state; when the backend promotes it into a run, the SAME card
@@ -677,9 +821,10 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
       // ADR 0060 D3: a queued input for another member (a dispatch to a
       // worker) is that worker's work, not this bot's answer.
       if (!isOwnAgentRun(args.agentId, agentId)) return;
-      // #83's trigger: this conversation's newest input is queued, so messages
-      // arriving until it is picked up belong together.
-      merger.hold(conversationId);
+      // #83's trigger: key by conversation+sender so different senders' messages
+      // are never merged under one actor's identity/permissions.
+      const holdKey = `${conversationId}:${event.sender_id}`;
+      merger.hold(holdKey);
       const binding = getConversationBinding(state.db, conversationId);
       startQueuedCard(inputId, conversationId, event.chat_id, {
         db: state.db,
@@ -693,7 +838,7 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         onPromoted: (promotedInput, runId, cardKitId, larkMessageId) => {
           // The queued input is now a run: whatever accumulated behind it ships
           // as its own input (queued, as it should be, behind this run).
-          void merger.release(conversationId);
+          void merger.release(holdKey);
           if (!cardKitId || !larkMessageId) return;
           console.log(`[lark-bot] queued card promoted: ${promotedInput} → run ${runId}`);
           void startRunCard(runId, conversationId, event.chat_id, sourceMessageId, {
@@ -714,7 +859,7 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
       // topic, otherwise the message itself opens one).
       void startRunCard(runId, conversationId, event.chat_id, event.message_id);
     },
-    onWorkflowCard: async (chatId, workflowId) => {
+    onWorkflowCard: async (chatId, workflowId, executionId) => {
       // Card first, text always as the fallback: if the platform refuses the
       // card (quota, schema), the watcher degrades to plain lines, never to
       // silence.
@@ -725,20 +870,37 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         if (!created.ok) return null;
         const sent = await cardClient.sendCard(chatId, created.cardId, {});
         if (!sent.ok) return null;
+        if (executionId) {
+          putWorkflowCard(state.db, {
+            larkMessageId: sent.messageId,
+            larkChatId: chatId,
+            executionId,
+            cardKitId: created.cardId,
+          });
+        }
         let sequence = 1;
+        let streamingClosed = false;
         return {
-          update: async (state) => {
+          update: async (wfState) => {
+            if (wfState.status === "waiting_human" && !streamingClosed) {
+              sequence += 1;
+              await cardClient.closeStreaming(created.cardId, sequence).catch(() => null);
+              streamingClosed = true;
+            }
             sequence += 1;
             const res = await cardClient.updateCard(
               created.cardId,
-              renderWorkflowCard(state),
+              renderWorkflowCard(wfState),
               sequence,
             );
             if (!res.ok) return false;
-            if (state.status === "success" || state.status === "failure") {
-              // Freeze the card client-side; best-effort - a refusal here
-              // does not un-do the verdict already rendered.
-              await cardClient.closeStreaming(created.cardId, sequence + 1).catch(() => null);
+            if (
+              (wfState.status === "success" || wfState.status === "failure") &&
+              !streamingClosed
+            ) {
+              sequence += 1;
+              await cardClient.closeStreaming(created.cardId, sequence).catch(() => null);
+              streamingClosed = true;
             }
             return true;
           },
@@ -786,6 +948,25 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
     },
     onAccessCommand: async ({ operatorId, command }) => {
       const approve = command.kind === "approve";
+      const existing = getAccessRequest(state.db, command.openId);
+      if (existing?.status !== "pending") {
+        await sendTextOnly(profile, "", "没有待处理的申请（可能已经批复过）。", {
+          toUserId: operatorId,
+        });
+        return;
+      }
+      if (approve) {
+        const granted = await grantSender(command.openId);
+        if (!granted) {
+          await sendTextOnly(
+            profile,
+            "",
+            `批准 ${command.openId} 失败（后端写入白名单失败），申请仍保留为待处理，请稍后重试。`,
+            { toUserId: operatorId },
+          );
+          return;
+        }
+      }
       const changed = decideAccessRequest(state.db, {
         openId: command.openId,
         approve,
@@ -798,7 +979,6 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         });
         return;
       }
-      if (approve) await grantSender(command.openId);
       const req = getAccessRequest(state.db, command.openId);
       if (req) {
         await sendTextOnly(
@@ -846,6 +1026,7 @@ const merger = new MergeHold<LarkMessageEvent>({
   // A hold that is never released (its input got cancelled, its watcher went
   // away) must not swallow messages: this cap delivers them late instead.
   maxHoldMs: 30_000,
+  dedupKey: (event) => event.message_id || event.event_id,
   onFlush: async (batch) => {
     const [first, ...rest] = batch;
     if (!first) return;
@@ -863,29 +1044,53 @@ const merger = new MergeHold<LarkMessageEvent>({
   },
 });
 
-/** The key holds are tracked under: the conversation this message belongs to.
- *  Topic keys first (ADR 0037), then the chat's newest conversation for a DM or
- *  a chat without topics. The `new:` fallback is for a topic's first message,
- *  which has no binding yet — nothing can be queued for it, so it is inert. */
+function isControlCommandText(content: string): boolean {
+  const trimmed = content.trim();
+  if (trimmed === "/stop" || trimmed === "/run" || trimmed.startsWith("/run ")) return true;
+  return parseOwnerCommand(trimmed) !== null;
+}
+
+/** The key holds are tracked under: `<conversationId>:<sender_id>` so messages
+ *  from different actors never coalesce under one sender's identity. DMs resolve
+ *  directly via `newestConversationForChat` (ADR 0067 D4: DMs have no topic rows). */
 function mergeKeyOf(event: LarkMessageEvent): string {
+  if (event.chat_type !== "group") {
+    const newest = newestConversationForChat(state.db, event.chat_id);
+    return newest ? `${newest}:${event.sender_id}` : `new:${event.chat_id}:${event.sender_id}`;
+  }
   const keys = topicLookupKeys(event);
   for (const key of keys) {
     const conversationId = findConversationByTopicKey(state.db, event.chat_id, key);
-    if (conversationId) return conversationId;
+    if (conversationId) return `${conversationId}:${event.sender_id}`;
   }
   if (keys.length === 0) {
     const newest = newestConversationForChat(state.db, event.chat_id);
-    if (newest) return newest;
+    if (newest) return `${newest}:${event.sender_id}`;
   }
-  return `new:${event.chat_id}:${keys.join(",")}`;
+  return `new:${event.chat_id}:${event.sender_id}:${keys.join(",")}`;
 }
 
 /** One inbound message, already adapted to the shared contract by
- *  `toLarkMessageEvent` (ADR 0044). Everything below is unchanged. */
+ *  `toLarkMessageEvent` (ADR 0044). */
 async function handleEvent(event: LarkMessageEvent): Promise<void> {
   if (!ready) {
     console.log(`[lark-bot] first event received — marking ready (event_id=${event.event_id})`);
     ready = true;
+  }
+  // Receiving a live event over an open socket clears any sticky transient error.
+  if (everConnected && channelError && channel.getConnectionStatus()?.state === "connected") {
+    channelError = null;
+  }
+
+  // Non-user senders and control commands (/stop, /run, /approve, /deny) MUST
+  // bypass MergeHold so bot messages never piggyback on a user batch and /stop
+  // executes immediately instead of being glued into prompt text.
+  if (
+    (event.sender_type !== undefined && event.sender_type !== "user") ||
+    isControlCommandText(event.content)
+  ) {
+    await runIngest(event);
+    return;
   }
 
   const key = mergeKeyOf(event);
@@ -907,41 +1112,90 @@ async function handleEvent(event: LarkMessageEvent): Promise<void> {
 // against the local run_card row) is unchanged.
 const actionBackendClient = createClient(args.backendUrl, args.backendAuthToken);
 
-/** ADR 0067: the operator ids on an agent DTO's lark surface. A `"*"` entry
- *  means "anyone may talk", never "anyone may grant", so it is not an owner.
- *  Narrowed step by step - a bare cast at a cross-process boundary is banned
- *  (audit:contracts), and this value decides who can grant access. */
-function allowlistOf(data: unknown): string[] {
-  if (typeof data !== "object" || data === null || !("lark" in data)) return [];
-  const lark = data.lark;
-  if (typeof lark !== "object" || lark === null || !("allowedSenders" in lark)) return [];
-  const list = lark.allowedSenders;
-  if (!Array.isArray(list)) return [];
-  return list.filter((id): id is string => typeof id === "string");
+const AgentLarkConfigSchema = z.object({
+  lark: z
+    .object({
+      enabled: z.boolean().optional(),
+      allowedSenders: z.array(z.string()).optional(),
+      ownerIds: z.array(z.string()).optional(),
+      groupPolicy: z.enum(["open", "allowlist", "disabled"]).optional(),
+      groups: z.unknown().optional(),
+      requireMention: z.boolean().optional(),
+      respondToMentionAll: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+async function fetchLarkAccessConfig(): Promise<LarkAccessConfig | null> {
+  try {
+    const resp = await actionBackendClient.api.agents({ id: args.agentId }).get();
+    if (resp.error) return null;
+    const parsed = AgentLarkConfigSchema.safeParse(resp.data);
+    if (!parsed.success || !parsed.data.lark) return null;
+    const lk = parsed.data.lark;
+    return {
+      allowedSenders: lk.allowedSenders ?? [],
+      ...(lk.ownerIds ? { ownerIds: lk.ownerIds } : {}),
+      ...(lk.groupPolicy ? { groupPolicy: lk.groupPolicy } : {}),
+      groups: normalizeGroups(lk.groups),
+      ...(lk.requireMention !== undefined ? { requireMention: lk.requireMention } : {}),
+      ...(lk.respondToMentionAll !== undefined
+        ? { respondToMentionAll: lk.respondToMentionAll }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function ownersOf(): Promise<string[]> {
-  const resp = await actionBackendClient.api.agents({ id: args.agentId }).get();
-  return allowlistOf(resp.data).filter((id) => id !== "*");
+  const cfg = await fetchLarkAccessConfig();
+  if (!cfg) return [];
+  const hasExplicitOwners = (cfg.ownerIds?.length ?? 0) > 0;
+  const candidates = hasExplicitOwners ? (cfg.ownerIds ?? []) : cfg.allowedSenders;
+  return candidates.filter(
+    (id) => id !== "*" && (hasExplicitOwners || !isApprovedAccessRequester(state.db, id)),
+  );
 }
 
 /** ADR 0067: write an approved person into the agent's DM allowlist. Re-read
  *  the list from the backend instead of a cached copy - the operator may have
  *  edited it in the Web a second ago, and a merge on stale data would drop
- *  that edit. */
-async function grantSender(openId: string): Promise<void> {
-  const resp = await actionBackendClient.api.agents({ id: args.agentId }).get();
-  const current = allowlistOf(resp.data);
-  if (current.includes(openId) || current.includes("*")) return;
+ *  that edit. Returns false on GET/PATCH failure so callers never wipe owners
+ *  or commit stale approval rows. */
+async function grantSender(openId: string): Promise<boolean> {
+  const cfg = await fetchLarkAccessConfig();
+  if (!cfg) {
+    console.error(`[lark-bot] granting ${openId} aborted: failed to read current allowlist`);
+    return false;
+  }
+  const current = [...cfg.allowedSenders];
+  if (current.includes(openId) || current.includes("*")) return true;
   const patched = await actionBackendClient.api
     .agents({ id: args.agentId })
     .patch({ lark: { enabled: true, allowedSenders: [...current, openId] } });
   if (patched.error) {
     console.error(`[lark-bot] granting ${openId} failed: ${JSON.stringify(patched.error)}`);
+    return false;
   }
+  return true;
 }
 const cardActionDeps: CardActionDeps = {
   db: state.db,
+  authorizeOperator: async ({ chatId, operatorId }) => {
+    const cfg = await fetchLarkAccessConfig();
+    if (!cfg) return false;
+    const newest = newestConversationForChat(state.db, chatId);
+    const binding = newest ? getConversationBinding(state.db, newest) : null;
+    const chatType = binding?.chatType ?? "p2p";
+    return authorizeChatActor({
+      cfg,
+      chatId,
+      chatType,
+      operatorId,
+      chatInUse: chatHasConversations(state.db, chatId),
+    });
+  },
   cancelRun: async (runId) => {
     const { error } = await actionBackendClient.api["agent-runs"]({ runId }).cancel.post();
     return { error: error ?? undefined };
@@ -962,6 +1216,7 @@ const cardActionDeps: CardActionDeps = {
       .cancel.post();
     if (!error) {
       await markQueuedCardCancelled({ db: state.db, cardClient }, inputId);
+      void merger.releaseMatching((k) => k.startsWith(`${record.conversationId}:`));
     }
     return { error: error ?? undefined };
   },
@@ -976,6 +1231,7 @@ const cardActionDeps: CardActionDeps = {
       .steer.post({ keepIfIdle: true });
     if (!error) {
       await markQueuedCardSteered({ db: state.db, cardClient }, inputId);
+      void merger.releaseMatching((k) => k.startsWith(`${record.conversationId}:`));
     }
     return { error: error ?? undefined };
   },
@@ -990,6 +1246,7 @@ const cardActionDeps: CardActionDeps = {
             "x-auth-token": args.backendAuthToken ?? "",
           },
           body: JSON.stringify({ decisions: [{ executionId, nodeId, answer: { approved } }] }),
+          signal: AbortSignal.timeout(15_000),
         },
       );
       if (!res.ok) return { error: { status: res.status } };
@@ -1025,14 +1282,25 @@ function cardActionToast(outcome: string): CardActionResponse {
   const text: Record<string, string> = {
     stopped: "已停止这个 run",
     answered: "已提交",
+    approved: "已批准执行",
+    "approved-always": "已允许本轮同类操作",
+    denied: "已拒绝",
+    "rejected-always": "已拒绝本轮同类操作",
+    "workflow-human-resolved": "已提交审批决定",
     "input-cancelled": "已取消这条排队消息",
     "input-steered": "已作为追加指示发送",
+    unauthorized: "你没有权限操作这张卡片",
     rejected: "这张卡片已失效或不属于这个会话",
     duplicate: "这条操作已经处理过了",
   };
   const ok =
     outcome === "stopped" ||
     outcome === "answered" ||
+    outcome === "approved" ||
+    outcome === "approved-always" ||
+    outcome === "denied" ||
+    outcome === "rejected-always" ||
+    outcome === "workflow-human-resolved" ||
     outcome === "input-cancelled" ||
     outcome === "input-steered";
   return {
@@ -1054,6 +1322,16 @@ channel.on({
       console.log(`[lark-bot] comment ignored (agent-originated): ${trigger.commentId}`);
       return;
     }
+    // Enforce allowlist BEFORE both pending-action approval resolution AND new
+    // run triggers so unallowlisted doc collaborators cannot drive runs or
+    // forge approvals in parked comment threads.
+    const cfg = await fetchLarkAccessConfig();
+    if (!cfg || !matchesAllowlist(cfg.allowedSenders, trigger.operatorOpenId)) {
+      console.log(
+        `[lark-bot] comment skipped (unauthorized operator=${trigger.operatorOpenId}) comment=${trigger.commentId}`,
+      );
+      return;
+    }
     // A reply in a parked thread answers the question instead of starting a run
     // (ADR 0037's rule) - checked BEFORE the mention gate, because "允许" is not
     // an @-mention and the mention gate would drop it.
@@ -1062,21 +1340,6 @@ channel.on({
     if (!trigger.mentionedBot) {
       console.log(`[lark-bot] comment ignored (bot not mentioned): ${trigger.commentId}`);
       return;
-    }
-    // A comment line has no card to paint, so the reaction IS the "I am on it"
-    // signal: without it the thread sits in silence for the length of the run.
-    if (trigger.replyId && isCommentFileType(trigger.fileType)) {
-      const acked = await ackCommentProcessing(
-        channel.comments,
-        { fileToken: trigger.fileToken, fileType: trigger.fileType },
-        trigger.replyId,
-      );
-      if (acked) {
-        commentAckReplyIds.set(
-          commentChatId(trigger.fileToken, trigger.commentId),
-          trigger.replyId,
-        );
-      }
     }
     return handleComment(trigger).catch((err) => {
       console.error(
@@ -1134,14 +1397,15 @@ channel.on({
 // "running". If auth fails (e.g. rotated/invalid secret), immediately post an
 // "error" heartbeat so the Web Channels page surfaces the failure right away.
 await probeActiveCredentials(true);
-if (authError) {
+if (effectiveAuthError()) {
   await emitHeartbeat();
   try {
     unlinkSync(state.pidFile);
   } catch {
     /* best-effort */
   }
-  console.error(`[lark-bot] aborting startup due to credential error: ${authError}`);
+  state.db.close();
+  console.error(`[lark-bot] aborting startup due to credential error: ${effectiveAuthError()}`);
   process.exit(1);
 }
 
@@ -1160,6 +1424,7 @@ try {
   } catch {
     /* best-effort */
   }
+  state.db.close();
   console.error(`[lark-bot] channel.connect failed: ${detail}`);
   process.exit(1);
 }
@@ -1168,17 +1433,26 @@ console.log(
   `[lark-bot] channel connected app=${appId} status=${JSON.stringify(channel.getConnectionStatus())}`,
 );
 
+// Start restored watchers/cards only after credentials & channel are live.
+startRestoredWatchers();
+
 // Emit first truthful heartbeat immediately, then every 30s (with a credential
 // probe every 2m so out-of-band secret rotation in Feishu console is caught).
 void emitHeartbeat();
+let heartbeatInflight = false;
 const heartbeatTimer = setInterval(() => {
+  if (heartbeatInflight) return;
+  heartbeatInflight = true;
   void probeActiveCredentials()
     .then(() => emitHeartbeat())
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      heartbeatInflight = false;
+    });
   void refreshChatNames();
 }, 30_000);
 
-// Forward SIGTERM gracefully
+// Idempotent graceful shutdown shared by SIGTERM and SIGINT.
 const cleanup = () => {
   clearInterval(heartbeatTimer);
   // Release PID lock so a new instance can start
@@ -1188,21 +1462,33 @@ const cleanup = () => {
     /* best-effort */
   }
   for (const [, w] of watchers) w.close();
+  watchers.clear();
   for (const [, c] of cardWatchers) c.close();
+  cardWatchers.clear();
 };
-process.on("SIGTERM", () => {
-  console.log("[lark-bot] SIGTERM — draining, disconnecting the channel");
-  // A batch still inside its quiet window is a message someone sent: deliver it
-  // before we go (the backend may still be up when only the bot restarts).
-  void merger.flushAll();
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[lark-bot] ${signal} — draining held messages, disconnecting channel`);
+  // Flush held batches before teardown (bounded so shutdown never hangs).
+  await Promise.race([merger.flushAll().catch(() => {}), Bun.sleep(5_000)]);
   cleanup();
-  // Leave cleanly: an abandoned socket keeps the platform routing events at a
-  // connection nobody is reading.
-  void channel.disconnect().finally(() => process.exit(0));
+  await Promise.race([channel.disconnect().catch(() => {}), Bun.sleep(3_000)]);
+  try {
+    state.db.close();
+  } catch {
+    /* best-effort */
+  }
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
 });
 process.on("SIGINT", () => {
-  cleanup();
-  void channel.disconnect().finally(() => process.exit(0));
+  void shutdown("SIGINT");
 });
 
 console.log(

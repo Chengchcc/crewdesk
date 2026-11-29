@@ -60,7 +60,9 @@ export function workflowCardModel(state: WorkflowCardState): {
 
 export function renderWorkflowCard(state: WorkflowCardState): Record<string, unknown> {
   const model = workflowCardModel(state);
-  const live = state.status === "running" || state.status === "waiting_human";
+  // CardKit requires streaming_mode to be off on interactive cards (waiting_human
+  // carries approve/deny buttons) as well as terminal cards.
+  const live = state.status === "running";
   const card: {
     schema: string;
     config: Record<string, unknown>;

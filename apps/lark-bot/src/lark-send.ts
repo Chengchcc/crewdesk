@@ -40,6 +40,8 @@ function parseSendOutput(stdout: string): { messageId?: string; threadId?: strin
   };
 }
 
+const LARK_CLI_SEND_TIMEOUT_MS = 30_000;
+
 export function sendViaLarkCli(input: {
   profile: string;
   /** A chat id (oc_…) — or, when `toUserId` is set, unused. */
@@ -70,6 +72,21 @@ export function sendViaLarkCli(input: {
   const child = spawn("lark-cli", args, { stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
+  let settled = false;
+  const finish = (result: LarkSendResult): void => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    resolve(result);
+  };
+  const timer = setTimeout(() => {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* best-effort */
+    }
+    finish({ ok: false, error: `lark-cli timed out after ${LARK_CLI_SEND_TIMEOUT_MS}ms` });
+  }, LARK_CLI_SEND_TIMEOUT_MS);
   child.stdout?.on("data", (d: Buffer) => {
     stdout += d.toString();
   });
@@ -77,14 +94,16 @@ export function sendViaLarkCli(input: {
     stderr += d.toString();
   });
   child.on("error", (err) => {
-    resolve({ ok: false, error: err.message });
+    finish({ ok: false, error: err.message });
   });
-  child.on("exit", (code) => {
+  // Use `close` rather than `exit` so stdout/stderr pipes have flushed before we
+  // parse messageId/threadId or inspect stderr for reply_in_thread fallback.
+  child.on("close", (code) => {
     if (code !== 0) {
-      resolve({ ok: false, error: stderr.trim() || `exit code ${code}` });
+      finish({ ok: false, error: stderr.trim() || `exit code ${code}` });
       return;
     }
-    resolve({ ok: true, ...parseSendOutput(stdout) });
+    finish({ ok: true, ...parseSendOutput(stdout) });
   });
   // ADR 0067: a plain group is ASKED to thread (the operator wants answers in
   // a thread), but Lark does not document accepting `reply_in_thread` there.

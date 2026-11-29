@@ -629,6 +629,7 @@ describe("ingest", () => {
         message_id: "om_ls",
         chat_id: "oc_grp",
         chat_type: "group",
+        mentions: [{ id: "ou_bot", key: "@_user_1", name: "TestBot" }],
         content: "/run",
       },
       {
@@ -665,6 +666,7 @@ describe("ingest", () => {
         message_id: "om_run",
         chat_id: "oc_grp",
         chat_type: "group",
+        mentions: [{ id: "ou_bot", key: "@_user_1", name: "TestBot" }],
         content: "/run wf-x fix the login bug",
       },
       {

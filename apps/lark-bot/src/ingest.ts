@@ -7,6 +7,7 @@ import {
   forgetConversationBinding,
   getMemberBinding,
   inboundExists,
+  isApprovedAccessRequester,
   listActiveRunCards,
   newestConversationForChat,
   putConversationBinding,
@@ -53,11 +54,15 @@ export interface IngestContext {
   onWorkflowCard?: (
     chatId: string,
     workflowId: string,
+    executionId?: string,
   ) => Promise<{ update: (state: WorkflowCardState) => Promise<boolean> } | null>;
   /** Called when a new conversation is bound (one per topic) — allows
    *  dynamic SSE subscription. The chat id travels with it so the caller does
    *  not have to look the binding up again. */
   onNewBinding?: (conversationId: string, larkChatId: string) => void;
+  /** Called when a stale binding is forgotten (404 from backend) so the caller
+   *  closes and deletes its orphaned AHP watcher. */
+  onForgetBinding?: (conversationId: string) => void;
   /** Fetch a Feishu image (#65): a message's image is a resource of that
    *  message, so the id is part of the call. Absent or failed = logged; a
    *  message that is nothing but an unresolvable image is skipped. */
@@ -141,6 +146,32 @@ export function newlyCompleted(
  *  outcome back to the same chat. Polls the execution detail every 5s (cap
  *  30min, 5 consecutive failures = lost); live card updates are the next
  *  slice - this closes the loop so /run is never fire-and-forget. */
+const WORKFLOW_FETCH_TIMEOUT_MS = 15_000;
+
+/** Per-scope single-flight lock so concurrent first messages (or concurrent 404
+ *  re-opens) for the same DM/topic serialize room creation instead of spawning
+ *  duplicate backend conversations and orphaned watchers. */
+const roomOpenLocks = new Map<string, Promise<void>>();
+
+async function withScopeLock<T>(scopeKey: string, fn: () => Promise<T>): Promise<T> {
+  const prev = roomOpenLocks.get(scopeKey) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => gate);
+  roomOpenLocks.set(scopeKey, tail);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (roomOpenLocks.get(scopeKey) === tail) {
+      roomOpenLocks.delete(scopeKey);
+    }
+  }
+}
+
 async function watchExecutionAndReport(opts: {
   executionId: string;
   workflowId: string;
@@ -165,7 +196,9 @@ async function watchExecutionAndReport(opts: {
     try {
       const res = await fetch(`${opts.backendUrl}/api/workflow-executions/${opts.executionId}`, {
         headers: { "x-auth-token": opts.token },
+        signal: AbortSignal.timeout(WORKFLOW_FETCH_TIMEOUT_MS),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       body = await res.json();
       failures = 0;
     } catch {
@@ -185,36 +218,42 @@ async function watchExecutionAndReport(opts: {
     try {
       const traceRes = await fetch(
         `${opts.backendUrl}/api/workflow-executions/${opts.executionId}/trace`,
-        { headers: { "x-auth-token": opts.token } },
+        {
+          headers: { "x-auth-token": opts.token },
+          signal: AbortSignal.timeout(WORKFLOW_FETCH_TIMEOUT_MS),
+        },
       );
-      const trace = (await traceRes.json()) as {
-        nodeRuns?: ReadonlyArray<{ nodeId?: unknown; status?: unknown; error?: unknown }>;
-      };
-      const fresh = newlyCompleted(seenNodes, trace.nodeRuns ?? []);
-      if (fresh.length > 0) {
-        for (const id of fresh) seenNodes.add(id);
-        const nodes = (trace.nodeRuns ?? []).map((r) => ({
+      if (traceRes.ok) {
+        const trace = (await traceRes.json()) as {
+          nodeRuns?: ReadonlyArray<{ nodeId?: unknown; status?: unknown; error?: unknown }>;
+        };
+        const rawNodes = trace.nodeRuns ?? [];
+        const nodes = rawNodes.map((r) => ({
           nodeId: typeof r.nodeId === "string" ? r.nodeId : "?",
           status: typeof r.status === "string" ? r.status : "unknown",
         }));
         lastNodes = nodes;
-        const failedNode = (trace.nodeRuns ?? []).find((r) => r.status === "failed");
+        const failedNode = rawNodes.find((r) => r.status === "failed");
         if (failedNode && typeof failedNode.error === "string" && failedNode.error.length > 0) {
           lastFailureReason = failedNode.error.slice(0, 200);
         }
-        if (cardOk && opts.card) {
-          cardOk = await opts.card.update({
-            workflowId: opts.workflowId,
-            status: "running",
-            executionId: opts.executionId,
-            nodes,
-          });
-        }
-        if (!cardOk) {
-          await opts.reply(
-            opts.chatId,
-            `workflow ${opts.workflowId} 进度：${fresh.join("、")} 完成（累计 ${seenNodes.size} 个节点）。`,
-          );
+        const fresh = newlyCompleted(seenNodes, rawNodes);
+        if (fresh.length > 0) {
+          for (const id of fresh) seenNodes.add(id);
+          if (cardOk && opts.card) {
+            cardOk = await opts.card.update({
+              workflowId: opts.workflowId,
+              status: "running",
+              executionId: opts.executionId,
+              nodes,
+            });
+          }
+          if (!cardOk) {
+            await opts.reply(
+              opts.chatId,
+              `workflow ${opts.workflowId} 进度：${fresh.join("、")} 完成（累计 ${seenNodes.size} 个节点）。`,
+            );
+          }
         }
       }
     } catch {
@@ -242,13 +281,14 @@ async function watchExecutionAndReport(opts: {
       );
       continue;
     }
-    if (exec.status === "success" || exec.status === "failure") {
+    if (exec.status === "success" || exec.status === "failure" || exec.status === "custom") {
+      const cardStatus = exec.status === "failure" ? "failure" : "success";
       if (cardOk && opts.card) {
         // No assignment: the card is frozen after this; nobody reads it again.
         await opts.card.update({
           workflowId: opts.workflowId,
-          status: exec.status,
-          nodes: [],
+          status: cardStatus,
+          nodes: lastNodes,
           outputSummary:
             exec.output && Object.keys(exec.output).length > 0
               ? JSON.stringify(exec.output).slice(0, 300)
@@ -261,11 +301,15 @@ async function watchExecutionAndReport(opts: {
           : "";
       await opts.reply(
         opts.chatId,
-        `workflow ${opts.workflowId} ${exec.status === "success" ? "跑完了" : "失败了"}。${exec.status === "failure" && lastFailureReason ? ` 原因：${lastFailureReason}` : ""}${summary}`,
+        `workflow ${opts.workflowId} ${exec.status === "failure" ? "失败了" : "跑完了"}。${exec.status === "failure" && lastFailureReason ? ` 原因：${lastFailureReason}` : ""}${summary}`,
       );
       return;
     }
   }
+  await opts.reply(
+    opts.chatId,
+    `workflow ${opts.workflowId} 已超过 30 分钟仍在运行，请到 Web 控制台查看最新进度。`,
+  );
 }
 
 /** A 404 from the messages route: the conversation no longer exists. Anything
@@ -340,11 +384,16 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
   // counts as an owner (a "*" allowlist allows everyone to talk, not to grant).
   if (event.chat_type !== "group") {
     const command = parseOwnerCommand(event.content);
-    const owners = larkCfg.allowedSenders.filter((id) => id !== "*");
-    if (command && owners.includes(event.sender_id)) {
-      await ctx.onAccessCommand?.({ operatorId: event.sender_id, command });
-      console.log(`[ingest] access ${command.kind} by ${event.sender_id} for ${command.openId}`);
-      return { action: "consumed", triggered: false, triggeredRuns: [] };
+    if (command) {
+      const hasExplicitOwners = (larkCfg.ownerIds?.length ?? 0) > 0;
+      const owners = (hasExplicitOwners ? (larkCfg.ownerIds ?? []) : larkCfg.allowedSenders).filter(
+        (id) => id !== "*" && (hasExplicitOwners || !isApprovedAccessRequester(db, id)),
+      );
+      if (owners.includes(event.sender_id)) {
+        await ctx.onAccessCommand?.({ operatorId: event.sender_id, command });
+        console.log(`[ingest] access ${command.kind} by ${event.sender_id} for ${command.openId}`);
+        return { action: "consumed", triggered: false, triggeredRuns: [] };
+      }
     }
   }
   if (decision.outcome === "skip") {
@@ -406,8 +455,9 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
 
   // ─── Control command: /stop cancels this chat's live Run cards ───
   // Not a conversation message: reserve for idempotency, cancel via the
-  // Run control API, confirm, and answer in-chat directly.
-  if (event.content.trim() === "/stop") {
+  // Run control API, confirm, and answer in-chat directly. Requires addressed
+  // so unmentioned group chatter never stops active runs.
+  if (addressed && event.content.trim() === "/stop") {
     if (inboundExists(db, event.event_id, event.message_id)) {
       return { action: "skipped", triggered: false, triggeredRuns: [] };
     }
@@ -438,9 +488,8 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
   }
   // ─── Control command: /run <workflow-id> [prompt] starts a workflow ───
   // The chat-side weld for the webhook trigger: a topic turns into a durable
-  // execution with the topic as context. Results live in the Web console for
-  // now (honest ceiling); the run card flow-back is the next slice.
-  if (event.content.trim() === "/run") {
+  // execution with the topic as context. Gated on `addressed`.
+  if (addressed && event.content.trim() === "/run") {
     const { data } = await client.api["workflow-definitions"].get();
     const defs = (data?.definitions ?? []).filter((d) => d.valid && !d.scriptNodesBlocked);
     const reply =
@@ -457,7 +506,9 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     await ctx.onCommandReply?.(event.chat_id, reply);
     return { action: "consumed", triggered: false, triggeredRuns: [] };
   }
-  const runMatch = /^\/run ([A-Za-z0-9._-]+)(?:\s+([\s\S]+))?$/.exec(event.content.trim());
+  const runMatch = addressed
+    ? /^\/run ([A-Za-z0-9._-]+)(?:\s+([\s\S]+))?$/.exec(event.content.trim())
+    : null;
   if (runMatch) {
     if (inboundExists(db, event.event_id, event.message_id)) {
       return { action: "skipped", triggered: false, triggeredRuns: [] };
@@ -469,13 +520,17 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
       input: { source: "lark", chatId: event.chat_id, prompt: runMatch[2] ?? "" },
     });
     confirmInbound(db, event.event_id, null, null);
+    const execId = !error ? (data as { executionId?: string }).executionId : undefined;
     const reply = error
       ? `没有启动成：workflow ${workflowId} 不存在。${await listHint(client)}`
-      : `已启动 workflow ${workflowId}（执行 ${(data as { executionId?: string }).executionId ?? "?"}），跑完我会回来报结果。`;
+      : `已启动 workflow ${workflowId}（执行 ${execId ?? "?"}），跑完我会回来报结果。`;
     await ctx.onCommandReply?.(event.chat_id, reply);
-    if (!error && backendAuthToken && (data as { executionId?: string }).executionId) {
+    if (!error && backendAuthToken && execId) {
+      const wfCard = await ctx
+        .onWorkflowCard?.(event.chat_id, workflowId, execId)
+        .catch(() => null);
       void watchExecutionAndReport({
-        executionId: (data as { executionId: string }).executionId,
+        executionId: execId,
         workflowId,
         chatId: event.chat_id,
         backendUrl,
@@ -483,6 +538,11 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
         reply: async (chatId, text) => {
           await ctx.onCommandReply?.(chatId, text);
         },
+        card: wfCard,
+      }).catch((err) => {
+        console.error(
+          `[ingest] workflow watch failed for ${execId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       });
     }
     return { action: "consumed", triggered: false, triggeredRuns: [] };
@@ -609,13 +669,41 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     onNewBinding?.(roomId, event.chat_id);
   }
 
-  // ─── Create conversation if needed (HTTP call, outside transaction) ───
+  const scopeKey =
+    event.chat_type !== "group"
+      ? `dm:${event.chat_id}`
+      : `topic:${event.chat_id}:${lookupKeys[0] ?? event.message_id}`;
+
+  function findExistingBoundRoom(): string | null {
+    if (event.chat_type !== "group") {
+      return newestConversationForChat(db, event.chat_id);
+    }
+    for (const key of lookupKeys) {
+      const cid = findConversationByTopicKey(db, event.chat_id, key);
+      if (cid) return cid;
+    }
+    return null;
+  }
+
+  // ─── Create conversation if needed (serialized per scope) ───
   if (reserveResult.needCreateConv) {
-    const created = await openRoom();
-    if (created === null) return { action: "error", triggered: false, triggeredRuns: [] };
-    conversationId = created;
-    memberId = `human:lark:${event.sender_id}`;
-    bindRoom(created);
+    const resolved = await withScopeLock(scopeKey, async () => {
+      const existing = findExistingBoundRoom();
+      if (existing) {
+        if (event.chat_type === "group") {
+          rememberTopicKeys(db, event.chat_id, existing, rememberKeys, Date.now());
+          if (lookupKeys.length > 0) setTopicRoot(db, existing, topicRootMessageId(event));
+        }
+        return existing;
+      }
+      const created = await openRoom();
+      if (created === null) return null;
+      memberId = `human:lark:${event.sender_id}`;
+      bindRoom(created);
+      return created;
+    });
+    if (resolved === null) return { action: "error", triggered: false, triggeredRuns: [] };
+    conversationId = resolved;
   } else {
     conversationId = reserveResult.conversationId!;
     // memberId was already set during the transaction above
@@ -646,17 +734,25 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     if (posted.error && isGone(posted.error)) {
       // The room was DELETED under us (a surface can do that). Keeping the
       // binding would fail every later message forever, so forget it, open a
-      // fresh room and retry ONCE - the old history is gone either way.
+      // fresh room and retry ONCE - serialized so concurrent 404s reuse one room.
+      const goneConversationId = conversationId;
       console.error(
-        `[ingest] conversation ${conversationId} is gone; opening a new room for chat ${event.chat_id}`,
+        `[ingest] conversation ${goneConversationId} is gone; opening a new room for chat ${event.chat_id}`,
       );
-      forgetConversationBinding(db, conversationId);
-      const fresh = await openRoom();
+      const fresh = await withScopeLock(scopeKey, async () => {
+        const current = findExistingBoundRoom();
+        if (current && current !== goneConversationId) return current;
+        forgetConversationBinding(db, goneConversationId);
+        ctx.onForgetBinding?.(goneConversationId);
+        const created = await openRoom();
+        if (created === null) return null;
+        bindRoom(created);
+        return created;
+      });
       if (fresh === null) {
         return { action: "error", conversationId, triggered: false, triggeredRuns: [] };
       }
       conversationId = fresh;
-      bindRoom(fresh);
       posted = await postMessage();
     }
     const { data: msgData, error: msgError } = posted;

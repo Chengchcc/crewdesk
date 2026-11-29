@@ -178,10 +178,9 @@ export function renderTodoPlan(state: RunCardState): TodoPlanView | null {
       : `${icon(t.status)} ${label}`;
   });
   // Cancelled items only clutter a live plan; they show once the run is over.
-  if (state.terminal && cancelled.length > 0) {
-    for (const t of cancelled.slice(-2)) lines.push(`${icon("cancelled")} ${sanitize(t.text)}`);
-  }
-  const remaining = items.length - visible.length;
+  const shownCancelled = state.terminal && cancelled.length > 0 ? cancelled.slice(-2) : [];
+  for (const t of shownCancelled) lines.push(`${icon("cancelled")} ${sanitize(t.text)}`);
+  const remaining = items.length - visible.length - shownCancelled.length;
   if (remaining > 0) lines.push(`还有 ${remaining} 项 · 在 Web 查看`);
 
   return {
@@ -358,6 +357,17 @@ function stopButton(runId: string): Record<string, unknown> {
  *  steps aside: Card JSON 2.0 cannot nest a form with a collapsible panel,
  *  and the user's attention belongs on the question. Header is orange — an
  *  ask is not a failure. Shows ONE progress line, never the todo panel. */
+/** Pick a markdown code fence strictly longer than any backtick run in `text`
+ *  so untrusted tool arguments (e.g. bash commands containing ```) cannot break
+ *  out of the code block and spoof approval card prose/links. */
+function safeCodeFence(text: string): string {
+  let maxRun = 2;
+  for (const m of text.matchAll(/`+/g)) {
+    if (m[0].length > maxRun) maxRun = m[0].length;
+  }
+  return "`".repeat(maxRun + 1);
+}
+
 export function renderAskCard(state: RunCardState, meta: RunCardMeta): Record<string, unknown> {
   const action = state.pendingAction;
   const isApproval = action?.kind === "approval";
@@ -368,9 +378,10 @@ export function renderAskCard(state: RunCardState, meta: RunCardMeta): Record<st
       // An approval's prompt IS the argument: show it as a command block a
       // human can read at a glance, not as prose (≤3 lines of question is
       // the ask rule, not this one).
+      const fence = safeCodeFence(action.prompt);
       elements.push({
         tag: "markdown",
-        content: `执行内容：\n\n\`\`\`\n${action.prompt}\n\`\`\``,
+        content: `执行内容：\n\n${fence}\n${action.prompt}\n${fence}`,
       });
     } else {
       // ≤3 lines of question: more context belongs in Web.

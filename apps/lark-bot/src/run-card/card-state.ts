@@ -249,6 +249,14 @@ function parseAskQuestion(questions: unknown): PendingActionState | null {
   };
 }
 
+const ACTIVE_TOOL_STATUSES = new Set([
+  "streaming",
+  "running",
+  "pending-confirmation",
+  "auth-required",
+  "pending-result-confirmation",
+]);
+
 /** The card's state as the chat channel has it (ADR 0040 decision 4): the run is the turn, its
  *  markdown is the body, its tool calls are the steps, its still-open input request is the
  *  buttons, and the chat state's `_meta.todos` is the plan. A turn that has folded into `turns`
@@ -292,7 +300,7 @@ export function cardStateFromChatTurn(
       // (ADR 0031 decision 7).
       const authored = call.intention;
       const status = call.status as string;
-      if (status === "running" || status === "pending-confirmation") {
+      if (ACTIVE_TOOL_STATUSES.has(status)) {
         activeTool = { label: toolActivity(authored, call.toolName), startedAt: now };
         continue;
       }

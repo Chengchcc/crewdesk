@@ -2,6 +2,7 @@ import { createDecipheriv } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 
 /**
  * Tenant-access-token provider for the Lark hot path (ADR 0031).
@@ -17,10 +18,26 @@ import { join } from "node:path";
 
 const FEISHU_BASE = "https://open.feishu.cn";
 const LARK_BASE = "https://open.larksuite.com";
+const TOKEN_MINT_TIMEOUT_MS = 10_000;
 
-interface LarkCliConfig {
-  apps?: Array<{ name: string; appId: string; brand?: string }>;
-}
+const LarkCliConfigSchema = z.object({
+  apps: z
+    .array(
+      z.object({
+        name: z.string(),
+        appId: z.string(),
+        brand: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
+const TenantTokenResponseSchema = z.object({
+  code: z.number().optional(),
+  msg: z.string().optional(),
+  tenant_access_token: z.string().optional(),
+  expire: z.number().optional(),
+});
 
 function cliConfigPath(): string {
   return join(homedir(), ".lark-cli", "config.json");
@@ -61,8 +78,11 @@ export function resolveProfileCredentials(profile: string): {
   if (!existsSync(cfgPath)) {
     throw new Error(`lark-cli config not found at ${cfgPath}`);
   }
-  const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as LarkCliConfig;
-  const app = (cfg.apps ?? []).find((a) => a.name === profile);
+  const parsedCfg = LarkCliConfigSchema.safeParse(JSON.parse(readFileSync(cfgPath, "utf8")));
+  if (!parsedCfg.success) {
+    throw new Error(`lark-cli config malformed at ${cfgPath}`);
+  }
+  const app = (parsedCfg.data.apps ?? []).find((a) => a.name === profile);
   if (!app) throw new Error(`profile "${profile}" not found in lark-cli config`);
 
   const dir = secretStoreDir();
@@ -101,11 +121,8 @@ export async function verifyLarkCredentials(
     if (!resp.ok) {
       return { ok: false, error: `Lark auth failed: HTTP ${resp.status}` };
     }
-    const body: {
-      code?: number;
-      msg?: string;
-      tenant_access_token?: string;
-    } = await resp.json();
+    const parsedBody = TenantTokenResponseSchema.safeParse(await resp.json());
+    const body = parsedBody.success ? parsedBody.data : {};
     if (body.code !== 0 || !body.tenant_access_token) {
       return {
         ok: false,
@@ -137,10 +154,11 @@ export function createTokenProvider(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+        signal: AbortSignal.timeout(TOKEN_MINT_TIMEOUT_MS),
       });
       if (!resp.ok) throw new Error(`tenant token endpoint HTTP ${resp.status}`);
-      const body: { code?: number; msg?: string; tenant_access_token?: string; expire?: number } =
-        await resp.json();
+      const parsedBody = TenantTokenResponseSchema.safeParse(await resp.json());
+      const body = parsedBody.success ? parsedBody.data : {};
       if (body.code !== 0 || !body.tenant_access_token) {
         throw new Error(`tenant token mint failed: code ${body.code} ${body.msg ?? ""}`);
       }

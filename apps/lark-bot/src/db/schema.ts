@@ -183,3 +183,14 @@ export const accessRequest = sqliteTable("access_request", {
   /** open_id of the operator who decided (audit; only owners may decide). */
   decidedBy: text("decided_by"),
 });
+
+/** Workflow progress cards sent into a chat: maps the IM message carrying the
+ *  card to its chat + execution so `workflow_human` button callbacks validate
+ *  card/chat/execution ownership (same trust boundary as `run_card` / `input_card`). */
+export const workflowCard = sqliteTable("workflow_card", {
+  larkMessageId: text("lark_message_id").primaryKey(),
+  larkChatId: text("lark_chat_id").notNull(),
+  executionId: text("execution_id").notNull(),
+  cardKitId: text("card_kit_id"),
+  createdAt: integer("created_at", { mode: "number" }).notNull(),
+});

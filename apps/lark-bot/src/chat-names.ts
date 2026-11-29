@@ -27,3 +27,10 @@ export function chatsNeedingName(chatIds: readonly string[]): string[] {
 export function rememberChatName(chatId: string, name: string | null): void {
   CACHE.set(chatId, { name, at: Date.now() });
 }
+
+/** Drop cached entries for chats that are no longer bound so CACHE stays bounded. */
+export function pruneChatNames(activeChatIds: ReadonlySet<string>): void {
+  for (const chatId of CACHE.keys()) {
+    if (!activeChatIds.has(chatId)) CACHE.delete(chatId);
+  }
+}

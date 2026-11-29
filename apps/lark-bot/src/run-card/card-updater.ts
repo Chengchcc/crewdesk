@@ -66,6 +66,9 @@ export function createCardUpdater(deps: {
   /** Whether this row is already known degraded (restart resumes the state
    *  instead of hammering CardKit again). */
   degradedAtStart?: boolean;
+  /** Whether streaming mode was already closed for this card (e.g. restored
+   *  from SQLite after an earlier interactive ask/approval frame). */
+  streamingClosedAtStart?: boolean;
   /** Base delay between replace retries (500ms doubling). Calibration knob:
    *  a test drives the degrade path without waiting seconds for it. */
   retryBackoffMs?: number;
@@ -80,7 +83,8 @@ export function createCardUpdater(deps: {
   let pushedStatus = "";
   let pushedTodo = "null";
   let lastTodoReplaceAt = 0;
-  let streamingClosed = false;
+  let streamingClosed = deps.streamingClosedAtStart ?? false;
+  let pushedAskKey: string | null = null;
   let degraded = deps.degradedAtStart ?? false;
   /** Consecutive CardKit failures. Live painting gives up after three: the
    *  run is unaffected and the terminal text fallback still delivers, so a
@@ -115,6 +119,7 @@ export function createCardUpdater(deps: {
     pushedStatus = renderStatusContent(state, meta);
     pushedTodo = JSON.stringify(renderTodoPanel(state));
     pushedCardKey = cardStatusKey(state);
+    pushedAskKey = state.pendingAction?.callId ?? null;
     lastTodoReplaceAt = Date.now();
   };
 
@@ -197,7 +202,8 @@ export function createCardUpdater(deps: {
       return;
     }
     const frameKey = cardStatusKey(state);
-    const frameChanged = frameKey !== pushedCardKey;
+    const askKey = state.pendingAction?.callId ?? null;
+    const frameChanged = frameKey !== pushedCardKey || askKey !== pushedAskKey;
     const todoChanged = JSON.stringify(renderTodoPanel(state)) !== pushedTodo;
     const todoDue = Date.now() - lastTodoReplaceAt >= TODO_REPLACE_MIN_MS;
 
@@ -210,7 +216,23 @@ export function createCardUpdater(deps: {
       updateRunCard(db, runId, { streamingEnabled: false });
     }
 
-    if (frameChanged || streamingClosed || (todoChanged && todoDue)) {
+    if (streamingClosed) {
+      // Once streaming is closed, every update must be a full replace. Never
+      // re-replace an unchanged interactive form (doing so wipes user input
+      // and saturates the chat rate limit on 1s status ticks).
+      const contentChanged =
+        !INTERACTIVE_FRAMES.has(frameKey) &&
+        (renderOutputContent(state) !== pushedOutput ||
+          renderActivityContent(state) !== pushedActivity ||
+          renderToolsContent(state) !== pushedTools);
+      if (frameChanged || contentChanged || (todoChanged && todoDue)) {
+        const painted = await replaceNow(state);
+        if (painted.ok) deps.onPersist();
+      }
+      return;
+    }
+
+    if (frameChanged || (todoChanged && todoDue)) {
       const painted = await replaceNow(state);
       if (painted.ok) deps.onPersist();
       return;

@@ -104,13 +104,24 @@ export async function ingestComment(
       topicRootMessageId: null,
       createdAt: now,
     };
-    db.transaction(() => {
+    const resolved = db.transaction(() => {
+      // Re-check inside the transaction: if a concurrent first-comment notice
+      // already created and bound a conversation for (fileToken, commentId),
+      // reuse it instead of inserting an orphaned conversation_binding without
+      // a matching comment_binding.
+      const existing = findConversationByComment(db, trigger.fileToken, trigger.commentId);
+      if (existing) {
+        return { id: existing, boundNew: false };
+      }
       putCommentBinding(db, commentRow);
       putConversationBinding(db, conversationRow);
+      return { id: created, boundNew: true };
     })();
 
-    conversationId = created;
-    deps.onNewBinding?.(created, chatId);
+    conversationId = resolved.id;
+    if (resolved.boundNew) {
+      deps.onNewBinding?.(conversationId, chatId);
+    }
   }
 
   const posted = await deps.postMessage({

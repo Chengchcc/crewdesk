@@ -108,11 +108,14 @@ function flattenFormValue(form: Record<string, unknown>): Record<string, string>
  *     the message, the action and the operator. */
 export function toCardActionLine(evt: SdkCardActionEvent): string {
   const raw = recordOf(evt.raw) ?? {};
+  const rawHeader = recordOf(raw.header) ?? {};
+  const value = evt.action?.value;
+  const serializedValue = typeof value === "string" ? value : JSON.stringify(value ?? {});
   const eventId =
     str(raw.event_id) ??
-    `${evt.messageId}:${evt.action?.tag ?? ""}:${evt.operator?.openId ?? ""}:${evt.action?.name ?? ""}`;
+    str(rawHeader.event_id) ??
+    `${evt.messageId}:${evt.action?.tag ?? ""}:${evt.operator?.openId ?? ""}:${evt.action?.name ?? ""}:${serializedValue}`;
 
-  const value = evt.action?.value;
   const form = recordOf(evt.action?.formValue);
   const flatForm = form ? flattenFormValue(form) : {};
 
@@ -122,7 +125,7 @@ export function toCardActionLine(evt: SdkCardActionEvent): string {
     chat_id: evt.chatId,
     message_id: evt.messageId,
     action_tag: evt.action?.tag ?? "",
-    action_value: typeof value === "string" ? value : JSON.stringify(value ?? {}),
+    action_value: serializedValue,
     ...(str(evt.action?.name) ? { action_name: evt.action.name } : {}),
     ...(Object.keys(flatForm).length > 0 ? { form_value: flatForm } : {}),
   });
@@ -154,18 +157,24 @@ export interface CommentTrigger {
 
 export function toCommentTrigger(evt: CommentEvent): CommentTrigger | null {
   const raw = recordOf(evt.raw) ?? {};
+  const rawHeader = recordOf(raw.header) ?? {};
   const notice = recordOf(raw.notice_meta) ?? {};
   const fileToken = str(evt.fileToken);
   const commentId = str(evt.commentId);
-  if (!fileToken || !commentId) return null;
+  const operatorOpenId = str(evt.operator?.openId);
+  if (!fileToken || !commentId || !operatorOpenId) return null;
+  const replyId = str(evt.replyId);
   return {
     fileToken,
     fileType: str(evt.fileType) ?? "docx",
     commentId,
-    ...(str(evt.replyId) ? { replyId: evt.replyId } : {}),
-    operatorOpenId: evt.operator?.openId ?? "",
+    ...(replyId ? { replyId } : {}),
+    operatorOpenId,
     mentionedBot: evt.mentionedBot === true,
     fromAgent: notice.is_from_agent === true,
-    eventId: str(raw.event_id) ?? `${fileToken}:${commentId}`,
+    eventId:
+      str(raw.event_id) ??
+      str(rawHeader.event_id) ??
+      `${fileToken}:${commentId}:${replyId ?? String(evt.timestamp ?? "")}`,
   };
 }

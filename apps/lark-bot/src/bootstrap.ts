@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import type { LarkBotArgs } from "./args.js";
 import { listConversationBindings, openBindings } from "./bindings-sqlite.js";
 import { createClient } from "./client.js";
@@ -14,36 +15,70 @@ export interface BootstrapState {
   pidFile: string;
 }
 
-/** Acquire a PID file lock. Returns the lock path on success, exits on conflict. */
+const AgentBootstrapSchema = z.object({
+  name: z.unknown(),
+  lark: z
+    .object({
+      enabled: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+function releasePidLock(pidFile: string): void {
+  try {
+    unlinkSync(pidFile);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** Acquire a PID file lock atomically (`O_CREAT | O_EXCL`). Returns the lock path on success, exits on conflict. */
 function acquirePidLock(stateRoot: string, agentId: string): string {
   const dir = join(stateRoot, "lark-bot", safeAgentId(agentId));
   const pidFile = join(dir, "pid");
   const ourPid = String(process.pid);
+  mkdirSync(dir, { recursive: true });
 
-  try {
-    const existing = readFileSync(pidFile, "utf-8").trim();
-    const oldPid = parseInt(existing, 10);
-    if (oldPid && Number.isFinite(oldPid)) {
-      // Same process re-acquiring — allow (e.g. tests)
-      if (oldPid === process.pid) {
-        writeFileSync(pidFile, ourPid);
-        return pidFile;
-      }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(pidFile, "wx");
       try {
-        process.kill(oldPid, 0);
-        console.error(`[lark-bot] another instance is already running (pid=${oldPid}) — exiting`);
-        process.exit(0);
-      } catch {
-        // Stale PID — overwrite below
+        writeSync(fd, ourPid);
+      } finally {
+        closeSync(fd);
       }
+      return pidFile;
+    } catch (err) {
+      const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+      if (code !== "EEXIST") throw err;
+
+      // File already exists: inspect owner PID.
+      let existing: string;
+      try {
+        existing = readFileSync(pidFile, "utf-8").trim();
+      } catch {
+        // Vanished between openSync and readFileSync — retry create.
+        continue;
+      }
+      const oldPid = parseInt(existing, 10);
+      if (oldPid && Number.isFinite(oldPid)) {
+        if (oldPid === process.pid) {
+          return pidFile;
+        }
+        try {
+          process.kill(oldPid, 0);
+          console.error(`[lark-bot] another instance is already running (pid=${oldPid}) — exiting`);
+          process.exit(0);
+        } catch {
+          // Stale PID — remove and retry exclusive create once.
+        }
+      }
+      releasePidLock(pidFile);
     }
-  } catch {
-    // No existing PID file — first run
   }
 
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(pidFile, ourPid);
-  return pidFile;
+  console.error(`[lark-bot] another instance acquired ${pidFile} concurrently — exiting`);
+  process.exit(0);
 }
 
 /**
@@ -61,25 +96,27 @@ export async function bootstrap(args: LarkBotArgs): Promise<BootstrapState> {
   try {
     const { data, error, status } = await client.api.agents({ id: args.agentId }).get();
     if (status === 404) {
+      releasePidLock(pidFile);
       console.error(`[lark-bot] agent ${args.agentId} not found or archived — graceful exit`);
       process.exit(0);
     }
     if (error) {
       throw new Error(`Failed to fetch agent: ${JSON.stringify(error)}`);
     }
-    // Eden treaty response type is opaque until handlers return typed objects.
-    // Use a lightweight type guard instead of bare `as Record<string, unknown>`.
-    if (typeof data !== "object" || data === null) {
+    const parsed = AgentBootstrapSchema.safeParse(data);
+    if (!parsed.success) {
       throw new Error("invalid agent response: expected object");
     }
-    const record = data as Record<string, unknown>;
-    if (record.larkEnabled === false) {
+    if (parsed.data.lark?.enabled === false) {
+      releasePidLock(pidFile);
       console.error(`[lark-bot] agent ${args.agentId} lark disabled — graceful exit`);
       process.exit(0);
     }
     selfAgentName =
-      args.agentName ?? (typeof record.name === "string" ? record.name : String(record.name));
+      args.agentName ??
+      (typeof parsed.data.name === "string" ? parsed.data.name : String(parsed.data.name));
   } catch (err) {
+    releasePidLock(pidFile);
     if (err instanceof TypeError) {
       console.error(`[lark-bot] backend unreachable: ${err.message}`);
       process.exit(1); // registry will restart

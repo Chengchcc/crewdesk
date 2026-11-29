@@ -34,7 +34,7 @@ export interface AhpDeliveryDeps {
   readonly selfAgentId?: string;
   readonly onSend: (chatId: string, text: string, idempotencyKey: string) => Promise<void>;
   readonly onRebind?: (oldConversationId: string, newConversationId: string) => void;
-  readonly sendTextOnly?: (chatId: string, text: string) => Promise<void>;
+  readonly sendTextOnly?: (chatId: string, text: string, conversationId?: string) => Promise<void>;
   /** A produced artifact (#65 output direction), carried to the chat by the
    *  transport owner: bytes are fetched, uploaded and replied into the topic
    *  there, so this layer stays ignorant of the wire. */
@@ -142,7 +142,16 @@ function handleContinuity(
     `[ahp-delivery] rebind ${target.larkChatId}: ${target.conversationId} -> ${newConversationId}`,
   );
   deps.onRebind?.(target.conversationId, newConversationId);
-  if (deps.sendTextOnly) void deps.sendTextOnly(target.larkChatId, "已开启新的对话。");
+  if (deps.sendTextOnly) {
+    void deps
+      .sendTextOnly(target.larkChatId, "已开启新的对话。", newConversationId)
+      .catch((err) => {
+        console.error(
+          `[ahp-delivery] rebind notice failed for ${newConversationId}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      });
+  }
 }
 
 function record(

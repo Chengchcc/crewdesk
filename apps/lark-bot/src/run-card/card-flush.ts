@@ -14,40 +14,60 @@ export interface CardFlushController {
 export function createCardFlushController(doFlush: () => Promise<void>): CardFlushController {
   let inflight: Promise<void> | null = null;
   let needsReflush = false;
+  let closing = false;
   let finished = false;
+
+  async function runSafeFlush(): Promise<void> {
+    try {
+      await doFlush();
+    } catch (err) {
+      console.error(
+        `[card-flush] flush failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
 
   async function drain(): Promise<void> {
     // ponytail: single-slot queue; a burst during a PATCH collapses into
     // one trailing flush, not a queue of stale renders.
     while (needsReflush && !finished) {
       needsReflush = false;
-      await doFlush();
+      await runSafeFlush();
     }
+  }
+
+  function kick(): void {
+    inflight = (async () => {
+      try {
+        await runSafeFlush();
+        await drain();
+      } finally {
+        inflight = null;
+      }
+    })();
   }
 
   return {
     request(): void {
-      if (finished) return;
+      if (finished || closing) return;
       if (inflight) {
         needsReflush = true;
         return;
       }
-      inflight = (async () => {
-        try {
-          await doFlush();
-          await drain();
-        } finally {
-          inflight = null;
-        }
-      })();
+      kick();
     },
     async finish(): Promise<void> {
-      // Close AFTER draining: marking finished first would suppress the
-      // trailing flush that coalesced requests are waiting on.
-      if (inflight) await inflight;
-      if (needsReflush) {
-        needsReflush = false;
-        await doFlush();
+      // Stop accepting new requests immediately so nothing starts a concurrent
+      // flush while we drain the in-flight + trailing write before seal().
+      closing = true;
+      while (inflight || needsReflush) {
+        if (inflight) {
+          await inflight;
+        } else if (needsReflush) {
+          needsReflush = false;
+          kick();
+          if (inflight) await inflight;
+        }
       }
       finished = true;
     },

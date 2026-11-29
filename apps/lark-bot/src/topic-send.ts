@@ -1,6 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { ensureTopicRoot, getConversationBinding, rememberTopicKeys } from "./bindings-sqlite.js";
-import { type ImageReplyResult, replyImageToMessage, uploadLarkImage } from "./image-upload.js";
+import {
+  type ImageReplyResult,
+  replyImageToMessage,
+  sendImageToChat,
+  uploadLarkImage,
+} from "./image-upload.js";
 import type { TokenProvider } from "./lark-api.js";
 import { type LarkSendResult, sendViaLarkCli } from "./lark-send.js";
 import { replyInThreadFor } from "./topic-routing.js";
@@ -59,19 +64,25 @@ export async function sendImageIntoTopic(input: {
   filename: string;
   mediaType: string;
 }): Promise<ImageReplyResult> {
+  const binding = getConversationBinding(input.db, input.conversationId);
+  const flat = binding?.chatMode === "p2p" || binding?.chatType === "p2p";
+  const rootMessageId = flat ? null : ensureTopicRoot(input.db, input.chatId, input.conversationId);
+  // Check reply target BEFORE uploading bytes so a missing topic root never
+  // wastes Feishu upload quota in an infinite retry loop.
+  if (!flat && !rootMessageId) return { ok: false, error: "no topic root for image reply" };
+
   const imageKey = await uploadLarkImage(input.provider, {
     bytes: input.bytes,
     mediaType: input.mediaType,
     filename: input.filename,
   });
   if (!imageKey) return { ok: false, error: "image upload failed" };
-  const rootMessageId = ensureTopicRoot(input.db, input.chatId, input.conversationId);
-  // No root, no send: a top-level image in a topic chat OPENS A NEW TOPIC
-  // (invariant 12), so failing loudly beats scattering the conversation.
-  if (!rootMessageId) return { ok: false, error: "no topic root for image reply" };
-  const binding = getConversationBinding(input.db, input.conversationId);
+
+  if (flat) {
+    return sendImageToChat(input.provider, { chatId: input.chatId, imageKey });
+  }
   const result = await replyImageToMessage(input.provider, {
-    rootMessageId,
+    rootMessageId: rootMessageId!,
     imageKey,
     replyInThread: replyInThreadFor(binding?.chatMode ?? null),
   });

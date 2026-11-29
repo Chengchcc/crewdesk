@@ -14,29 +14,37 @@ export interface NormalizedMarkdown {
   renderedChars: number;
 }
 
+/** Slice without splitting a UTF-16 surrogate pair or an escaped HTML entity. */
+function safeTruncate(text: string, maxChars: number): string {
+  let end = Math.min(text.length, maxChars);
+  // Avoid cutting between a high surrogate (0xD800–0xDBFF) and its low surrogate.
+  if (end > 0 && end < text.length) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  let sliced = text.slice(0, end);
+  // Avoid leaving a broken trailing HTML entity (`&amp;`, `&lt;`, `&gt;`).
+  sliced = sliced.replace(/&(?:amp|lt|gt)?$/, "");
+  return sliced;
+}
+
 export function normalizeForLarkMarkdown(input: string): NormalizedMarkdown {
   const originalChars = input.length;
 
   // 1. Normalize line endings
   let markdown = input.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 
-  // 2. Close unclosed fenced code blocks
-  const fenceCount = (markdown.match(/^```/gm) ?? []).length;
-  if (fenceCount % 2 !== 0) {
-    markdown += "\n```";
-  }
-
-  // 3. Truncate lines exceeding MAX_CARD_LINE_CHARS
+  // 2. Truncate lines exceeding MAX_CARD_LINE_CHARS
   const lines = markdown.split("\n");
   const truncatedLines = lines.map((line) =>
-    line.length > MAX_CARD_LINE_CHARS ? `${line.slice(0, MAX_CARD_LINE_CHARS)}…` : line,
+    line.length > MAX_CARD_LINE_CHARS ? `${safeTruncate(line, MAX_CARD_LINE_CHARS)}…` : line,
   );
   markdown = truncatedLines.join("\n");
 
-  // 5. Convert image markdown to plain links (M15.1 skips image upload)
+  // 3. Convert image markdown to plain links (M15.1 skips image upload)
   markdown = markdown.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, "[$1]($2)");
 
-  // 6. HTML entity escape for card markdown parser safety.
+  // 4. HTML entity escape for card markdown parser safety.
   // Protect URLs inside markdown links [text](url) from escaping.
   // First replace URLs with placeholders, escape the text, then restore.
   const urlPlaceholders: string[] = [];
@@ -54,12 +62,18 @@ export function normalizeForLarkMarkdown(input: string): NormalizedMarkdown {
     return urlPlaceholders[parseInt(idx, 10)] ?? "";
   });
 
-  // 4. Truncate total length
+  // 5. Truncate total length safely, then close any unclosed code fences AFTER
+  // truncation so slicing inside a fenced block never leaves broken markdown.
   let truncated = false;
   if (markdown.length > MAX_CARD_MARKDOWN_CHARS) {
     truncated = true;
-    const trimmed = markdown.slice(0, MAX_CARD_MARKDOWN_CHARS);
+    let trimmed = safeTruncate(markdown, MAX_CARD_MARKDOWN_CHARS);
+    if ((trimmed.match(/^```/gm) ?? []).length % 2 !== 0) {
+      trimmed += "\n```";
+    }
     markdown = `${trimmed}\n\n内容过长，已展示前 ${MAX_CARD_MARKDOWN_CHARS} 字。完整结果请在 Web 端查看。`;
+  } else if ((markdown.match(/^```/gm) ?? []).length % 2 !== 0) {
+    markdown += "\n```";
   }
 
   return {

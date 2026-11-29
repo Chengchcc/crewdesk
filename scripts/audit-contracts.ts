@@ -23,7 +23,6 @@ const EVENT_SOURCE_DEBT = new Set<string>();
  *  casts — kept here only because the §3 grep is intentionally crude. */
 const LARK_CAST_DEBT = new Set([
   "apps/lark-bot/src/ingest.ts",
-  "apps/lark-bot/src/bootstrap.ts",
   "apps/lark-bot/src/bindings-sqlite.ts",
 ]);
 

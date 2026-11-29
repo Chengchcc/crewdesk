@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { getActiveRunCardByLarkMessage, getInputCardByLarkMessage } from "../bindings-sqlite.js";
+import {
+  getActiveRunCardByLarkMessage,
+  getInputCardByLarkMessage,
+  getWorkflowCardByLarkMessage,
+} from "../bindings-sqlite.js";
 
 /**
  * ADR 0031 §6 (revised): card.action.trigger IS reachable — lark-cli ≥1.0.9x
@@ -77,28 +81,34 @@ function collectFields(node: unknown, depth: number, found: FoundFields): void {
     if (key === "form_value" && typeof value === "object" && value !== null) {
       // Card JSON 2.0 carries every form field in one map. Values arrive as
       // strings, booleans (checkers) or arrays (multi-select); flatten so a
-      // reader never has to guess.
-      const flat: Record<string, string> = {};
-      for (const [k, v] of Object.entries(value)) {
-        if (typeof v === "string") flat[k] = v;
-        else if (typeof v === "number" || typeof v === "boolean") flat[k] = String(v);
-        else if (Array.isArray(v)) {
-          flat[k] = v.filter((x): x is string => typeof x === "string").join(",");
+      // reader never has to guess. Never recurse into user-controlled form
+      // fields (they must never overwrite envelope identity fields).
+      if (found.formValue === undefined) {
+        const flat: Record<string, string> = {};
+        for (const [k, v] of Object.entries(value)) {
+          if (typeof v === "string") flat[k] = v;
+          else if (typeof v === "number" || typeof v === "boolean") flat[k] = String(v);
+          else if (Array.isArray(v)) {
+            flat[k] = v.filter((x): x is string => typeof x === "string").join(",");
+          }
         }
+        found.formValue = flat;
       }
-      found.formValue = flat;
       continue;
     }
     if (typeof value !== "string") continue;
-    if (key === "event_id") found.eventId = value;
-    if (key === "operator_id") found.operatorId = value;
-    if (key === "chat_id") found.chatId = value;
-    if (key === "message_id") found.messageId = value;
-    if (key === "action_tag") found.actionTag = value;
-    if (key === "action_value") found.actionValue = value;
-    if (key === "action_name") found.actionName = value;
+    // Outer envelope fields take precedence — deeper nested payloads must never
+    // overwrite already-extracted envelope identity fields.
+    if (key === "event_id" && found.eventId === undefined) found.eventId = value;
+    if (key === "operator_id" && found.operatorId === undefined) found.operatorId = value;
+    if (key === "chat_id" && found.chatId === undefined) found.chatId = value;
+    if (key === "message_id" && found.messageId === undefined) found.messageId = value;
+    if (key === "action_tag" && found.actionTag === undefined) found.actionTag = value;
+    if (key === "action_value" && found.actionValue === undefined) found.actionValue = value;
+    if (key === "action_name" && found.actionName === undefined) found.actionName = value;
   }
-  for (const value of Object.values(node)) {
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "form_value") continue;
     if (typeof value === "object" && value !== null) collectFields(value, depth + 1, found);
   }
 }
@@ -199,8 +209,18 @@ export function reserveEventId(eventId: string): boolean {
   return true;
 }
 
+/** Release a reserved event id on transient backend failure so a platform retry
+ *  is not silently dropped as a duplicate. */
+export function releaseEventId(eventId: string): void {
+  seenEventIds.delete(eventId);
+}
+
 export interface CardActionDeps {
   db: Database;
+  /** Optional operator authorization gate (enforced in production against the
+   *  agent's allowlist / group policy so denied group members cannot click
+   *  approval/stop/workflow buttons). */
+  authorizeOperator?: (input: { chatId: string; operatorId: string }) => Promise<boolean>;
   cancelRun: (runId: string) => Promise<{ error?: unknown }>;
   resolveApproval: (
     runId: string,
@@ -255,14 +275,32 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
     deps.log(`card action ignored: tag=${event.actionTag} value=${event.actionValue.slice(0, 80)}`);
     return "ignored";
   }
-  // Queued-card controls first: a waiting message has no run card, so it is
-  // validated against its own record — the callback's message must be the one
-  // carrying that input's card, in the chat the card lives in. Same trust
-  // model as the run controls (operator logged, not enforced: single-user
-  // deployment, ADR 0026).
+  if (deps.authorizeOperator) {
+    const allowed = await deps
+      .authorizeOperator({ chatId: event.chatId, operatorId: event.operatorId })
+      .catch(() => false);
+    if (!allowed) {
+      releaseEventId(event.eventId);
+      deps.log(
+        `card action unauthorized: operator=${event.operatorId} chat=${event.chatId} action=${action.action}`,
+      );
+      return "unauthorized";
+    }
+  }
+  // Workflow human-task buttons validate card/chat/execution ownership against
+  // the local `workflow_card` table (same trust boundary as run_card/input_card).
   if (action.action === "workflow_human") {
-    // Same trust model as the run controls (ADR 0026): operator logged, not
-    // enforced — single-user deployment.
+    const wfCard = getWorkflowCardByLarkMessage(deps.db, event.messageId);
+    if (
+      !wfCard ||
+      wfCard.larkChatId !== event.chatId ||
+      wfCard.executionId !== action.executionId
+    ) {
+      deps.log(
+        `card workflow-human rejected: operator=${event.operatorId} msg=${event.messageId} chat=${event.chatId} exec=${action.executionId} (no matching workflow card)`,
+      );
+      return "rejected";
+    }
     deps.log(
       `card workflow-human: operator=${event.operatorId} exec=${action.executionId} node=${action.nodeId} approved=${action.approved}`,
     );
@@ -272,6 +310,7 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       action.approved,
     );
     if (error) {
+      releaseEventId(event.eventId);
       deps.log(`card workflow-human failed: ${JSON.stringify(error).slice(0, 120)}`);
       return "workflow-human-failed";
     }
@@ -287,6 +326,7 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
     }
     const { error } = await deps.cancelQueuedInput(action.inputId);
     if (error) {
+      releaseEventId(event.eventId);
       deps.log(
         `card action input-cancel failed: input=${action.inputId} ${JSON.stringify(error).slice(0, 120)}`,
       );
@@ -306,6 +346,7 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
     }
     const { error } = await deps.steerQueuedInput(action.inputId);
     if (error) {
+      releaseEventId(event.eventId);
       // Not injected — most often the turn ended first; with keepIfIdle the
       // message is still queued, and the card says so wherever it was redrawn.
       deps.log(
@@ -319,9 +360,6 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
   const chatMatches = card?.larkChatId === event.chatId;
   const runMatches = card?.runId === action.runId;
   if (!card || !chatMatches || !runMatches) {
-    // operator is logged, not enforced: this deployment is single-user
-    // (ADR 0026) and ADR 0031 defers the signed action token to the
-    // multi-operator case. The id keeps that gap auditable.
     deps.log(
       `card action rejected: operator=${event.operatorId} msg=${event.messageId} chat=${event.chatId} run=${action.runId}` +
         (card ? "" : " (no active card)"),
@@ -331,6 +369,7 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
   if (action.action === "stop") {
     const { error } = await deps.cancelRun(action.runId);
     if (error) {
+      releaseEventId(event.eventId);
       deps.log(
         `card action cancel failed: run=${action.runId} ${JSON.stringify(error).slice(0, 120)}`,
       );
@@ -347,6 +386,7 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       freeText: action.freeText,
     });
     if (error) {
+      releaseEventId(event.eventId);
       deps.log(
         `card action ask failed: run=${action.runId} ${JSON.stringify(error).slice(0, 120)}`,
       );
@@ -364,6 +404,7 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
           : "deny";
   const { error } = await deps.resolveApproval(action.runId, action.callId, decision);
   if (error) {
+    releaseEventId(event.eventId);
     deps.log(
       `card action approval failed: run=${action.runId} ${JSON.stringify(error).slice(0, 120)}`,
     );
@@ -375,5 +416,5 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       ? "approved-always"
       : action.action === "reject_always"
         ? "rejected-always"
-        : "rejected";
+        : "denied";
 }

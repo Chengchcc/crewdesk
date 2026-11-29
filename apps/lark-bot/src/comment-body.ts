@@ -10,12 +10,15 @@ import type { FetchedComment } from "@larksuite/channel";
  * older replies from being answered instead of the new one. A reply the payload
  * does not name (a notice without `replyId`) falls back to the newest.
  */
-export function commentBodyOf(fetched: FetchedComment, replyId?: string): string {
+/** Raw text of the triggering reply without the inline-comment quote prefix
+ *  (used by approval/ask resolution where `"允许"` / `"拒绝"` must match the
+ *  user's reply verbatim). */
+export function commentReplyTextOf(fetched: FetchedComment, replyId?: string): string {
   const reply =
     (replyId ? fetched.replies.find((r) => r.reply_id === replyId) : undefined) ??
     fetched.replies[fetched.replies.length - 1];
 
-  const body = (reply?.content?.elements ?? [])
+  return (reply?.content?.elements ?? [])
     .map((element) => {
       if (element.type === "text_run") return element.text_run?.text ?? "";
       if (element.type === "docs_link") return element.docs_link?.url ?? "";
@@ -29,6 +32,13 @@ export function commentBodyOf(fetched: FetchedComment, replyId?: string): string
     })
     .join("")
     .trim();
+}
+
+export function commentBodyOf(fetched: FetchedComment, replyId?: string): string {
+  const body = commentReplyTextOf(fetched, replyId);
+  // A mention-only reply on an inline comment has no readable body; never wrap
+  // an empty string in the quote prefix (which would bypass the empty-body skip).
+  if (body === "") return "";
 
   // An inline comment's selected text is what the comment is ABOUT; a
   // whole-document comment has none.

@@ -36,7 +36,11 @@ export async function ackCommentProcessing(
   replyId: string,
 ): Promise<boolean> {
   try {
-    await surface.addReaction(target, replyId, PROCESSING);
+    const ok = await surface.addReaction(target, replyId, PROCESSING);
+    if (ok === false) {
+      console.error(`[lark-bot] comment ack refused for ${replyId}`);
+      return false;
+    }
     return true;
   } catch (err) {
     console.error(

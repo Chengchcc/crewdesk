@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path, { join } from "node:path";
-import { and, eq, isNull, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { isCommentChatId } from "./comment-scope.js";
 import * as schema from "./db/schema.js";
 import { safeAgentId } from "./safe-agent-id.js";
 
@@ -46,7 +47,7 @@ export function openBindings(agentId: string, stateRoot: string): Database {
   mkdirSync(dir, { recursive: true });
   const dbfile = join(dir, "bindings.sqlite");
   const db = new Database(dbfile);
-  db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON");
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000");
 
   // M20: drizzle-kit migrate replaces ensureSchema() DDL + migrateRunStreamSchema() ALTER hack.
   const d = drizzle(db, { schema, casing: "snake_case" });
@@ -250,21 +251,35 @@ export function ensureTopicRoot(
  *  every later message dies on a 404. Forgetting the binding is what lets the
  *  next message open a fresh room instead of failing forever. */
 export function forgetConversationBinding(db: Database, conversationId: string): void {
-  d(db)
-    .delete(schema.topicBinding)
-    .where(eq(schema.topicBinding.conversationId, conversationId))
-    .run();
-  d(db)
-    .delete(schema.conversationBinding)
-    .where(eq(schema.conversationBinding.conversationId, conversationId))
-    .run();
+  db.transaction(() => {
+    d(db)
+      .delete(schema.topicBinding)
+      .where(eq(schema.topicBinding.conversationId, conversationId))
+      .run();
+    try {
+      d(db)
+        .delete(schema.commentBinding)
+        .where(eq(schema.commentBinding.conversationId, conversationId))
+        .run();
+    } catch {
+      /* minimal test DBs without comment_binding table */
+    }
+    d(db)
+      .delete(schema.conversationBinding)
+      .where(eq(schema.conversationBinding.conversationId, conversationId))
+      .run();
+  })();
 }
 
 export function newestConversationForChat(db: Database, larkChatId: string): string | null {
-  const bindings = listConversationBindings(db).filter((b) => b.larkChatId === larkChatId);
-  if (bindings.length === 0) return null;
-  return bindings.reduce((newest, b) => (b.createdAt > newest.createdAt ? b : newest))
-    .conversationId;
+  const row = d(db)
+    .select({ conversationId: schema.conversationBinding.conversationId })
+    .from(schema.conversationBinding)
+    .where(eq(schema.conversationBinding.larkChatId, larkChatId))
+    .orderBy(desc(schema.conversationBinding.createdAt))
+    .limit(1)
+    .get();
+  return row?.conversationId ?? null;
 }
 
 export function updateChatMode(db: Database, conversationId: string, chatMode: string): void {
@@ -557,6 +572,15 @@ export function rebindConversation(
       .set({ conversationId: newConversationId })
       .where(eq(schema.topicBinding.conversationId, oldConversationId))
       .run();
+    try {
+      d(db)
+        .update(schema.commentBinding)
+        .set({ conversationId: newConversationId })
+        .where(eq(schema.commentBinding.conversationId, oldConversationId))
+        .run();
+    } catch {
+      /* minimal test DBs without comment_binding table */
+    }
     return true;
   })();
 }
@@ -668,6 +692,7 @@ export interface RunCardRecord {
 }
 
 /** Statuses that still own the run's UX (card alive or about to seal). */
+const RUN_CARD_ACTIVE_LIST = ["creating", "streaming", "waiting"] as const;
 const RUN_CARD_ACTIVE_STATUSES: Record<string, true> = {
   creating: true,
   streaming: true,
@@ -747,10 +772,14 @@ export function listActiveRunCards(db: Database, larkChatId: string): RunCardRec
   return d(db)
     .select()
     .from(schema.runCard)
-    .where(eq(schema.runCard.larkChatId, larkChatId))
+    .where(
+      and(
+        eq(schema.runCard.larkChatId, larkChatId),
+        inArray(schema.runCard.status, [...RUN_CARD_ACTIVE_LIST]),
+      ),
+    )
     .all()
-    .map(parseRunCard)
-    .filter((c) => RUN_CARD_ACTIVE_STATUSES[c.status] === true);
+    .map(parseRunCard);
 }
 
 /** The active card carried by one Lark message (reaction-triggered stop). */
@@ -773,9 +802,9 @@ export function listNonTerminalRunCards(db: Database): RunCardRecord[] {
   return d(db)
     .select()
     .from(schema.runCard)
+    .where(inArray(schema.runCard.status, [...RUN_CARD_ACTIVE_LIST]))
     .all()
-    .map(parseRunCard)
-    .filter((c) => RUN_CARD_ACTIVE_STATUSES[c.status] === true);
+    .map(parseRunCard);
 }
 
 /** ADR 0031 §8 dedup seam: does a card own this run's delivery for this
@@ -821,6 +850,9 @@ export function listBoundChats(
   const rows = d(db).select().from(schema.conversationBinding).all().map(toConversationBinding);
   const byChat = new Map<string, BoundChatSummary>();
   for (const row of rows) {
+    // Synthetic comment-line chat IDs (`comment:<token>:<id>`) are doc threads,
+    // never IM chats — exclude them from heartbeats and `getChatInfo` lookups.
+    if (isCommentChatId(row.larkChatId)) continue;
     const existing = byChat.get(row.larkChatId);
     if (existing) {
       existing.conversations += 1;
@@ -913,4 +945,67 @@ export function decideAccessRequest(
     .where(eq(schema.accessRequest.openId, input.openId))
     .run();
   return true;
+}
+
+/** Whether `openId` was admitted through `/approve` (as opposed to being
+ *  configured directly as an operator). Prevents transitive privilege
+ *  escalation where a newly approved requester inherits owner approval rights. */
+export function isApprovedAccessRequester(db: Database, openId: string): boolean {
+  try {
+    const row = getAccessRequest(db, openId);
+    return row?.status === "approved";
+  } catch {
+    return false;
+  }
+}
+
+// ─── workflow_card (ownership validation for workflow_human buttons) ─
+
+export interface WorkflowCardRecord {
+  larkMessageId: string;
+  larkChatId: string;
+  executionId: string;
+  cardKitId: string | null;
+  createdAt: number;
+}
+
+export function putWorkflowCard(
+  db: Database,
+  rec: {
+    larkMessageId: string;
+    larkChatId: string;
+    executionId: string;
+    cardKitId?: string | null;
+  },
+): void {
+  d(db)
+    .insert(schema.workflowCard)
+    .values({
+      larkMessageId: rec.larkMessageId,
+      larkChatId: rec.larkChatId,
+      executionId: rec.executionId,
+      cardKitId: rec.cardKitId ?? null,
+      createdAt: Date.now(),
+    })
+    .onConflictDoNothing()
+    .run();
+}
+
+export function getWorkflowCardByLarkMessage(
+  db: Database,
+  larkMessageId: string,
+): WorkflowCardRecord | null {
+  const row = d(db)
+    .select()
+    .from(schema.workflowCard)
+    .where(eq(schema.workflowCard.larkMessageId, larkMessageId))
+    .get();
+  if (!row) return null;
+  return {
+    larkMessageId: row.larkMessageId,
+    larkChatId: row.larkChatId,
+    executionId: row.executionId,
+    cardKitId: row.cardKitId ?? null,
+    createdAt: row.createdAt,
+  };
 }

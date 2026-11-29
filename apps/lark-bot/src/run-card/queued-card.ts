@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import {
   getInputCard,
+  getRunCard,
   insertInputCard,
   listQueuedInputCards,
   rememberTopicKeys,
@@ -115,6 +116,8 @@ export function planQueuedCardStep(
  *  anything else means still waiting. Unknown on transport errors — the card
  *  then keeps waiting rather than guessing, and the input is durable either
  *  way. */
+const INPUT_STATE_TIMEOUT_MS = 10_000;
+
 async function fetchInputState(
   deps: QueuedCardDeps,
   conversationId: string,
@@ -125,7 +128,7 @@ async function fetchInputState(
   try {
     const resp = await fetch(
       `${deps.backendUrl}/api/conversations/${conversationId}/inputs/${inputId}`,
-      { headers },
+      { headers, signal: AbortSignal.timeout(INPUT_STATE_TIMEOUT_MS) },
     );
     if (!resp.ok) return null;
     const body: unknown = await resp.json();
@@ -192,25 +195,39 @@ export function startQueuedCard(
 
   async function tick(): Promise<void> {
     if (closed) return;
+    const before = getInputCard(db, inputId);
+    if (before?.status !== "queued") return;
+    const state = await fetchInputState(deps, conversationId, inputId);
+    // Re-read after await: a cancel/steer click may have transitioned the row
+    // while fetchInputState was in flight.
     const record = getInputCard(db, inputId);
     if (!record) return;
-    const state = await fetchInputState(deps, conversationId, inputId);
     switch (planQueuedCardStep(record.status, state)) {
       case "stop":
-        // Cancelled from elsewhere (the cancel callback, the /stop path):
-        // whoever cancelled it redrew the card. Just stop watching.
+        // Cancelled/steered from elsewhere (the callback, the /stop path):
+        // whoever transitioned it redrew the card. Just stop watching.
         return;
       case "cancelled":
         // Cancelled from another surface (the web composer): say so on this
         // card too, so the user is not left staring at a queue that is gone.
         await markQueuedCardCancelled({ db, cardClient }, inputId);
         return;
-      case "promote":
+      case "promote": {
+        const targetRunId = state?.runId ?? "";
+        // If `targetRunId` ALREADY owns a run card, this input was steered into
+        // that running turn (e.g. from Web or a racing steer click) rather than
+        // promoted into a brand-new run. Redraw as steered instead of leaving
+        // the card stuck on "排队中".
+        if (targetRunId && getRunCard(db, targetRunId)) {
+          await markQueuedCardSteered({ db, cardClient }, inputId);
+          return;
+        }
         // Written BEFORE the handover: the run card reads the row, and the
         // input may already have dropped out of the pending list by then.
         updateInputCard(db, inputId, { status: "promoted" });
-        deps.onPromoted(inputId, state?.runId ?? "", cardKitId ?? "", larkMessageId ?? "");
+        deps.onPromoted(inputId, targetRunId, cardKitId ?? "", larkMessageId ?? "");
         return;
+      }
       case "wait":
         schedule();
         return;
@@ -226,8 +243,14 @@ export function startQueuedCard(
 
   const ready = Promise.withResolvers<void>();
   void (async () => {
-    const ok = await ensureCard();
-    ready.resolve();
+    let ok: boolean;
+    try {
+      ok = await ensureCard();
+    } catch {
+      ok = false;
+    } finally {
+      ready.resolve();
+    }
     if (ok) schedule();
   })();
 
@@ -271,6 +294,17 @@ export async function markQueuedCardSteered(
   updateInputCard(deps.db, inputId, { status: "steered" });
 }
 
+/** Button-free frame for a cancelled queued message so stale controls cannot
+ *  be clicked after cancellation. */
+export function cancelledCardJson(text: string): Record<string, unknown> {
+  return {
+    schema: "2.0",
+    config: { update_multi: true, summary: { content: "已取消" } },
+    header: { title: { tag: "plain_text", content: "已取消" }, template: "grey" },
+    body: { elements: [{ tag: "markdown", element_id: "queued_note", content: text }] },
+  };
+}
+
 /** Redraw a queued card as cancelled (called by the cancel callback). */
 export async function markQueuedCardCancelled(
   deps: Pick<QueuedCardDeps, "db" | "cardClient">,
@@ -280,7 +314,7 @@ export async function markQueuedCardCancelled(
   if (!record?.cardKitId || record.status !== "queued") return;
   await deps.cardClient.updateCard(
     record.cardKitId,
-    queuedCardJson(inputId, "已取消。这条消息不会再被执行，正在跑的那一轮不受影响。"),
+    cancelledCardJson("已取消。这条消息不会再被执行，正在跑的那一轮不受影响。"),
     1,
   );
   updateInputCard(deps.db, inputId, { status: "cancelled" });

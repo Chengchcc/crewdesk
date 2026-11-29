@@ -1,5 +1,3 @@
-import { spawnSync } from "node:child_process";
-
 /**
  * What a comment-triggered run reads (ADR 0044 follow-up, found by the live
  * acceptance): the comment is the REQUEST, the document is the CONTEXT. Handing
@@ -15,6 +13,11 @@ import { spawnSync } from "node:child_process";
 /** A document longer than this is clipped rather than crowded in. The comment
  *  is the message; the document rides along so the model has something to read. */
 export const DOC_TEXT_LIMIT = 20_000;
+const DOC_FETCH_TIMEOUT_MS = 60_000;
+/** Bounded UTF-8 read ceiling (4x char limit covers worst-case multibyte CJK)
+ *  so >1MB docs clip cleanly instead of failing with spawnSync ENOBUFS. */
+const MAX_DOC_STDOUT_BYTES = DOC_TEXT_LIMIT * 4;
+const MAX_DOC_STDERR_BYTES = 4_096;
 
 /** The run's input text: the comment, then the document when we have it. */
 export function composeCommentRunText(input: {
@@ -40,23 +43,99 @@ export interface FetchDocTextOptions {
   /** The lark-cli profile this bot runs with (it holds the app credentials). */
   profile: string;
   fileToken: string;
-  /** Injection point for tests; defaults to spawning lark-cli. */
-  run?: (args: string[]) => { code: number; out: string };
+  /** Injection point for tests; defaults to asynchronously spawning lark-cli. */
+  run?: (args: string[]) => { code: number; out: string } | Promise<{ code: number; out: string }>;
 }
 
-/** The document's text, or null. Never throws and never blocks for long: a
+async function readStreamBounded(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  onLimit?: () => void,
+): Promise<{ text: string; truncated: boolean }> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength > maxBytes) {
+        const keep = maxBytes - total;
+        if (keep > 0) chunks.push(value.subarray(0, keep));
+        total = maxBytes;
+        truncated = true;
+        onLimit?.();
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } catch {
+    /* child killed on timeout or cap */
+  } finally {
+    reader.releaseLock();
+  }
+  return { text: Buffer.concat(chunks, total).toString("utf8"), truncated };
+}
+
+async function spawnLarkDocFetch(args: string[]): Promise<{ code: number; out: string }> {
+  const proc = Bun.spawn(["lark-cli", ...args], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let timedOut = false;
+  let capped = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try {
+      proc.kill("SIGKILL");
+    } catch {
+      /* best-effort */
+    }
+  }, DOC_FETCH_TIMEOUT_MS);
+  try {
+    const [stdoutRes, stderrRes, exitCode] = await Promise.all([
+      readStreamBounded(proc.stdout, MAX_DOC_STDOUT_BYTES, () => {
+        capped = true;
+        try {
+          proc.kill("SIGTERM");
+        } catch {
+          /* best-effort */
+        }
+      }),
+      readStreamBounded(proc.stderr, MAX_DOC_STDERR_BYTES),
+      proc.exited,
+    ]);
+    if (timedOut) {
+      return { code: -1, out: `lark-cli timed out after ${DOC_FETCH_TIMEOUT_MS}ms` };
+    }
+    // If we stopped early after reading MAX_DOC_STDOUT_BYTES, return the clipped
+    // stdout cleanly rather than treating our own SIGTERM as a fetch failure.
+    if (capped && stdoutRes.text.trim().length > 0) {
+      return { code: 0, out: stdoutRes.text };
+    }
+    if (exitCode !== 0) {
+      return { code: exitCode, out: stderrRes.text.trim() || stdoutRes.text.trim() };
+    }
+    // Keep stderr strictly out of <document> text on exit 0.
+    return { code: 0, out: stdoutRes.text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The document's text, or null. Never throws and never blocks the event loop: a
  *  document the app cannot read means the run goes ahead with the comment
  *  alone, not that the comment is dropped. */
 export async function fetchDocText(options: FetchDocTextOptions): Promise<string | null> {
-  const run =
-    options.run ??
-    ((args: string[]) => {
-      const r = spawnSync("lark-cli", args, { encoding: "utf8", timeout: 60_000 });
-      return { code: r.status ?? -1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
-    });
+  const run = options.run ?? spawnLarkDocFetch;
   let result: { code: number; out: string };
   try {
-    result = run([
+    result = await run([
       "--profile",
       options.profile,
       "docs",

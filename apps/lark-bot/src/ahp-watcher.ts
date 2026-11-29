@@ -27,6 +27,7 @@ export interface AhpWatcherDeps extends AhpDeliveryDeps {
   readonly fetchTicket?: (
     url: string,
     headers: Record<string, string>,
+    signal?: AbortSignal,
   ) => Promise<{ ticket: string; wsBase: string }>;
   readonly reconnectDelayMs?: number;
 }
@@ -35,6 +36,8 @@ export interface WatcherHandle {
   readonly conversationId: string;
   close: () => void;
 }
+
+const TICKET_TIMEOUT_MS = 10_000;
 
 export function watchConversationOverAhp(
   conversationId: string,
@@ -45,78 +48,94 @@ export function watchConversationOverAhp(
   const target = { conversationId, larkChatId };
   let closed = false;
   let active: AhpClientLike | undefined;
+  const closeController = new AbortController();
 
   const runOnce = async (): Promise<void> => {
     const request = deps.fetchTicket ?? defaultFetchTicket;
     const headers: Record<string, string> = {};
     if (deps.backendAuthToken) headers["x-auth-token"] = deps.backendAuthToken;
-    const { ticket, wsBase } = await request(`${deps.backendUrl}/api/ahp/ws-ticket`, headers);
+    const { ticket, wsBase } = await request(
+      `${deps.backendUrl}/api/ahp/ws-ticket`,
+      headers,
+      closeController.signal,
+    );
+    if (closed) return;
 
     const transport = (deps.transportFactory ?? createWebSocketTransport)(
       `${wsBase}/ws/ahp?ticket=${encodeURIComponent(ticket)}`,
     );
     const client = (deps.clientFactory ?? ((t: AhpTransport) => new AhpClient(t)))(transport);
     active = client;
-    client.connect();
+    try {
+      client.connect();
+      // Attach subscription queue BEFORE initialize() so live actions arriving
+      // during initialize or the initial deliverChatState() are buffered rather
+      // than silently dropped by fanOut().
+      const subscription = client.attachSubscription(uri);
 
-    const init = await client.initialize({
-      clientId: `lark:${larkChatId}`,
-      protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
-      initialSubscriptions: [uri],
-    });
-    let state = init.snapshots.find((snapshot) => snapshot.resource === uri)?.state as
-      | ChatState
-      | undefined;
-    if (state) {
-      await deliverChatState(state, target, deps);
-    } else {
-      console.error(`[ahp-watcher] no snapshot for ${uri}; waiting for actions`);
-    }
-
-    for await (const event of client.attachSubscription(uri)) {
-      if (closed) break;
-      if (event.type !== "action") continue;
-      const envelope = event.params;
-      if (envelope.channel !== uri) continue;
-      if (!state) {
-        console.error(`[ahp-watcher] action without a snapshot for ${uri}; skipping`);
-        continue;
+      const init = await client.initialize({
+        clientId: `lark:${larkChatId}`,
+        protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
+        initialSubscriptions: [uri],
+      });
+      if (closed) return;
+      let state = init.snapshots.find((snapshot) => snapshot.resource === uri)?.state as
+        | ChatState
+        | undefined;
+      if (state) {
+        await deliverChatState(state, target, deps);
+      } else {
+        console.error(`[ahp-watcher] no snapshot for ${uri}; waiting for actions`);
       }
-      // The action union is protocol-wide; a chat channel only ever carries chat actions.
-      if (!envelope.action.type.startsWith("chat/")) continue;
-      state = chatReducer(state, envelope.action as ChatAction);
-      await deliverChatState(state, target, deps);
-      // The same DB-only gap the web surface closes (#52): the card's plan strip reads
-      // `state._meta.todos`, which only a snapshot can set, so a completed tool re-reads the
-      // channel instead of leaving the card on its first snapshot forever.
-      //
-      // A turn's parts are no-ops in a state that never saw its turnStarted (the protocol
-      // addresses every part by the active turn), so the same re-read also covers a watcher
-      // whose local state lost the turn: without it the run streams into the void and the card
-      // only paints at the fold. The snapshot is adopted only when it carries the turn, so a
-      // channel that cannot help does not trade one-action-behind for nothing-at-all.
-      const addressed = envelope.action;
-      const addressedTurn =
-        "turnId" in addressed && typeof addressed.turnId === "string"
-          ? addressed.turnId
-          : undefined;
-      const carriesTurn = (candidate: ChatState): boolean =>
-        typeof addressedTurn !== "string" ||
-        candidate.turns.some((turn) => turn.id === addressedTurn);
-      const resyncForMissingTurn =
-        envelope.action.type !== "chat/toolCallComplete" && !carriesTurn(state);
-      if (envelope.action.type === "chat/toolCallComplete" || resyncForMissingTurn) {
-        const reply = await client.subscribe(uri);
-        const fresh = reply.result?.snapshot?.state as ChatState | undefined;
-        // For a missing turn the snapshot must carry it, else the re-read trades
-        // one-action-behind for nothing-at-all. The #52 re-read has no such precondition: it
-        // exists for `_meta.todos`, which only a snapshot can set.
-        if (fresh && (!resyncForMissingTurn || carriesTurn(fresh))) {
-          state = fresh;
-          await deliverChatState(state, target, deps);
+
+      for await (const event of subscription) {
+        if (closed) break;
+        if (event.type !== "action") continue;
+        const envelope = event.params;
+        if (envelope.channel !== uri) continue;
+        if (!state) {
+          console.error(`[ahp-watcher] action without a snapshot for ${uri}; skipping`);
+          continue;
         }
-        await reply.subscription.close();
+        // The action union is protocol-wide; a chat channel only ever carries chat actions.
+        if (!envelope.action.type.startsWith("chat/")) continue;
+        state = chatReducer(state, envelope.action as ChatAction);
+        await deliverChatState(state, target, deps);
+        // The same DB-only gap the web surface closes (#52): the card's plan strip reads
+        // `state._meta.todos`, which only a snapshot can set, so a completed tool re-reads the
+        // channel instead of leaving the card on its first snapshot forever.
+        //
+        // A turn's parts are no-ops in a state that never saw its turnStarted (the protocol
+        // addresses every part by the active turn), so the same re-read also covers a watcher
+        // whose local state lost the turn: live turns live on `state.activeTurn`, completed
+        // turns live on `state.turns`.
+        const addressed = envelope.action;
+        const addressedTurn =
+          "turnId" in addressed && typeof addressed.turnId === "string"
+            ? addressed.turnId
+            : undefined;
+        const carriesTurn = (candidate: ChatState): boolean =>
+          typeof addressedTurn !== "string" ||
+          candidate.activeTurn?.id === addressedTurn ||
+          candidate.turns.some((turn) => turn.id === addressedTurn);
+        const resyncForMissingTurn =
+          envelope.action.type !== "chat/toolCallComplete" && !carriesTurn(state);
+        if (envelope.action.type === "chat/toolCallComplete" || resyncForMissingTurn) {
+          const reply = await client.subscribe(uri);
+          try {
+            const fresh = reply.result?.snapshot?.state as ChatState | undefined;
+            if (fresh && (!resyncForMissingTurn || carriesTurn(fresh))) {
+              state = fresh;
+              await deliverChatState(state, target, deps);
+            }
+          } finally {
+            await reply.subscription.close();
+          }
+        }
       }
+    } finally {
+      await client.shutdown().catch(() => undefined);
+      if (active === client) active = undefined;
     }
   };
 
@@ -136,6 +155,7 @@ export function watchConversationOverAhp(
     conversationId,
     close: () => {
       closed = true;
+      closeController.abort();
       void active?.shutdown().catch(() => undefined);
     },
   };
@@ -144,8 +164,11 @@ export function watchConversationOverAhp(
 async function defaultFetchTicket(
   url: string,
   headers: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<{ ticket: string; wsBase: string }> {
-  const res = await fetch(url, { method: "POST", headers });
+  const timeout = AbortSignal.timeout(TICKET_TIMEOUT_MS);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const res = await fetch(url, { method: "POST", headers, signal: combined });
   if (!res.ok) throw new Error(`ticket request failed: ${res.status}`);
   const body: unknown = await res.json();
   if (

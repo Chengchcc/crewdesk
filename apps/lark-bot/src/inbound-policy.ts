@@ -32,6 +32,8 @@ export interface LarkGroupEntry {
 /** The part of the agent's lark config this module needs. */
 export interface LarkAccessConfig {
   readonly allowedSenders: readonly string[];
+  /** Explicit operator open_ids allowed to administer `/approve`/`/deny`. */
+  readonly ownerIds?: readonly string[];
   readonly groupPolicy?: GroupPolicy;
   readonly groups?: Readonly<Record<string, LarkGroupEntry>>;
   readonly requireMention?: boolean;
@@ -100,7 +102,7 @@ export function resolveGroupPolicy(
   const entry = cfg.groups?.[chatId];
   if (entry) {
     return {
-      policy: entry.policy ?? "disabled",
+      policy: entry.policy ?? cfg.groupPolicy ?? "disabled",
       allowFrom: entry.allowedSenders ?? cfg.allowedSenders,
     };
   }
@@ -108,6 +110,28 @@ export function resolveGroupPolicy(
     policy: cfg.groupPolicy ?? "disabled",
     allowFrom: cfg.allowedSenders,
   };
+}
+
+/** Shared actor authorization for interactive card clicks and comment surfaces
+ *  (no mention requirement — only chat admission + sender allowlist). */
+export function authorizeChatActor(input: {
+  cfg: LarkAccessConfig;
+  chatId: string;
+  chatType: string;
+  operatorId: string;
+  chatInUse: boolean;
+}): boolean {
+  const operatorId = input.operatorId.trim();
+  if (operatorId.length === 0) return false;
+  if (input.chatType !== "group") {
+    return matchesAllowlist(input.cfg.allowedSenders, operatorId);
+  }
+  const explicit = input.cfg.groups?.[input.chatId];
+  if (explicit?.policy === "disabled") return false;
+  const { policy, allowFrom } = resolveGroupPolicy(input.cfg, input.chatId);
+  if (policy === "disabled") return input.chatInUse;
+  if (policy === "allowlist") return matchesAllowlist(allowFrom, operatorId);
+  return true;
 }
 
 /** What should happen to an admitted message.

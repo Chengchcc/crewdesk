@@ -25,29 +25,78 @@ const MEDIA_TYPES: ReadonlySet<string> = new Set([
 
 /** ~6MB raw ≈ 8MB base64: above any vision-model ceiling we would want to pay for. */
 const MAX_BYTES = 6 * 1024 * 1024;
+const IMAGE_FETCH_TIMEOUT_MS = 15_000;
+
+async function readBoundedBytes(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    void res.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!res.body) {
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return bytes.byteLength > 0 && bytes.byteLength <= maxBytes ? bytes : null;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return null;
+  return Buffer.concat(chunks, total);
+}
 
 export async function fetchLarkImage(
   provider: TokenProvider,
   messageId: string,
   fileKey: string,
 ): Promise<LarkImage | null> {
-  let res: Response;
-  try {
-    const token = await provider.getToken();
-    const base = provider.getBaseUrl();
-    const path =
-      `/open-apis/im/v1/messages/${encodeURIComponent(messageId)}` +
-      `/resources/${encodeURIComponent(fileKey)}?type=image`;
-    res = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` } });
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const token = await provider.getToken();
+      const base = provider.getBaseUrl();
+      const path =
+        `/open-apis/im/v1/messages/${encodeURIComponent(messageId)}` +
+        `/resources/${encodeURIComponent(fileKey)}?type=image`;
+      const res = await fetch(`${base}${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS),
+      });
+      if (res.status === 401 && attempt === 0) {
+        void res.body?.cancel().catch(() => {});
+        provider.invalidate();
+        continue;
+      }
+      if (!res.ok) {
+        void res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const mediaType = (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
+      if (!MEDIA_TYPES.has(mediaType)) {
+        void res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const bytes = await readBoundedBytes(res, MAX_BYTES);
+      if (!bytes) return null;
+      return { base64: bytes.toString("base64"), mediaType: mediaType as LarkImage["mediaType"] };
+    } catch {
+      return null;
+    }
   }
-  if (!res.ok) return null;
-  const mediaType = (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
-  if (!MEDIA_TYPES.has(mediaType)) return null;
-  const bytes = Buffer.from(await res.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) return null;
-  return { base64: bytes.toString("base64"), mediaType: mediaType as LarkImage["mediaType"] };
+  return null;
 }
 
 /** The image keys inside a receive event's content, in order, deduped.
