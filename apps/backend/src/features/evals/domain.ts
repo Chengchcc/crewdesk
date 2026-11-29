@@ -170,6 +170,8 @@ export interface EvalRunRow {
   readonly targetKind: "skill" | "workflow" | "agent";
   readonly targetRef: string;
   readonly modelRef: string | null;
+  readonly promptOverride: string | null;
+  readonly reasoningEffort: string | null;
   readonly status: EvalRunStatus;
   readonly trials: number;
   readonly concurrency: number;

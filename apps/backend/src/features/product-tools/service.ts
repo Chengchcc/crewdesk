@@ -1367,6 +1367,31 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
         );
       }
     }
+    // ADR 0085 eval sandbox: validate the dispatch brief & worker match identically
+    // to production, then capture as dry-run without spawning real worker runs or
+    // polluting production conversations/requirements.
+    if (run.authorization?.startsWith("eval:") === true || run.conversationId.startsWith("eval:")) {
+      const result = JSON.stringify({
+        state: "eval_intercepted",
+        evalDryRun: true,
+        toAgentId: agent,
+        brief: {
+          verb: brief.verb,
+          deliverable: brief.deliverable,
+          object: brief.object,
+        },
+        ...(poolReason ? { picked: poolReason } : {}),
+        note: "Eval sandbox: dispatch captured (dry-run) without spawning a worker. Confirm the handoff and conclude this turn.",
+      });
+      await callPort.recordCall({
+        runId: run.runId,
+        callId: input.callId,
+        toolName: input.tool,
+        inputHash,
+        result,
+      });
+      return { content: result };
+    }
     const triggered = await deps.dispatch(call);
     // ADR 0074: a dispatched run belongs to a tracked item (named id → the
     // conversation's newest open item → one created from the brief). Best
@@ -1445,6 +1470,30 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       );
     }
     const parsed: AskQuestionInput = { questions: normalized };
+    // ADR 0085 eval sandbox: an automated eval trial has no human sitting at a
+    // browser to click the ask card. Validate the question payload normally,
+    // record the call for graders, and return immediately so the trial does not
+    // hang 120s until MCP timeout and blow the case duration budget.
+    if (run.authorization?.startsWith("eval:") === true || run.conversationId.startsWith("eval:")) {
+      const inputHash = JSON.stringify({ tool: input.tool, args: input.args });
+      const result = JSON.stringify({
+        evalIntercepted: true,
+        capturedQuestions: parsed.questions.map((q) => ({
+          id: q.id,
+          question: q.question,
+          kind: q.kind,
+        })),
+        note: "Eval sandbox: clarifying question captured for grading. Briefly present your clarifying question to the user and conclude this turn without calling ask_question again.",
+      });
+      await callPort.recordCall({
+        runId: run.runId,
+        callId: input.callId,
+        toolName: input.tool,
+        inputHash,
+        result,
+      });
+      return { content: result };
+    }
     const key = pendingActionId(run.runId, input.callId);
     if (pendingAsks.has(key)) {
       throw new ProductToolRejectedError(`open ask already pending for call ${input.callId}`);

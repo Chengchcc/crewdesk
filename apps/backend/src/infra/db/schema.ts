@@ -907,6 +907,8 @@ export const evalRun = sqliteTable(
     targetKind: text("target_kind").notNull(), // skill | workflow | agent
     targetRef: text("target_ref").notNull(),
     modelRef: text("model_ref"),
+    promptOverride: text("prompt_override"),
+    reasoningEffort: text("reasoning_effort"),
     status: text().notNull().default("running"), // running | completed | failed | cancelled | budget_stopped
     trials: integer().notNull().default(1),
     concurrency: integer().notNull().default(2),

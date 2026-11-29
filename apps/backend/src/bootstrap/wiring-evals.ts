@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { extractText, type Message } from "@chengchenccc/message";
 import { parseWorkflow } from "@chengchenccc/workflow";
 import type { BackendConfig } from "../config.js";
-import type { AgentService } from "../features/agent/index.js";
+import type { AgentIdentityStore } from "../features/agent/agent-identity.js";
+import { type AgentService, agentModelRef } from "../features/agent/index.js";
 import { finalAnswerMessage } from "../features/agent-run/execution-input.js";
 import type { AgentRunPort } from "../features/agent-run/index.js";
 import type { BackendRunOutcome } from "../features/agent-run/protocol/index.js";
@@ -19,6 +20,7 @@ import {
 } from "../features/evals/index.js";
 import { extractSkillsFromMessages } from "../features/runtime-ops/telemetry-helpers.js";
 import type { WorkflowExecutionService } from "../features/workflow/service.js";
+import { buildAgentSystemPrompt } from "./wiring-agent-run.js";
 
 const EVAL_RUN_TIMEOUT_MS = 180_000;
 const POLL_MS = 350;
@@ -63,6 +65,7 @@ export interface EvalsWiringDeps {
   readonly db: Database;
   readonly ulid: () => string;
   readonly agentSvc: AgentService;
+  readonly identityStore: AgentIdentityStore;
   readonly agentRunPort: AgentRunPort;
   readonly convPort: ConversationPort;
   readonly convSvc: ConversationService;
@@ -73,8 +76,17 @@ export interface EvalsWiringDeps {
  *  store, and isolated execution hooks reusing the real Agent Run & Workflow
  *  pipelines. */
 export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
-  const { config, db, ulid, agentSvc, agentRunPort, convPort, convSvc, workflowExecutionService } =
-    deps;
+  const {
+    config,
+    db,
+    ulid,
+    agentSvc,
+    identityStore,
+    agentRunPort,
+    convPort,
+    convSvc,
+    workflowExecutionService,
+  } = deps;
 
   const suiteStore = createFsEvalSuiteStore(join(config.dataDir, "evals"));
   const sqliteStore = new EvalSqliteStore(db);
@@ -98,7 +110,15 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
     sqliteStore,
     ulid,
     execution: {
-      runAgentCase: async ({ evalRunId, suite, evalCase, trialIndex, modelOverride }) => {
+      runAgentCase: async ({
+        evalRunId,
+        suite,
+        evalCase,
+        trialIndex,
+        modelOverride,
+        promptOverride,
+        reasoningEffort,
+      }) => {
         const agentId = await resolveEvalAgentId(
           suite.target.kind,
           suite.target.ref,
@@ -117,13 +137,32 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
         const messageText =
           typeof evalCase.input === "string" ? evalCase.input : JSON.stringify(evalCase.input);
 
+        const agentRow = await agentSvc.getById(agentId).catch(() => null);
+        const baseModelRef = agentRow
+          ? agentModelRef(agentRow)
+          : { backendKind: "acp" as const, modelId: "acp/oma" };
+        const resolvedModelOverride =
+          modelOverride || reasoningEffort
+            ? {
+                ...baseModelRef,
+                ...(modelOverride ? { harnessModel: modelOverride } : {}),
+                ...(reasoningEffort ? { reasoningEffort } : {}),
+              }
+            : undefined;
+        let systemPromptOverride: string | undefined;
+        if (promptOverride?.trim()) {
+          const identity = await identityStore.getIdentity(agentId);
+          systemPromptOverride = buildAgentSystemPrompt(promptOverride, identity.user, {
+            role: agentRow?.config.role ?? null,
+          });
+        }
+
         const posted = await convSvc.postMessage({
           conversationId: convId,
           content: messageText,
           authorization: `eval:${evalRunId}`,
-          ...(modelOverride
-            ? { modelOverride: { backendKind: "oma", modelId: modelOverride } }
-            : {}),
+          ...(resolvedModelOverride ? { modelOverride: resolvedModelOverride } : {}),
+          ...(systemPromptOverride !== undefined ? { systemPromptOverride } : {}),
         });
         const runId = posted.triggeredRuns[0]?.runId;
         if (!runId) {

@@ -38,6 +38,8 @@ export function evalRoutes(svc: EvalService) {
           svc.startEvalRun(suiteId, {
             label: body?.label,
             modelOverride: body?.modelOverride,
+            promptOverride: body?.promptOverride,
+            reasoningEffort: body?.reasoningEffort,
             proposalId: body?.proposalId,
             trials: body?.trials,
             concurrency: body?.concurrency,
@@ -50,6 +52,10 @@ export function evalRoutes(svc: EvalService) {
             t.Object({
               label: t.Optional(t.String()),
               modelOverride: t.Optional(t.String()),
+              promptOverride: t.Optional(t.String()),
+              reasoningEffort: t.Optional(
+                t.Union([t.Literal("none"), t.Literal("low"), t.Literal("high"), t.Literal("max")]),
+              ),
               proposalId: t.Optional(t.String()),
               trials: t.Optional(t.Number({ minimum: 1, maximum: 10 })),
               concurrency: t.Optional(t.Number({ minimum: 1, maximum: 8 })),

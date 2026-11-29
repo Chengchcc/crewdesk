@@ -364,6 +364,8 @@ class ConversationServiceImpl implements ConversationService {
     /** Per-input model override; honored only when its backendKind matches
      *  the agent's default kind (foreign-kind refs would break the branch). */
     modelOverride?: BackendModelRef;
+    /** Optional system-prompt override for isolated eval experiments (ADR 0085). */
+    systemPromptOverride?: string;
     permissionMode?: "ask" | "auto" | "deny" | "yolo";
     /** ADR 0047: authorization basis frozen onto the run. */
     authorization?: string;
@@ -424,6 +426,9 @@ class ConversationServiceImpl implements ConversationService {
       mode,
       message: input.message,
       defaultModel,
+      ...(input.systemPromptOverride !== undefined
+        ? { systemPrompt: input.systemPromptOverride }
+        : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
       configRevision: (await this.#configRevisionOf?.(input.agentId)) ?? 1,
       idempotencyKey: input.idempotencyKey,
@@ -458,6 +463,8 @@ class ConversationServiceImpl implements ConversationService {
     content: unknown;
     mode?: BranchInputMode;
     modelOverride?: BackendModelRef;
+    /** Optional system-prompt override for isolated eval experiments (ADR 0085). */
+    systemPromptOverride?: string;
     /** Anchored comment (raft absorption): structured anchor stored on the
      *  ledger row for the UI's jump chip. The caller bakes the readable
      *  form into `content` — the agent reads text, the UI reads anchor. */
@@ -591,6 +598,9 @@ class ConversationServiceImpl implements ConversationService {
             idempotencyKey: `${input.conversationId}:${seq}:${target}`,
             mode: input.mode,
             modelOverride: input.modelOverride,
+            ...(input.systemPromptOverride !== undefined
+              ? { systemPromptOverride: input.systemPromptOverride }
+              : {}),
             authorization,
             ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
           }),

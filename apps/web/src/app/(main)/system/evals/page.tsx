@@ -3,14 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
-  Check,
   CheckCircle2,
   FlaskConical,
   GitCompare,
   Play,
   Plus,
   RotateCcw,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,22 +21,17 @@ import {
   EvalExperimentsTrendChart,
   EvalRunVisualSummary,
 } from "@/components/ops/EvalCharts";
+import {
+  type EvalCatalogModelOption,
+  EvalExperimentDialog,
+  type EvalExperimentSubmitInput,
+} from "@/components/ops/EvalExperimentDialog";
 import { EvalSuiteEditorDialog } from "@/components/ops/EvalSuiteEditorDialog";
 import { PanelCell, PanelRow, PanelTable, StatusBadge } from "@/components/ops/kit";
 import { Page, PageBody, PageHeader } from "@/components/page";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { SubTabs } from "@/components/ui/polish";
 import {
   Select,
@@ -130,13 +124,9 @@ export default function EvalsPage() {
   const [baselineId, setBaselineId] = useState<string>("");
   const [candidateId, setCandidateId] = useState<string>("");
 
-  // Run dialog state
+  // Experiment knob workbench dialog state
   const [runModalSuite, setRunModalSuite] = useState<EvalSuiteRow | null>(null);
-  const [runLabel, setRunLabel] = useState("");
-  const [runModel, setRunModel] = useState("__default__");
-  const [runUsePendingDraft, setRunUsePendingDraft] = useState(false);
-  const [runTrials, setRunTrials] = useState("1");
-  const [runMaxCost, setRunMaxCost] = useState("0.5");
+  const [runSeedRun, setRunSeedRun] = useState<EvalRunRow | null>(null);
 
   // Suite editor dialog state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -190,18 +180,12 @@ export default function EvalsPage() {
   });
 
   const startMutation = useMutation({
-    mutationFn: (input: {
-      suiteId: string;
-      label?: string;
-      modelOverride?: string;
-      proposalId?: string;
-      trials?: number;
-      maxTotalCostUsd?: number | null;
-      rerunFailedFrom?: string;
-    }) =>
+    mutationFn: (input: EvalExperimentSubmitInput) =>
       api.startEvalRun(input.suiteId, {
         label: input.label || undefined,
         modelOverride: input.modelOverride || undefined,
+        promptOverride: input.promptOverride || undefined,
+        reasoningEffort: input.reasoningEffort || undefined,
         proposalId: input.proposalId || undefined,
         trials: input.trials,
         maxTotalCostUsd: input.maxTotalCostUsd,
@@ -210,6 +194,7 @@ export default function EvalsPage() {
     onSuccess: (created) => {
       toast.success(t("Eval run started"));
       setRunModalSuite(null);
+      setRunSeedRun(null);
       setTab("runs");
       setInspectRunId(created.evalRunId);
       void queryClient.invalidateQueries({ queryKey: evalKeys.all });
@@ -269,6 +254,20 @@ export default function EvalsPage() {
       toast.error(err instanceof Error ? err.message : t("Failed to update member model")),
   });
 
+  const adoptPromptMutation = useMutation({
+    mutationFn: (input: { agentId: string; soul: string }) =>
+      api.setIdentity(input.agentId, { soul: input.soul }),
+    onSuccess: (_, input) => {
+      toast.success(
+        t("Updated SOUL prompt for {name}", { name: targetDisplayName("agent", input.agentId) }),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["agent-identity", input.agentId] });
+      void queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to update member prompt")),
+  });
+
   const adoptWorkflowDraftMutation = useMutation({
     mutationFn: async (input: { workflowId: string; proposal: PendingProposalRow }) => {
       const def = input.proposal.payload as Record<string, unknown>;
@@ -293,10 +292,15 @@ export default function EvalsPage() {
       : allSuites.filter((suite) => suite.target.kind === kindFilter);
   const runs = runsQuery.data?.runs ?? [];
 
-  const catalogModels: Array<{ value: string; label: string }> = [];
+  const catalogModels: EvalCatalogModelOption[] = [];
   for (const p of modelsQuery.data?.providers ?? []) {
     for (const m of p.models) {
-      catalogModels.push({ value: `${p.id}/${m.id}`, label: `${p.name} · ${m.name}` });
+      if (m.available === false) continue;
+      catalogModels.push({
+        value: `${p.id}/${m.id}`,
+        label: `${p.name} · ${m.name}`,
+        supportsVision: Array.isArray(m.input) && m.input.includes("image"),
+      });
     }
   }
 
@@ -324,6 +328,23 @@ export default function EvalsPage() {
     if (ok) adoptModelMutation.mutate({ agentId, model });
   }
 
+  async function handleAdoptPrompt(agentId: string, soul: string) {
+    const name = targetDisplayName("agent", agentId);
+    const preview = soul.trim().slice(0, 180) + (soul.trim().length > 180 ? "…" : "");
+    const ok = await confirm({
+      title: t("Apply experimental prompt to member"),
+      description: t(
+        "Overwrite live SOUL.md of {name} with this experiment's prompt?\n\n{preview}",
+        {
+          name,
+          preview,
+        },
+      ),
+      confirmText: t("Apply prompt"),
+    });
+    if (ok) adoptPromptMutation.mutate({ agentId, soul });
+  }
+
   async function handleAdoptWorkflowDraft(workflowId: string, proposal: PendingProposalRow) {
     const ok = await confirm({
       title: t("Adopt workflow draft"),
@@ -341,11 +362,13 @@ export default function EvalsPage() {
     const passed = (run.summary?.passRate ?? 0) > 0;
     if (!passed) return null;
 
+    const buttons: React.ReactNode[] = [];
     if (run.targetKind === "agent" && run.modelRef) {
       const member = agents.find((a) => a.id === run.targetRef);
       if (member && member.model !== run.modelRef) {
-        return (
+        buttons.push(
           <Button
+            key="adopt-model"
             type="button"
             size="sm"
             disabled={adoptModelMutation.isPending}
@@ -353,16 +376,33 @@ export default function EvalsPage() {
           >
             <CheckCircle2 className="size-3.5" />
             {t("Apply model")}
-          </Button>
+          </Button>,
         );
       }
+    }
+
+    if (run.targetKind === "agent" && run.promptOverride) {
+      buttons.push(
+        <Button
+          key="adopt-prompt"
+          type="button"
+          size="sm"
+          variant={buttons.length > 0 ? "outline" : "default"}
+          disabled={adoptPromptMutation.isPending}
+          onClick={() => void handleAdoptPrompt(run.targetRef, run.promptOverride!)}
+        >
+          <CheckCircle2 className="size-3.5" />
+          {t("Apply prompt")}
+        </Button>,
+      );
     }
 
     if (run.targetKind === "workflow") {
       const pending = findPendingWorkflowProposal(run.targetRef);
       if (pending) {
-        return (
+        buttons.push(
           <Button
+            key="adopt-wf"
             type="button"
             size="sm"
             disabled={adoptWorkflowDraftMutation.isPending}
@@ -370,12 +410,12 @@ export default function EvalsPage() {
           >
             <CheckCircle2 className="size-3.5" />
             {t("Adopt workflow draft")}
-          </Button>
+          </Button>,
         );
       }
     }
 
-    return null;
+    return buttons.length > 0 ? buttons : null;
   }
 
   function openNewSuite() {
@@ -394,16 +434,18 @@ export default function EvalsPage() {
   }
 
   function openRunModal(suite: EvalSuiteRow) {
-    const hasDraft =
-      suite.target.kind === "workflow" && findPendingWorkflowProposal(suite.target.ref) !== null;
+    setRunSeedRun(null);
     setRunModalSuite(suite);
-    setRunUsePendingDraft(hasDraft);
-    setRunLabel(hasDraft ? "draft-check" : "");
-    setRunModel(suite.defaultModel ?? "__default__");
-    setRunTrials(String(suite.defaultTrials ?? 1));
-    setRunMaxCost(
-      suite.budget?.maxTotalCostUsd !== undefined ? String(suite.budget.maxTotalCostUsd) : "0.5",
-    );
+  }
+
+  function openTuneModal(run: EvalRunRow) {
+    const suite = allSuites.find((s) => s.id === run.suiteId);
+    if (!suite) {
+      toast.error(t("Suite not found"));
+      return;
+    }
+    setRunSeedRun(run);
+    setRunModalSuite(suite);
   }
 
   async function handleDeleteSuite(suite: EvalSuiteRow) {
@@ -595,8 +637,20 @@ export default function EvalsPage() {
                   {runs.map((r) => (
                     <PanelRow key={r.evalRunId}>
                       <PanelCell label={t("Experiment")}>
-                        <div className="font-medium text-(--ink-strong)">
-                          {r.label || r.suiteId}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-(--ink-strong)">
+                            {r.label || r.suiteId}
+                          </span>
+                          {r.promptOverride && (
+                            <span className="rounded-full border border-(--primary)/35 bg-(--primary)/10 px-1.5 py-0.5 font-mono text-[9px] text-(--primary)">
+                              Prompt
+                            </span>
+                          )}
+                          {r.reasoningEffort && (
+                            <span className="rounded-full border border-(--hairline) px-1.5 py-0.5 font-mono text-[9px] text-(--mute)">
+                              {r.reasoningEffort}
+                            </span>
+                          )}
                         </div>
                         <small className="block font-mono text-[10px] text-(--mute)">
                           {r.suiteId} · {r.evalRunId.slice(0, 10)}
@@ -639,25 +693,38 @@ export default function EvalsPage() {
                               {t("Cancel")}
                             </Button>
                           ) : (
-                            r.summary &&
-                            r.summary.passedTrials < r.summary.totalTrials && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  startMutation.mutate({
-                                    suiteId: r.suiteId,
-                                    label: `rerun-failed:${r.evalRunId.slice(0, 8)}`,
-                                    rerunFailedFrom: r.evalRunId,
-                                    trials: r.trials,
-                                    modelOverride: r.modelRef ?? undefined,
-                                  })
-                                }
-                              >
-                                <RotateCcw className="size-3.5" />
-                                {t("Rerun failed")}
+                            <>
+                              <Button size="sm" variant="outline" onClick={() => openTuneModal(r)}>
+                                <SlidersHorizontal className="size-3.5" />
+                                {t("Tune & rerun")}
                               </Button>
-                            )
+                              {r.summary && r.summary.passedTrials < r.summary.totalTrials && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    startMutation.mutate({
+                                      suiteId: r.suiteId,
+                                      label: `rerun-failed:${r.evalRunId.slice(0, 8)}`,
+                                      rerunFailedFrom: r.evalRunId,
+                                      trials: r.trials,
+                                      modelOverride: r.modelRef ?? undefined,
+                                      promptOverride: r.promptOverride ?? undefined,
+                                      reasoningEffort:
+                                        r.reasoningEffort === "none" ||
+                                        r.reasoningEffort === "low" ||
+                                        r.reasoningEffort === "high" ||
+                                        r.reasoningEffort === "max"
+                                          ? r.reasoningEffort
+                                          : undefined,
+                                    })
+                                  }
+                                >
+                                  <RotateCcw className="size-3.5" />
+                                  {t("Rerun failed")}
+                                </Button>
+                              )}
+                            </>
                           )}
                         </div>
                       </PanelCell>
@@ -702,6 +769,16 @@ export default function EvalsPage() {
                     allSuites.find((s) => s.id === detailQuery.data?.run.suiteId)?.cases.length
                   }
                 />
+                {detailQuery.data.run.promptOverride && (
+                  <details className="rounded-xl border border-(--primary)/25 bg-(--canvas-soft)/40 px-3.5 py-2.5 text-xs">
+                    <summary className="cursor-pointer font-mono text-[11px] text-(--primary)">
+                      {t("View experimental Prompt / SOUL override")}
+                    </summary>
+                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-(--ink)">
+                      {detailQuery.data.run.promptOverride}
+                    </pre>
+                  </details>
+                )}
                 <PanelTable
                   label={t("Case trials")}
                   columns={[t("Case"), t("Result"), t("Graders"), t("Duration"), t("Trace")]}
@@ -936,125 +1013,19 @@ export default function EvalsPage() {
         )}
       </PageBody>
 
-      {/* Start Eval Run Dialog */}
-      <Dialog open={runModalSuite !== null} onOpenChange={(o) => !o && setRunModalSuite(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("Run eval suite")}</DialogTitle>
-            <DialogDescription>
-              {runModalSuite ? `${runModalSuite.name} (${runModalSuite.cases.length} cases)` : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            {runModalDraft && (
-              <div className="rounded-[10px] border border-(--primary)/30 bg-(--primary)/8 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-(--ink-strong)">
-                    <Sparkles className="size-3.5 text-(--primary)" />
-                    {t("Pending workflow draft detected")}
-                  </span>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant={runUsePendingDraft ? "default" : "outline"}
-                    onClick={() => setRunUsePendingDraft((prev) => !prev)}
-                  >
-                    {runUsePendingDraft && <Check className="size-3" />}
-                    {t("Test draft")}
-                  </Button>
-                </div>
-                <p className="mt-1 text-[11px] text-(--mute)">
-                  {t("Runs the pending draft without overwriting the live workflow definition.")}
-                </p>
-              </div>
-            )}
-            <div>
-              <Label>{t("Experiment label")}</Label>
-              <Input
-                value={runLabel}
-                onChange={(e) => setRunLabel(e.target.value)}
-                placeholder="e.g. prompt-v2"
-              />
-            </div>
-            <div>
-              <Label>{t("Model override (optional)")}</Label>
-              {catalogModels.length > 0 ? (
-                <Select value={runModel} onValueChange={(v) => setRunModel(v ?? "__default__")}>
-                  <SelectTrigger size="sm" aria-label={t("Model override (optional)")}>
-                    <SelectValue
-                      render={(v) => {
-                        if (v === "__default__") return t("Use target default model");
-                        return catalogModels.find((m) => m.value === v)?.label ?? v;
-                      }}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__default__">{t("Use target default model")}</SelectItem>
-                    {catalogModels.map((m) => (
-                      <SelectItem key={m.value} value={m.value}>
-                        {m.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  value={runModel === "__default__" ? "" : runModel}
-                  onChange={(e) => setRunModel(e.target.value || "__default__")}
-                  placeholder="provider/model-id"
-                />
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>{t("Repeat per case")}</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={runTrials}
-                  onChange={(e) => setRunTrials(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label>{t("Max total cost ($)")}</Label>
-                <Input
-                  type="number"
-                  step="0.05"
-                  min={0.01}
-                  value={runMaxCost}
-                  onChange={(e) => setRunMaxCost(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRunModalSuite(null)}>
-              {t("Cancel")}
-            </Button>
-            <Button
-              disabled={!runModalSuite || startMutation.isPending}
-              onClick={() => {
-                if (!runModalSuite) return;
-                const trials = Math.max(1, Number.parseInt(runTrials, 10) || 1);
-                const cap = Number.parseFloat(runMaxCost);
-                startMutation.mutate({
-                  suiteId: runModalSuite.id,
-                  label: runLabel.trim() || undefined,
-                  modelOverride:
-                    runModel !== "__default__" && runModel.trim() ? runModel.trim() : undefined,
-                  proposalId: runUsePendingDraft && runModalDraft ? runModalDraft.id : undefined,
-                  trials,
-                  maxTotalCostUsd: Number.isFinite(cap) && cap > 0 ? cap : null,
-                });
-              }}
-            >
-              <Play className="size-3.5" />
-              {t("Start run")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <EvalExperimentDialog
+        suite={runModalSuite}
+        seedRun={runSeedRun}
+        agents={agents}
+        catalogModels={catalogModels}
+        pendingDraft={runModalDraft}
+        isPending={startMutation.isPending}
+        onClose={() => {
+          setRunModalSuite(null);
+          setRunSeedRun(null);
+        }}
+        onSubmit={(input) => startMutation.mutate(input)}
+      />
 
       <EvalSuiteEditorDialog
         open={editorOpen}

@@ -482,6 +482,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     db,
     ulid,
     agentSvc,
+    identityStore,
     agentRunPort,
     convPort,
     convSvc: conv.convSvc,

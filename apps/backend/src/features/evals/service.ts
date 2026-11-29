@@ -35,6 +35,8 @@ export interface EvalExecutionHooks {
     evalCase: EvalCase;
     trialIndex: number;
     modelOverride?: string;
+    promptOverride?: string;
+    reasoningEffort?: "none" | "low" | "high" | "max";
     workDir?: string;
   }) => Promise<EvalCaseExecutionResult>;
   /** Execute a `workflow` eval case trial through the real Workflow engine
@@ -154,6 +156,8 @@ export function createEvalService(deps: EvalServiceDeps) {
       concurrency: number;
       maxTotalCostUsd: number | null;
       modelOverride?: string;
+      promptOverride?: string;
+      reasoningEffort?: "none" | "low" | "high" | "max";
       proposalId?: string;
     },
   ): Promise<EvalRunRow> {
@@ -201,6 +205,8 @@ export function createEvalService(deps: EvalServiceDeps) {
                   evalCase: item.evalCase,
                   trialIndex: item.trialIndex,
                   modelOverride: opts.modelOverride ?? suite.defaultModel,
+                  promptOverride: opts.promptOverride,
+                  reasoningEffort: opts.reasoningEffort,
                   workDir,
                 });
 
@@ -354,6 +360,8 @@ export function createEvalService(deps: EvalServiceDeps) {
       opts?: {
         label?: string;
         modelOverride?: string;
+        promptOverride?: string;
+        reasoningEffort?: "none" | "low" | "high" | "max";
         proposalId?: string;
         trials?: number;
         concurrency?: number;
@@ -396,6 +404,10 @@ export function createEvalService(deps: EvalServiceDeps) {
           ? opts.maxTotalCostUsd
           : (suite.budget?.maxTotalCostUsd ?? null);
 
+      const cleanPromptOverride =
+        typeof opts?.promptOverride === "string" && opts.promptOverride.trim().length > 0
+          ? opts.promptOverride
+          : undefined;
       const evalRunId = ulid();
       const row = sqliteStore.createEvalRun({
         evalRunId,
@@ -405,6 +417,8 @@ export function createEvalService(deps: EvalServiceDeps) {
         targetKind: suite.target.kind,
         targetRef: suite.target.ref,
         modelRef: opts?.modelOverride ?? suite.defaultModel ?? null,
+        promptOverride: cleanPromptOverride ?? null,
+        reasoningEffort: opts?.reasoningEffort ?? null,
         trials,
         concurrency,
         maxTotalCostUsd,
@@ -415,6 +429,8 @@ export function createEvalService(deps: EvalServiceDeps) {
         concurrency,
         maxTotalCostUsd,
         modelOverride: opts?.modelOverride,
+        promptOverride: cleanPromptOverride,
+        reasoningEffort: opts?.reasoningEffort,
         proposalId: opts?.proposalId,
       }).finally(() => {
         inflightRuns.delete(evalRunId);

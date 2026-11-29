@@ -29,6 +29,8 @@ function toEvalRunRow(r: typeof schema.evalRun.$inferSelect): EvalRunRow {
     targetKind: r.targetKind as EvalRunRow["targetKind"],
     targetRef: r.targetRef,
     modelRef: r.modelRef,
+    promptOverride: r.promptOverride,
+    reasoningEffort: r.reasoningEffort,
     status: r.status as EvalRunStatus,
     trials: r.trials,
     concurrency: r.concurrency,
@@ -94,6 +96,8 @@ export class EvalSqliteStore {
     targetKind: "skill" | "workflow" | "agent";
     targetRef: string;
     modelRef?: string | null;
+    promptOverride?: string | null;
+    reasoningEffort?: string | null;
     trials: number;
     concurrency: number;
     maxTotalCostUsd?: number | null;
@@ -110,6 +114,8 @@ export class EvalSqliteStore {
         targetKind: input.targetKind,
         targetRef: input.targetRef,
         modelRef: input.modelRef ?? null,
+        promptOverride: input.promptOverride ?? null,
+        reasoningEffort: input.reasoningEffort ?? null,
         status: "running",
         trials: input.trials,
         concurrency: input.concurrency,

@@ -58,6 +58,10 @@ function extractFirstJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function toolNameMatches(observed: string, expected: string): boolean {
+  return observed === expected || observed.endsWith(`__${expected}`);
+}
+
 async function runSingleGrader(
   spec: GraderSpec,
   obs: TrialObservation,
@@ -84,7 +88,7 @@ async function runSingleGrader(
 
     case "tool_called": {
       const matches = obs.tools.filter((t) => {
-        if (t.toolName !== spec.toolName) return false;
+        if (!toolNameMatches(t.toolName, spec.toolName)) return false;
         if (spec.argsMatch && !t.inputText.includes(spec.argsMatch)) return false;
         return true;
       });
@@ -101,7 +105,7 @@ async function runSingleGrader(
     }
 
     case "tool_forbidden": {
-      const hits = obs.tools.filter((t) => t.toolName === spec.toolName);
+      const hits = obs.tools.filter((t) => toolNameMatches(t.toolName, spec.toolName));
       const passed = hits.length === 0;
       return {
         type: spec.type,

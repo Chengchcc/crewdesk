@@ -440,4 +440,92 @@ describe("ADR 0085 Evals & Feedback", () => {
     expect(settled[0]?.summary?.passRate).toBe(0.5);
     expect(settled[0]?.error).toBe("Interrupted by backend restart");
   });
+
+  test("startEvalRun persists and forwards promptOverride and reasoningEffort knobs + matches MCP-prefixed tool names", async () => {
+    const suiteStore = createFsEvalSuiteStore(suiteDir);
+    const sqliteStore = new EvalSqliteStore(db);
+    let seq = 0;
+    const seenKnobs: Array<{
+      modelOverride?: string;
+      promptOverride?: string;
+      reasoningEffort?: string;
+    }> = [];
+
+    const svc = createEvalService({
+      db,
+      suiteStore,
+      sqliteStore,
+      ulid: () => `kn-${++seq}`,
+      execution: {
+        runAgentCase: async ({ modelOverride, promptOverride, reasoningEffort }) => {
+          seenKnobs.push({ modelOverride, promptOverride, reasoningEffort });
+          return {
+            runId: "run-knob-1",
+            observation: {
+              input: "点登录一直转圈，帮我修一下",
+              outputText: "请问具体报错是什么？",
+              status: "completed",
+              error: null,
+              activeDurationMs: 4200,
+              toolCalls: 1,
+              inputTokens: 100,
+              outputTokens: 50,
+              cacheReadTokens: 0,
+              costUsd: 0.002,
+              skillsActivated: [],
+              tools: [
+                {
+                  toolName: "mcp__product-tools__ask_question",
+                  inputText: '{"questions":[{"id":"q1","question":"报错是什么"}]}',
+                  isError: false,
+                },
+              ],
+            },
+          };
+        },
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    svc.saveSuite("knob-suite", {
+      id: "knob-suite",
+      name: "Knob Test Suite",
+      target: { kind: "agent", ref: "default" },
+      cases: [
+        {
+          id: "c1",
+          name: "Clarify vague bug",
+          input: "点登录一直转圈，帮我修一下",
+          graders: [
+            { type: "tool_called", toolName: "ask_question", minCalls: 1 },
+            { type: "tool_forbidden", toolName: "dispatch" },
+          ],
+          budget: { maxDurationMs: 60_000, maxToolCalls: 8, maxCostUsd: 0.08 },
+        },
+      ],
+    });
+
+    const run = await svc.startEvalRun("knob-suite", {
+      label: "tight-prompt-flash",
+      modelOverride: "deepseek/deepseek-flash",
+      promptOverride: "Always ask clarifying questions before dispatching vague bugs.",
+      reasoningEffort: "low",
+      wait: true,
+    });
+    expect(run.status).toBe("completed");
+    expect(run.summary?.passRate).toBe(1);
+    expect(run.promptOverride).toBe(
+      "Always ask clarifying questions before dispatching vague bugs.",
+    );
+    expect(run.reasoningEffort).toBe("low");
+    expect(seenKnobs).toEqual([
+      {
+        modelOverride: "deepseek/deepseek-flash",
+        promptOverride: "Always ask clarifying questions before dispatching vague bugs.",
+        reasoningEffort: "low",
+      },
+    ]);
+  });
 });

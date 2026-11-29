@@ -320,6 +320,8 @@ export const api = {
     body?: {
       label?: string;
       modelOverride?: string;
+      promptOverride?: string;
+      reasoningEffort?: "none" | "low" | "high" | "max";
       proposalId?: string;
       trials?: number;
       concurrency?: number;
