@@ -272,4 +272,92 @@ describe("watching a conversation over AHP", () => {
         ?.todos,
     ).toEqual([{ id: "t1", text: "plan-step", status: "in_progress" }]);
   });
+
+  test("stops permanently on JSON-RPC -32008 (resource gone) without spinning", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lark-ahp-w-"));
+    const db: Database = openBindings("test-agent", dir);
+    let initCalls = 0;
+    let goneCalls = 0;
+    const handle = watchConversationOverAhp("deleted-conv", "chat-1", {
+      db,
+      backendUrl: "http://localhost",
+      backendAuthToken: null,
+      reconnectDelayMs: 10,
+      onSend: async () => {},
+      onGone: () => {
+        goneCalls++;
+      },
+      fetchTicket: async () => ({ ticket: "t-gone", wsBase: "ws://localhost" }),
+      transportFactory: () => ({}) as AhpTransport,
+      clientFactory: () => ({
+        connect: () => {},
+        initialize: async () => {
+          initCalls++;
+          const err = new Error("RPC error -32008: no such resource") as Error & { code: number };
+          err.code = -32008;
+          throw err;
+        },
+        subscribe: async () => {
+          throw new Error("unexpected subscribe");
+        },
+        attachSubscription: () =>
+          ({
+            [Symbol.asyncIterator]() {
+              return this;
+            },
+            next: async () => ({ done: true as const, value: undefined }),
+          }) as never,
+        shutdown: async () => {},
+      }),
+    });
+    await Bun.sleep(80);
+    handle.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+    expect(initCalls).toBe(1);
+    expect(goneCalls).toBe(1);
+  });
+
+  test("continues retrying on transient non--32008 errors", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lark-ahp-w-"));
+    const db: Database = openBindings("test-agent", dir);
+    let initCalls = 0;
+    let goneCalls = 0;
+    const handle = watchConversationOverAhp("flaky-conv", "chat-1", {
+      db,
+      backendUrl: "http://localhost",
+      backendAuthToken: null,
+      reconnectDelayMs: 10,
+      onSend: async () => {},
+      onGone: () => {
+        goneCalls++;
+      },
+      fetchTicket: async () => ({ ticket: "t-flaky", wsBase: "ws://localhost" }),
+      transportFactory: () => ({}) as AhpTransport,
+      clientFactory: () => ({
+        connect: () => {},
+        initialize: async () => {
+          initCalls++;
+          throw new Error("transient disconnect");
+        },
+        subscribe: async () => {
+          throw new Error("unexpected subscribe");
+        },
+        attachSubscription: () =>
+          ({
+            [Symbol.asyncIterator]() {
+              return this;
+            },
+            next: async () => ({ done: true as const, value: undefined }),
+          }) as never,
+        shutdown: async () => {},
+      }),
+    });
+    await Bun.sleep(60);
+    handle.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+    expect(initCalls).toBeGreaterThanOrEqual(2);
+    expect(goneCalls).toBe(0);
+  });
 });

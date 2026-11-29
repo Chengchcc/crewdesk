@@ -590,6 +590,11 @@ function ensureWatcher(conversationId: string, larkChatId: string) {
       if (!result.ok) throw new Error(result.error ?? "unknown lark image send error");
       console.log(`[lark-bot] image delivered into topic: ${filename} → ${result.messageId}`);
     },
+    onGone: () => {
+      if (watchers.get(conversationId) === handle) {
+        watchers.delete(conversationId);
+      }
+    },
   });
   watchers.set(conversationId, handle);
   console.log(`[lark-bot] AHP watcher started: ${conversationId} → ${larkChatId}`);

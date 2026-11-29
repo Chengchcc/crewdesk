@@ -30,6 +30,10 @@ export interface AhpWatcherDeps extends AhpDeliveryDeps {
     signal?: AbortSignal,
   ) => Promise<{ ticket: string; wsBase: string }>;
   readonly reconnectDelayMs?: number;
+  /** Called once when the backend reports the conversation no longer exists
+   *  (JSON-RPC -32008) and the watcher terminates permanently instead of
+   *  spinning in the reconnect loop. */
+  readonly onGone?: () => void;
 }
 
 export interface WatcherHandle {
@@ -38,6 +42,16 @@ export interface WatcherHandle {
 }
 
 const TICKET_TIMEOUT_MS = 10_000;
+const AHP_RESOURCE_NOT_FOUND = -32008;
+
+function isResourceGoneError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === AHP_RESOURCE_NOT_FOUND
+  );
+}
 
 export function watchConversationOverAhp(
   conversationId: string,
@@ -144,6 +158,14 @@ export function watchConversationOverAhp(
       try {
         await runOnce();
       } catch (err) {
+        if (isResourceGoneError(err)) {
+          closed = true;
+          console.warn(
+            `[ahp-watcher] ${conversationId}: conversation no longer exists (${AHP_RESOURCE_NOT_FOUND}); stopping watcher`,
+          );
+          deps.onGone?.();
+          break;
+        }
         if (!closed) console.error(`[ahp-watcher] ${conversationId}:`, err);
       }
       if (closed) break;
