@@ -357,4 +357,87 @@ describe("ADR 0085 Evals & Feedback", () => {
     expect(run.summary?.passRate).toBe(1);
     expect(seenProposalIds).toEqual(["prop-123"]);
   });
+
+  test("reconcileOrphanedRuns and cancelEvalRun settle zombie running rows with partial summary", () => {
+    const suiteStore = createFsEvalSuiteStore(suiteDir);
+    const sqliteStore = new EvalSqliteStore(db);
+    let seq = 0;
+
+    // Seed two orphaned running runs directly in SQLite (simulating a crashed prior process)
+    sqliteStore.createEvalRun({
+      evalRunId: "orphan-restart-1",
+      suiteId: "front-desk-routing",
+      suiteCommit: null,
+      targetKind: "agent",
+      targetRef: "default",
+      trials: 1,
+      concurrency: 2,
+    });
+    sqliteStore.recordCaseResult({
+      resultId: "res-1",
+      evalRunId: "orphan-restart-1",
+      caseId: "c1",
+      trialIndex: 0,
+      passed: true,
+      score: 1,
+      graderResults: [],
+      activeDurationMs: 1200,
+      costUsd: 0.01,
+      createdAt: Date.now() - 2000,
+    });
+    sqliteStore.recordCaseResult({
+      resultId: "res-2",
+      evalRunId: "orphan-restart-1",
+      caseId: "c2",
+      trialIndex: 0,
+      passed: false,
+      score: 0.5,
+      graderResults: [],
+      activeDurationMs: 4500,
+      costUsd: 0.02,
+      error: "backend disposed",
+      createdAt: Date.now() - 1000,
+    });
+
+    sqliteStore.createEvalRun({
+      evalRunId: "orphan-cancel-2",
+      suiteId: "front-desk-routing",
+      suiteCommit: null,
+      targetKind: "agent",
+      targetRef: "default",
+      trials: 1,
+      concurrency: 2,
+    });
+
+    const svc = createEvalService({
+      db,
+      suiteStore,
+      sqliteStore,
+      ulid: () => `or-${++seq}`,
+      execution: {
+        runAgentCase: async () => {
+          throw new Error("unused");
+        },
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    // Cancelling an orphaned run directly settles it to cancelled
+    const cancelled = svc.cancelEvalRun("orphan-cancel-2");
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.terminalAt).not.toBeNull();
+    expect(cancelled.error).toContain("orphaned");
+
+    // Startup reconciliation settles remaining orphaned runs to failed while keeping partial summary
+    const settled = svc.reconcileOrphanedRuns();
+    expect(settled).toHaveLength(1);
+    expect(settled[0]?.evalRunId).toBe("orphan-restart-1");
+    expect(settled[0]?.status).toBe("failed");
+    expect(settled[0]?.summary?.totalTrials).toBe(2);
+    expect(settled[0]?.summary?.passedTrials).toBe(1);
+    expect(settled[0]?.summary?.passRate).toBe(0.5);
+    expect(settled[0]?.error).toBe("Interrupted by backend restart");
+  });
 });

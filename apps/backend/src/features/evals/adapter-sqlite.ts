@@ -171,6 +171,16 @@ export class EvalSqliteStore {
     return q.all().map(toEvalRunRow);
   }
 
+  listRunningEvalRuns(): EvalRunRow[] {
+    return this.#d
+      .select()
+      .from(schema.evalRun)
+      .where(eq(schema.evalRun.status, "running"))
+      .orderBy(desc(schema.evalRun.createdAt))
+      .all()
+      .map(toEvalRunRow);
+  }
+
   recordCaseResult(input: {
     resultId: string;
     evalRunId: string;

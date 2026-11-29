@@ -17,6 +17,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  EvalDiffVisualSummary,
+  EvalExperimentsTrendChart,
+  EvalRunVisualSummary,
+} from "@/components/ops/EvalCharts";
 import { EvalSuiteEditorDialog } from "@/components/ops/EvalSuiteEditorDialog";
 import { PanelCell, PanelRow, PanelTable, StatusBadge } from "@/components/ops/kit";
 import { Page, PageBody, PageHeader } from "@/components/page";
@@ -162,6 +167,19 @@ export default function EvalsPage() {
     suiteId: suiteFilter === "__all__" ? undefined : suiteFilter,
     limit: 50,
   });
+  const autoExpandedRunRef = useRef(false);
+  useEffect(() => {
+    const list = runsQuery.data?.runs ?? [];
+    const first = list[0];
+    if (tab === "runs" && first && inspectRunId === null && !autoExpandedRunRef.current) {
+      autoExpandedRunRef.current = true;
+      setInspectRunId(first.evalRunId);
+    }
+    if (tab === "diff" && list.length >= 2 && !baselineId && !candidateId) {
+      setBaselineId(list[1]!.evalRunId);
+      setCandidateId(list[0]!.evalRunId);
+    }
+  }, [tab, runsQuery.data?.runs, inspectRunId, baselineId, candidateId]);
   const detailQuery = useQuery({
     ...evalRunDetailQuery(inspectRunId ?? ""),
     enabled: inspectRunId !== null,
@@ -557,91 +575,100 @@ export default function EvalsPage() {
                 description={t("Start an eval run from the Suites tab to record baseline metrics.")}
               />
             ) : (
-              <PanelTable
-                label={t("Eval experiments")}
-                columns={[
-                  t("Experiment"),
-                  t("Status"),
-                  t("Pass rate"),
-                  t("P95 latency"),
-                  t("Cost"),
-                  t("Actions"),
-                ]}
-              >
-                {runs.map((r) => (
-                  <PanelRow key={r.evalRunId}>
-                    <PanelCell label={t("Experiment")}>
-                      <div className="font-medium text-(--ink-strong)">{r.label || r.suiteId}</div>
-                      <small className="block font-mono text-[10px] text-(--mute)">
-                        {r.suiteId} · {r.evalRunId.slice(0, 10)}
-                        {r.trials > 1 ? ` · k=${r.trials}` : ""}
-                        {r.modelRef ? ` · ${r.modelRef}` : ""} ·{" "}
-                        {new Date(r.createdAt).toLocaleString()}
-                      </small>
-                    </PanelCell>
-                    <PanelCell label={t("Status")}>
-                      <StatusBadge look={evalStatusLook(r.status)} />
-                    </PanelCell>
-                    <PanelCell label={t("Pass rate")} className="font-mono tabular-nums">
-                      {fmtPassSummary(r)}
-                    </PanelCell>
-                    <PanelCell label={t("P95 latency")} className="font-mono tabular-nums">
-                      {r.summary?.p95DurationMs != null
-                        ? formatDurationMs(r.summary.p95DurationMs)
-                        : "—"}
-                    </PanelCell>
-                    <PanelCell label={t("Cost")} className="font-mono tabular-nums">
-                      {r.summary ? `$${r.summary.totalCostUsd.toFixed(4)}` : "—"}
-                    </PanelCell>
-                    <PanelCell label={t("Actions")}>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant={inspectRunId === r.evalRunId ? "default" : "outline"}
-                          onClick={() =>
-                            setInspectRunId(inspectRunId === r.evalRunId ? null : r.evalRunId)
-                          }
-                        >
-                          {t("Cases")}
-                        </Button>
-                        {r.status === "running" ? (
+              <>
+                <EvalExperimentsTrendChart
+                  runs={runs}
+                  selectedRunId={inspectRunId}
+                  onSelectRun={(id) => setInspectRunId(id)}
+                />
+                <PanelTable
+                  label={t("Eval experiments")}
+                  columns={[
+                    t("Experiment"),
+                    t("Status"),
+                    t("Pass rate"),
+                    t("P95 latency"),
+                    t("Cost"),
+                    t("Actions"),
+                  ]}
+                >
+                  {runs.map((r) => (
+                    <PanelRow key={r.evalRunId}>
+                      <PanelCell label={t("Experiment")}>
+                        <div className="font-medium text-(--ink-strong)">
+                          {r.label || r.suiteId}
+                        </div>
+                        <small className="block font-mono text-[10px] text-(--mute)">
+                          {r.suiteId} · {r.evalRunId.slice(0, 10)}
+                          {r.trials > 1 ? ` · k=${r.trials}` : ""}
+                          {r.modelRef ? ` · ${r.modelRef}` : ""} ·{" "}
+                          {new Date(r.createdAt).toLocaleString()}
+                        </small>
+                      </PanelCell>
+                      <PanelCell label={t("Status")}>
+                        <StatusBadge look={evalStatusLook(r.status)} />
+                      </PanelCell>
+                      <PanelCell label={t("Pass rate")} className="font-mono tabular-nums">
+                        {fmtPassSummary(r)}
+                      </PanelCell>
+                      <PanelCell label={t("P95 latency")} className="font-mono tabular-nums">
+                        {r.summary?.p95DurationMs != null
+                          ? formatDurationMs(r.summary.p95DurationMs)
+                          : "—"}
+                      </PanelCell>
+                      <PanelCell label={t("Cost")} className="font-mono tabular-nums">
+                        {r.summary ? `$${r.summary.totalCostUsd.toFixed(4)}` : "—"}
+                      </PanelCell>
+                      <PanelCell label={t("Actions")}>
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Button
                             size="sm"
-                            variant="destructive"
-                            onClick={() => cancelMutation.mutate(r.evalRunId)}
+                            variant={inspectRunId === r.evalRunId ? "default" : "outline"}
+                            onClick={() =>
+                              setInspectRunId(inspectRunId === r.evalRunId ? null : r.evalRunId)
+                            }
                           >
-                            {t("Cancel")}
+                            {t("Cases")}
                           </Button>
-                        ) : (
-                          r.summary &&
-                          r.summary.passedTrials < r.summary.totalTrials && (
+                          {r.status === "running" ? (
                             <Button
                               size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                startMutation.mutate({
-                                  suiteId: r.suiteId,
-                                  label: `rerun-failed:${r.evalRunId.slice(0, 8)}`,
-                                  rerunFailedFrom: r.evalRunId,
-                                  trials: r.trials,
-                                  modelOverride: r.modelRef ?? undefined,
-                                })
-                              }
+                              variant="destructive"
+                              onClick={() => cancelMutation.mutate(r.evalRunId)}
                             >
-                              <RotateCcw className="size-3.5" />
-                              {t("Rerun failed")}
+                              {t("Cancel")}
                             </Button>
-                          )
-                        )}
-                      </div>
-                    </PanelCell>
-                  </PanelRow>
-                ))}
-              </PanelTable>
+                          ) : (
+                            r.summary &&
+                            r.summary.passedTrials < r.summary.totalTrials && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  startMutation.mutate({
+                                    suiteId: r.suiteId,
+                                    label: `rerun-failed:${r.evalRunId.slice(0, 8)}`,
+                                    rerunFailedFrom: r.evalRunId,
+                                    trials: r.trials,
+                                    modelOverride: r.modelRef ?? undefined,
+                                  })
+                                }
+                              >
+                                <RotateCcw className="size-3.5" />
+                                {t("Rerun failed")}
+                              </Button>
+                            )
+                          )}
+                        </div>
+                      </PanelCell>
+                    </PanelRow>
+                  ))}
+                </PanelTable>
+              </>
             )}
 
             {inspectRunId && detailQuery.data && (
-              <section className="space-y-3 rounded-2xl border border-(--hairline) bg-(--panel) p-5">
+              <section className="space-y-4 rounded-2xl border border-(--hairline) bg-(--panel) p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-mono text-[11px] uppercase tracking-kicker text-(--primary)">
                     {t("Case results")} ·{" "}
@@ -669,6 +696,12 @@ export default function EvalsPage() {
                     </Link>
                   </div>
                 </div>
+                <EvalRunVisualSummary
+                  detail={detailQuery.data}
+                  expectedCases={
+                    allSuites.find((s) => s.id === detailQuery.data?.run.suiteId)?.cases.length
+                  }
+                />
                 <PanelTable
                   label={t("Case trials")}
                   columns={[t("Case"), t("Result"), t("Graders"), t("Duration"), t("Trace")]}
@@ -845,6 +878,8 @@ export default function EvalsPage() {
                     </div>
                   </div>
                 </div>
+
+                <EvalDiffVisualSummary diff={diffQuery.data} />
 
                 <PanelTable
                   label={t("Case-by-case diff")}

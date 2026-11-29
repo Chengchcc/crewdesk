@@ -428,8 +428,42 @@ export function createEvalService(deps: EvalServiceDeps) {
       const existing = sqliteStore.getEvalRun(evalRunId);
       if (!existing) throw new NotFoundError("EvalRun", evalRunId);
       if (existing.status !== "running") return existing;
+      if (!inflightRuns.has(evalRunId)) {
+        // Orphaned run left behind by a previous process: settle it directly in SQLite
+        // using whatever case results already completed so Cancel never hangs forever.
+        const persisted = sqliteStore.listCaseResults(evalRunId);
+        const summary = summarizeEvalResults(persisted);
+        return (
+          sqliteStore.finishEvalRun({
+            evalRunId,
+            status: "cancelled",
+            summary,
+            error: "Cancelled (orphaned run)",
+          }) ?? existing
+        );
+      }
       cancelledRuns.add(evalRunId);
       return existing;
+    },
+
+    /** Startup crash-recovery: settle any `running` eval runs left behind by a
+     *  previous backend process, preserving the summary of completed case trials. */
+    reconcileOrphanedRuns(reason = "Interrupted by backend restart"): EvalRunRow[] {
+      const running = sqliteStore.listRunningEvalRuns();
+      const settled: EvalRunRow[] = [];
+      for (const row of running) {
+        if (inflightRuns.has(row.evalRunId)) continue;
+        const persisted = sqliteStore.listCaseResults(row.evalRunId);
+        const summary = summarizeEvalResults(persisted);
+        const updated = sqliteStore.finishEvalRun({
+          evalRunId: row.evalRunId,
+          status: "failed",
+          summary,
+          error: reason,
+        });
+        if (updated) settled.push(updated);
+      }
+      return settled;
     },
 
     listEvalRuns(filter?: {

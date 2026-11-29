@@ -352,5 +352,12 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
     },
   });
 
+  const reconciled = evalSvc.reconcileOrphanedRuns();
+  if (reconciled.length > 0) {
+    console.warn(
+      `[evals] reconciled ${reconciled.length} orphaned running eval run(s) after restart`,
+    );
+  }
+
   return { evalSvc };
 }
