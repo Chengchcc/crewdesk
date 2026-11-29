@@ -59,6 +59,8 @@ export function createConversationFeature(input: {
   resolveLedgerMessage?: LedgerMessageResolver["resolveMessage"];
   /** ADR 0080: the real config revision frozen on each run. */
   configRevisionOf?: ConversationServiceDeps["configRevisionOf"];
+  /** Offloads inline base64 image attachments to durable artifact storage. */
+  uploadImageAttachment?: ConversationServiceDeps["uploadImageAttachment"];
 }): ConversationFeature {
   const {
     convPort,
@@ -77,6 +79,7 @@ export function createConversationFeature(input: {
     summarize,
     resolveLedgerMessage,
     configRevisionOf,
+    uploadImageAttachment,
   } = input;
 
   const convSvc = createConversationService({
@@ -95,6 +98,7 @@ export function createConversationFeature(input: {
     resolveLedgerMessage,
     idGen: ulid,
     ...(configRevisionOf ? { configRevisionOf } : {}),
+    ...(uploadImageAttachment ? { uploadImageAttachment } : {}),
     resolveDefaultModel: async (agentId): Promise<BackendModelRef> => {
       return agentModelRef(await agentSvc.getById(agentId));
     },

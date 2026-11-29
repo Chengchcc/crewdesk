@@ -38,11 +38,12 @@ const COMPOSER_MAX_H = 180;
 
 const REF_KIND_LABELS: Record<ReferenceKind, string> = {
   artifact: "Ref kind: artifact",
-  wiki: "Ref kind: wiki",
-  workflow: "Ref kind: workflow",
-  project: "Ref kind: project",
   requirement: "Ref kind: requirement",
-  conversation: "Ref kind: conversation",
+  workflow: "Ref kind: workflow",
+  wiki: "Ref kind: wiki",
+  project: "Ref kind: project",
+  chat: "Ref kind: chat",
+  agent: "Ref kind: agent",
 };
 
 /** One row of the `/` picker: a client command, or a skill the agent can load. */

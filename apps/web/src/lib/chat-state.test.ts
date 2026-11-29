@@ -674,7 +674,7 @@ describe("settled tool calls and reasoning in history", () => {
     );
   });
 
-  test("preserves image-only and text+image user messages from _meta.images", () => {
+  test("preserves image-only, artifact-url, and text+image user messages from _meta.images", () => {
     const items = itemsFromChatState(
       state([
         {
@@ -686,7 +686,10 @@ describe("settled tool calls and reasoning in history", () => {
             _meta: {
               messageId: "m-img-1",
               seq: 1,
-              images: [{ mediaType: "image/png", base64: "aWNn" }],
+              images: [
+                { mediaType: "image/png", base64: "aWNn" },
+                { mediaType: "image/png", url: "artifacts://attachments/pic.png" },
+              ],
             },
           } as never,
           responseParts: [],
@@ -699,6 +702,7 @@ describe("settled tool calls and reasoning in history", () => {
     const first = items[0];
     expect(first?.kind === "message" ? first.content.blocks : null).toEqual([
       { type: "image", mediaType: "image/png", base64: "aWNn" },
+      { type: "image", mediaType: "image/png", base64: "", url: "artifacts://attachments/pic.png" },
     ]);
   });
 });

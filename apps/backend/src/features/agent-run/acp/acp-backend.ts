@@ -88,7 +88,7 @@ function promptBlocksOf(message: Message): Array<
   for (const block of message.blocks ?? []) {
     if (block.type === "text" && typeof block.text === "string") {
       out.push({ type: "text", text: block.text });
-    } else if (block.type === "image") {
+    } else if (block.type === "image" && block.base64.length > 0) {
       out.push({ type: "image", data: block.base64, mimeType: block.mediaType });
     }
   }

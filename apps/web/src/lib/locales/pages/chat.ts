@@ -155,5 +155,6 @@ export const chatZh: Record<string, string> = {
   "Ref kind: workflow": "工作流",
   "Ref kind: project": "项目",
   "Ref kind: requirement": "需求",
-  "Ref kind: conversation": "会话",
+  "Ref kind: chat": "会话",
+  "Ref kind: agent": "成员",
 };

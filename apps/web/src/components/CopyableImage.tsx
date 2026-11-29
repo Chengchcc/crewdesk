@@ -7,20 +7,28 @@ import { copyDataImageToClipboard } from "@/components/composer-media";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
+export function artifactRawImageHref(artifactUrl: string): string {
+  return `/api/bff/api/artifacts/raw?url=${encodeURIComponent(artifactUrl)}`;
+}
+
 export function CopyableImage({
   mediaType,
   base64,
+  url,
   alt = "attached",
 }: {
   mediaType: string;
   base64: string;
+  url?: string;
   alt?: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const rawHref = url ? artifactRawImageHref(url) : undefined;
+  const src = rawHref ?? `data:${mediaType};base64,${base64}`;
 
   const handleCopy = async () => {
     try {
-      await copyDataImageToClipboard(mediaType, base64);
+      await copyDataImageToClipboard(mediaType, base64, rawHref);
       setCopied(true);
       toast.success(t("Image copied"));
       setTimeout(() => setCopied(false), 1800);
@@ -31,10 +39,12 @@ export function CopyableImage({
 
   return (
     <div className="group/img relative my-1 inline-block max-w-full">
-      {/* biome-ignore lint/performance/noImgElement: data: URI — next/image cannot optimize inline base64 */}
+      {/* biome-ignore lint/performance/noImgElement: artifact raw binary or inline data URI */}
       <img
-        src={`data:${mediaType};base64,${base64}`}
+        src={src}
         alt={alt}
+        title={url}
+        data-artifact-url={url}
         className="max-h-80 rounded-md border border-(--hairline)"
       />
       <Button

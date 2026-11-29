@@ -1,3 +1,4 @@
+import { formatResourceUri, parseResourceUri, unwrapResourceId } from "@chengchenccc/api-contract";
 import type {
   AskQuestionInput,
   AskQuestionItem,
@@ -582,7 +583,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     _run: AgentRun,
     input: ProductToolCallInput,
   ): Promise<ProductToolCallResult> {
-    const url = String(input.args.url ?? "");
+    const raw = String(input.args.url ?? "");
+    const url = raw ? unwrapResourceId("artifact", raw) : "";
     if (!url) throw new ProductToolRejectedError("artifact_download requires url");
     const a = await deps.artifactService.download(url);
     return {
@@ -840,7 +842,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
 
   function wikiRead(args: Record<string, unknown>): ProductToolCallResult {
     const wiki = requireWiki();
-    const path = typeof args.path === "string" ? args.path.trim() : "";
+    const rawPath = typeof args.path === "string" ? args.path.trim() : "";
+    const path = rawPath ? unwrapResourceId("wiki", rawPath) : "";
     if (path === "") throw new ProductToolRejectedError("wiki_read needs a page path");
     const page = wiki.read(path);
     if (page === null) throw new ProductToolRejectedError(`no wiki page at ${path}`);
@@ -957,7 +960,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
   }
 
   async function projectDetail(args: Record<string, unknown>): Promise<ProductToolCallResult> {
-    const ref = typeof args.project === "string" ? args.project.trim() : "";
+    const rawRef = typeof args.project === "string" ? args.project.trim() : "";
+    const ref = rawRef ? unwrapResourceId("project", rawRef) : "";
     if (ref === "") throw new ProductToolRejectedError("project_detail needs a project id or name");
     if (deps.projects?.detail === undefined) {
       throw new ProductToolRejectedError("project details are not available in this deployment");
@@ -1203,7 +1207,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
         "requirement tracking is not available in this deployment",
       );
     }
-    const id = typeof args.requirement_id === "string" ? args.requirement_id.trim() : "";
+    const rawId = typeof args.requirement_id === "string" ? args.requirement_id.trim() : "";
+    const id = rawId ? unwrapResourceId("requirement", rawId) : "";
     if (id !== "") return { content: JSON.stringify(deps.requirements.get(id)) };
     const includeClosed = args.include_closed === true;
     return { content: JSON.stringify(deps.requirements.list(includeClosed)) };
@@ -1784,6 +1789,91 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     return { content: result };
   }
 
+  async function resourceRead(
+    _run: AgentRun,
+    input: ProductToolCallInput,
+  ): Promise<ProductToolCallResult> {
+    const rawUri = typeof input.args.uri === "string" ? input.args.uri.trim() : "";
+    if (!rawUri) throw new ProductToolRejectedError("resource_read requires uri");
+    const ref = parseResourceUri(rawUri);
+    if (!ref) {
+      throw new ProductToolRejectedError(
+        `invalid resource URI: ${rawUri}. Expected artifacts://, requirement://, workflow://, wiki://, project://, chat://, or agent://`,
+      );
+    }
+    const canonical = formatResourceUri(ref);
+    switch (ref.kind) {
+      case "artifact": {
+        const baseUrl = formatResourceUri({
+          kind: "artifact",
+          folder: ref.folder,
+          filename: ref.filename,
+        });
+        const a = await deps.artifactService.download(baseUrl);
+        let content = a.content;
+        if (ref.lines && a.encoding === "utf8") {
+          const allLines = a.content.split("\n");
+          const start = Math.max(0, ref.lines.start - 1);
+          const end = ref.lines.end ?? ref.lines.start;
+          content = allLines.slice(start, end).join("\n");
+        }
+        return {
+          content: JSON.stringify({
+            uri: canonical,
+            kind: "artifact",
+            mimeType: a.mimeType,
+            encoding: a.encoding,
+            size: a.size,
+            content,
+          }),
+        };
+      }
+      case "requirement":
+        return requirementQuery({ requirement_id: ref.requirementId });
+      case "workflow": {
+        if (!deps.workflows) {
+          throw new ProductToolRejectedError("workflows are not enabled in this deployment");
+        }
+        const data = ref.executionId
+          ? await deps.workflows.status({ executionId: ref.executionId })
+          : await deps.workflows.read(ref.workflowId);
+        return { content: JSON.stringify({ uri: canonical, kind: "workflow", data }) };
+      }
+      case "wiki":
+        return wikiRead({ path: ref.path });
+      case "project":
+        return projectDetail({ project: ref.projectId });
+      case "chat": {
+        const entries = conversationPort.getLedgerEntries(ref.conversationId);
+        const visible = visibleMessages(entries);
+        const sliced = ref.seq
+          ? visible.filter(
+              (m) => m.seq >= ref.seq!.start && m.seq <= (ref.seq!.end ?? ref.seq!.start),
+            )
+          : visible.slice(-20);
+        return {
+          content: JSON.stringify({
+            uri: canonical,
+            kind: "chat",
+            conversationId: ref.conversationId,
+            messages: sliced,
+          }),
+        };
+      }
+      case "agent": {
+        if (!deps.listTeam) {
+          throw new ProductToolRejectedError("agent directory is not available in this deployment");
+        }
+        const team = await deps.listTeam();
+        const found = team.find((m) => m.id === ref.agentId);
+        if (!found) {
+          throw new ProductToolRejectedError(`unknown agent: ${ref.agentId}`);
+        }
+        return { content: JSON.stringify({ uri: canonical, kind: "agent", agent: found }) };
+      }
+    }
+  }
+
   /** ADR 0048 team_list: read-only roster with capability cards — the
    *  discovery surface a dispatching agent reads to pick a worker. */
   async function teamList(): Promise<ProductToolCallResult> {
@@ -1901,8 +1991,9 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           if (!deps.workflows) {
             throw new ProductToolRejectedError("workflow_read is not enabled in this deployment");
           }
-          const workflowId =
+          const rawWorkflowId =
             typeof input.args.workflowId === "string" ? input.args.workflowId.trim() : "";
+          const workflowId = rawWorkflowId ? unwrapResourceId("workflow", rawWorkflowId) : "";
           if (!workflowId) throw new ProductToolRejectedError("workflow_read requires workflowId");
           const result = await deps.workflows.read(workflowId);
           return { content: JSON.stringify(result) };
@@ -1957,8 +2048,9 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           if (!deps.workflows) {
             throw new ProductToolRejectedError("workflow_run is not enabled in this deployment");
           }
-          const workflowId =
+          const rawWorkflowId =
             typeof input.args.workflowId === "string" ? input.args.workflowId.trim() : "";
+          const workflowId = rawWorkflowId ? unwrapResourceId("workflow", rawWorkflowId) : "";
           if (!workflowId) throw new ProductToolRejectedError("workflow_run requires workflowId");
           const rawInput = input.args.input;
           const wfInput =
@@ -1988,14 +2080,19 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           if (!deps.workflows) {
             throw new ProductToolRejectedError("workflow_status is not enabled in this deployment");
           }
-          const executionId =
+          let executionId =
             typeof input.args.executionId === "string" && input.args.executionId.trim()
               ? input.args.executionId.trim()
               : undefined;
-          const workflowId =
+          const rawWf =
             typeof input.args.workflowId === "string" && input.args.workflowId.trim()
               ? input.args.workflowId.trim()
               : undefined;
+          const parsedWf = rawWf ? parseResourceUri(rawWf) : null;
+          const workflowId = parsedWf?.kind === "workflow" ? parsedWf.workflowId : rawWf;
+          if (!executionId && parsedWf?.kind === "workflow" && parsedWf.executionId) {
+            executionId = parsedWf.executionId;
+          }
           const result = await deps.workflows.status({
             ...(executionId ? { executionId } : {}),
             ...(workflowId ? { workflowId } : {}),
@@ -2018,6 +2115,9 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           });
           return { content: JSON.stringify(result) };
         }
+
+        case "resource_read":
+          return resourceRead(run, input);
 
         default:
           throw new ProductToolRejectedError(`tool ${input.tool} is not supported`);

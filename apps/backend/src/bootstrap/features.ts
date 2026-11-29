@@ -317,6 +317,25 @@ export async function installFeatures(services: BackendServices): Promise<Instal
       });
     },
     contextService: contextSvc,
+    uploadImageAttachment: async ({ conversationId, mediaType, base64 }) => {
+      const ext =
+        mediaType === "image/jpeg"
+          ? "jpg"
+          : mediaType === "image/gif"
+            ? "gif"
+            : mediaType === "image/webp"
+              ? "webp"
+              : "png";
+      const safeConv = conversationId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "chat";
+      const uploaded = await artifactService.upload({
+        folder: "attachments",
+        filename: `${safeConv}-${ulid().slice(-10)}.${ext}`,
+        content: base64,
+        encoding: "base64",
+        source: { conversationId },
+      });
+      return { url: uploaded.url };
+    },
     answerPendingTextAsk: async (conversationId, text) => {
       if (!productToolsRef) return false;
       const ask = await productToolsRef.pendingTextAskForConversation(conversationId);

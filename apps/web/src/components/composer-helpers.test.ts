@@ -78,19 +78,19 @@ describe("composer-references", () => {
     },
     {
       kind: "wiki",
-      value: "wiki:decisions/auth.md",
+      value: "wiki://decisions/auth.md",
       label: "Auth decision",
       detail: "decisions/auth.md",
     },
     {
       kind: "workflow",
-      value: "workflow:artifact-gc",
+      value: "workflow://artifact-gc",
       label: "Weekly artifact GC",
       detail: "artifact-gc",
     },
     {
       kind: "project",
-      value: "project:proj-1",
+      value: "project://proj-1",
       label: "My Agent Team",
       detail: "https://github.com/org/repo",
     },
@@ -99,13 +99,13 @@ describe("composer-references", () => {
   test("filters by category and substring across value, label, and detail", () => {
     expect(filterReferences(sample, "", "artifact")).toHaveLength(1);
     expect(filterReferences(sample, "gc", "all").map((r) => r.value)).toEqual([
-      "workflow:artifact-gc",
+      "workflow://artifact-gc",
     ]);
     expect(filterReferences(sample, "github.com", "all").map((r) => r.value)).toEqual([
-      "project:proj-1",
+      "project://proj-1",
     ]);
     expect(filterReferences(sample, "wiki", "all").map((r) => r.value)).toEqual([
-      "wiki:decisions/auth.md",
+      "wiki://decisions/auth.md",
     ]);
   });
 
@@ -125,7 +125,7 @@ describe("composer-references", () => {
     expect(atEnd.nextText).toBe("check artifacts://reports/q1.md ");
     expect(atEnd.nextCursor).toBe(atEnd.nextText.length);
 
-    const onEmpty = applyReferenceInsertion("", 0, "wiki:decisions/auth.md", false);
-    expect(onEmpty.nextText).toBe("wiki:decisions/auth.md ");
+    const onEmpty = applyReferenceInsertion("", 0, "wiki://decisions/auth.md", false);
+    expect(onEmpty.nextText).toBe("wiki://decisions/auth.md ");
   });
 });

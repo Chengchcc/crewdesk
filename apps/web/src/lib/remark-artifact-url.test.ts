@@ -86,4 +86,19 @@ describe("remarkArtifactUrls", () => {
     expect(() => transform({ type: "break" })).not.toThrow();
     expect(transform({ type: "thematicBreak" }).children).toBeUndefined();
   });
+
+  test("converts all CrewDesk domain URIs and normalizes aliases", () => {
+    const kids = transform(
+      para(
+        "see requirement://req-1\u3001wf://artifact-gc/runs/e1 and wiki://decisions/auth.md plus chat://c1#seq=9\u3002",
+      ),
+    ).children!;
+    const links = kids.filter((c) => c.type === "link");
+    expect(links.map((l) => l.url)).toEqual([
+      "requirement://req-1",
+      "workflow://artifact-gc/runs/e1",
+      "wiki://decisions/auth.md",
+      "chat://c1#seq=9",
+    ]);
+  });
 });

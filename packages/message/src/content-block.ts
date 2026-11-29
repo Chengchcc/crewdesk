@@ -25,12 +25,15 @@ export interface ToolUseBlock {
   input: unknown;
 }
 
-/** Vision input (Anthropic base64 shape). Rides user messages (pasted
- * images) and tool results (read_image). */
+/** Vision input (Anthropic base64 shape or durable `artifacts://` reference).
+ *  Rides user messages (uploaded/pasted images) and tool results (read_image). */
 export interface ImageBlock {
   type: "image";
   mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+  /** Inline base64 bytes (empty string when stored externally via `url`). */
   base64: string;
+  /** Durable `artifacts://...` URL when image bytes are offloaded to artifact storage. */
+  url?: string;
 }
 
 export interface ToolResultBlock {

@@ -14,6 +14,7 @@ export interface BlockLike {
   text?: string;
   base64?: string;
   mediaType?: string;
+  url?: string;
 }
 /** Strip model-facing <system-reminder> blocks (TTSR tool reminders,
  * tool-failure reminders) from tool result content for display. The raw
@@ -88,8 +89,20 @@ export function renderContentBlocks(
         </div>
       );
     }
-    if (block.type === "image" && typeof block.base64 === "string" && block.mediaType) {
-      return <CopyableImage key={`img-${i}`} mediaType={block.mediaType} base64={block.base64} />;
+    if (
+      block.type === "image" &&
+      block.mediaType &&
+      ((typeof block.url === "string" && block.url.length > 0) ||
+        (typeof block.base64 === "string" && block.base64.length > 0))
+    ) {
+      return (
+        <CopyableImage
+          key={`img-${i}`}
+          mediaType={block.mediaType}
+          base64={block.base64 ?? ""}
+          url={block.url}
+        />
+      );
     }
     return null;
   });

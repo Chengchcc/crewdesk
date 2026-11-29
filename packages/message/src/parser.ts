@@ -24,7 +24,8 @@ export const ToolUseBlockSchema = z.object({
 export const ImageBlockSchema = z.object({
   type: z.literal("image"),
   mediaType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
-  base64: z.string().min(1),
+  base64: z.string().default(""),
+  url: z.string().min(1).optional(),
 });
 
 export const ToolResultBlockSchema = z.object({

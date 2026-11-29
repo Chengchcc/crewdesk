@@ -69,6 +69,7 @@ describe("product-tools dispatch (the rail-neutral half)", () => {
       "workflow_run",
       "workflow_status",
       "workflow_cancel",
+      "resource_read",
     ]);
     for (const tool of tools) {
       expect(typeof tool.description).toBe("string");

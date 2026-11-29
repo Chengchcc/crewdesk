@@ -149,18 +149,10 @@ export async function readImageToAttachment(
   }
 }
 
-/** Convert base64 image data to a PNG Blob suitable for navigator.clipboard.write(). */
-async function dataImageToPngBlob(mediaType: string, base64: string): Promise<Blob> {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const normalized = normalizeImageMime(mediaType);
-  const rawBlob = new Blob([bytes], { type: normalized });
+/** Convert an image Blob (any browser-decodable format) to PNG Blob for ClipboardItem. */
+async function blobToPngBlob(rawBlob: Blob, mediaType: string): Promise<Blob> {
+  const normalized = normalizeImageMime(mediaType || rawBlob.type);
   if (normalized === "image/png") return rawBlob;
-
-  // ClipboardItem requires image/png across Chromium/Safari/Firefox.
   const pngDataUrl = await transcodeToPngDataUrl(rawBlob);
   const comma = pngDataUrl.indexOf(",");
   if (comma < 0) return rawBlob;
@@ -172,8 +164,23 @@ async function dataImageToPngBlob(mediaType: string, base64: string): Promise<Bl
   return new Blob([pngBytes], { type: "image/png" });
 }
 
-/** Copy an inline base64 image directly to the OS clipboard as image/png. */
-export async function copyDataImageToClipboard(mediaType: string, base64: string): Promise<void> {
+/** Convert base64 image data to a PNG Blob suitable for navigator.clipboard.write(). */
+async function dataImageToPngBlob(mediaType: string, base64: string): Promise<Blob> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const normalized = normalizeImageMime(mediaType);
+  return blobToPngBlob(new Blob([bytes], { type: normalized }), normalized);
+}
+
+/** Copy an inline base64 or artifact-backed image directly to the OS clipboard as image/png. */
+export async function copyDataImageToClipboard(
+  mediaType: string,
+  base64: string,
+  artifactRawHref?: string,
+): Promise<void> {
   if (
     typeof navigator === "undefined" ||
     !navigator.clipboard ||
@@ -182,6 +189,14 @@ export async function copyDataImageToClipboard(mediaType: string, base64: string
   ) {
     throw new Error("Clipboard image write is not supported in this browser context");
   }
-  const pngBlob = await dataImageToPngBlob(mediaType, base64);
+  let pngBlob: Blob;
+  if (artifactRawHref && !base64) {
+    const resp = await fetch(artifactRawHref, { credentials: "include" });
+    if (!resp.ok) throw new Error(`Failed to fetch image: ${resp.status}`);
+    const rawBlob = await resp.blob();
+    pngBlob = await blobToPngBlob(rawBlob, mediaType);
+  } else {
+    pngBlob = await dataImageToPngBlob(mediaType, base64);
+  }
   await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
 }

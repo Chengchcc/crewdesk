@@ -56,6 +56,35 @@ export function artifactRoutes(service: ArtifactService) {
       },
     )
     .get(
+      // Raw bytes endpoint for <img src="/api/bff/api/artifacts/raw?url=..."> (precedes "/:url").
+      "/raw",
+      async ({ query }) => {
+        const file = await service.download(query.url);
+        const bytes =
+          file.encoding === "base64"
+            ? Buffer.from(file.content, "base64")
+            : Buffer.from(file.content, "utf8");
+        const isSafeRaster =
+          file.mimeType === "image/png" ||
+          file.mimeType === "image/jpeg" ||
+          file.mimeType === "image/gif" ||
+          file.mimeType === "image/webp";
+        const headers: Record<string, string> = {
+          "content-type": file.mimeType,
+          "x-content-type-options": "nosniff",
+          "cache-control": "private, max-age=31536000, immutable",
+        };
+        if (!isSafeRaster && file.mimeType !== "text/plain") {
+          headers["content-security-policy"] = "sandbox";
+          headers["content-disposition"] = "attachment";
+        }
+        return new Response(bytes, { status: 200, headers });
+      },
+      {
+        query: t.Object({ url: t.String({ minLength: 1 }) }),
+      },
+    )
+    .get(
       // Must precede "/:url" — that route would swallow "verify" as an id.
       "/verify",
       async ({ query }) => {

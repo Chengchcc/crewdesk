@@ -219,11 +219,35 @@ export function createExecutionDispatcher(ctx: ExecutionDispatchCtx): {
     // .mcp.json (forged product-tools server, run-token exfil) never mounts.
     const mcpBridge =
       (await deps.rewriteWorkspaceBridge?.(run.agentId, workspace.root)) ?? undefined;
+    // Hydrate artifact-backed image blocks on demand (e.g. direct URL sends or replays).
+    let hydratedInput = input;
+    if (deps.hydrateImageUrl && Array.isArray(input.message.blocks)) {
+      const needsHydrate = input.message.blocks.some(
+        (b) => b.type === "image" && b.base64 === "" && typeof b.url === "string" && b.url !== "",
+      );
+      if (needsHydrate) {
+        const blocks = await Promise.all(
+          input.message.blocks.map(async (b) => {
+            if (
+              b.type === "image" &&
+              b.base64 === "" &&
+              typeof b.url === "string" &&
+              b.url !== ""
+            ) {
+              const base64 = await deps.hydrateImageUrl!(b.url).catch(() => null);
+              if (base64) return { ...b, base64 };
+            }
+            return b;
+          }),
+        );
+        hydratedInput = { ...input, message: { ...input.message, blocks } };
+      }
+    }
     const segment = await backend.execute(
       buildRunInput(
         run,
         history,
-        input,
+        hydratedInput,
         workspace,
         cliSessionRef,
         lastTodo,

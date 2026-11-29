@@ -896,6 +896,14 @@ export async function wireAgentRunExecution(deps: AgentRunExecutionWiringDeps) {
       );
     },
     onRunFailed,
+    hydrateImageUrl: async (url) => {
+      try {
+        const file = await artifactService.download(url);
+        return file.encoding === "base64" ? file.content : null;
+      } catch {
+        return null;
+      }
+    },
     onRunTerminated: (runId) => productTools.cancelAsksForRun(runId),
     persistRunEvent: (runId, event) => {
       opsStore.appendRunEvent(runId, event.type, event as unknown as Record<string, unknown>);

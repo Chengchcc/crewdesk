@@ -407,23 +407,28 @@ function isSupportedImageMediaType(v: unknown): v is SupportedImageMediaType {
 
 function imagesMetaOf(
   meta: ReturnType<typeof metaOfRequest>,
-): Array<{ type: "image"; mediaType: SupportedImageMediaType; base64: string }> {
+): Array<{ type: "image"; mediaType: SupportedImageMediaType; base64: string; url?: string }> {
   const raw = meta?.images;
   if (!Array.isArray(raw)) return [];
-  const out: Array<{ type: "image"; mediaType: SupportedImageMediaType; base64: string }> = [];
+  const out: Array<{
+    type: "image";
+    mediaType: SupportedImageMediaType;
+    base64: string;
+    url?: string;
+  }> = [];
   for (const entry of raw) {
-    if (
-      typeof entry === "object" &&
-      entry !== null &&
-      isSupportedImageMediaType((entry as { mediaType?: unknown }).mediaType) &&
-      typeof (entry as { base64?: unknown }).base64 === "string"
-    ) {
-      out.push({
-        type: "image",
-        mediaType: (entry as { mediaType: SupportedImageMediaType }).mediaType,
-        base64: (entry as { base64: string }).base64,
-      });
-    }
+    if (typeof entry !== "object" || entry === null) continue;
+    const rec = entry as { mediaType?: unknown; base64?: unknown; url?: unknown };
+    if (!isSupportedImageMediaType(rec.mediaType)) continue;
+    const url = typeof rec.url === "string" && rec.url.length > 0 ? rec.url : undefined;
+    const base64 = typeof rec.base64 === "string" ? rec.base64 : "";
+    if (!url && base64.length === 0) continue;
+    out.push({
+      type: "image",
+      mediaType: rec.mediaType,
+      base64,
+      ...(url ? { url } : {}),
+    });
   }
   return out;
 }

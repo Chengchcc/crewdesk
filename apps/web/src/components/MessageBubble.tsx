@@ -1,9 +1,45 @@
+import { extractResourceUris, formatResourceUri } from "@chengchenccc/api-contract";
 import { type ReactNode, useContext } from "react";
 import { ConversationDensityContext } from "@/components/conversation-density";
 import type { RoleKind } from "@/components/ui/role-avatar";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { ArtifactMarkdownCard } from "./ArtifactMarkdownCard";
+import { RequirementMarkdownChip } from "./RequirementMarkdownChip";
+import { ResourceMarkdownChip } from "./ResourceMarkdownChip";
 import { StreamingMarkdown } from "./StreamingMarkdown";
+
+function UserMessageText({ content }: { content: string }) {
+  const matches = extractResourceUris(content);
+  if (matches.length === 0) {
+    return <p className="whitespace-pre-wrap wrap-break-word">{content}</p>;
+  }
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  for (const m of matches) {
+    if (m.start > cursor) nodes.push(content.slice(cursor, m.start));
+    const key = `${m.start}:${m.canonical}`;
+    if (m.ref.kind === "artifact") {
+      nodes.push(
+        <ArtifactMarkdownCard
+          key={key}
+          url={formatResourceUri({
+            kind: "artifact",
+            folder: m.ref.folder,
+            filename: m.ref.filename,
+          })}
+        />,
+      );
+    } else if (m.ref.kind === "requirement") {
+      nodes.push(<RequirementMarkdownChip key={key} requirementId={m.ref.requirementId} />);
+    } else {
+      nodes.push(<ResourceMarkdownChip key={key} resource={m.ref} />);
+    }
+    cursor = m.end;
+  }
+  if (cursor < content.length) nodes.push(content.slice(cursor));
+  return <div className="whitespace-pre-wrap wrap-break-word">{nodes}</div>;
+}
 
 /** `14:28:09` — strict turn timestamp from the message ledger. */
 function fmtTime(ts: number | undefined): string {
@@ -128,7 +164,7 @@ export function MessageBubble({
       role={role}
     >
       {isSelf ? (
-        <p className="whitespace-pre-wrap wrap-break-word">{content}</p>
+        <UserMessageText content={content} />
       ) : (
         <StreamingMarkdown text={content} streaming={isStreaming ?? false} />
       )}

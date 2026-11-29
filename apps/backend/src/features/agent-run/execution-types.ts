@@ -107,6 +107,9 @@ export interface AgentRunExecutionDeps {
     agentId: string,
     root: string,
   ) => Promise<{ env: Record<string, string>; expandableVars: string[] } | undefined>;
+  /** Hydrates an artifact-backed ImageBlock (`base64 === ""` + `url: "artifacts://..."`)
+   *  into base64 bytes right before sending to the model harness. */
+  readonly hydrateImageUrl?: (url: string) => Promise<string | null>;
   /** Called after a completed run's Product commit (History Message +
    *  Context ref) lands atomically. Fired on the original commit AND on
    *  retryTerminalCommit replay - consumers must be idempotent per

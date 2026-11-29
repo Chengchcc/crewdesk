@@ -7,6 +7,16 @@ export {
   larkMessageEventSchema,
   larkMessageSendSchema,
 } from "./lark.js";
+export type { ResourceKind, ResourceRef, ResourceUriMatch } from "./resource-uri.js";
+export {
+  extractResourceUris,
+  formatResourceUri,
+  parseResourceUri,
+  RESOURCE_SCHEMES,
+  RESOURCE_URI_PROTOCOLS,
+  resourceWebHref,
+  unwrapResourceId,
+} from "./resource-uri.js";
 export type {
   AgentMember,
   HumanMember,

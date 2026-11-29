@@ -1,16 +1,11 @@
+import { formatResourceUri, type ResourceKind } from "@chengchenccc/api-contract";
 import { api } from "@/lib/api";
 
-export type ReferenceKind =
-  | "artifact"
-  | "wiki"
-  | "workflow"
-  | "project"
-  | "requirement"
-  | "conversation";
+export type ReferenceKind = ResourceKind;
 
 export interface ReferenceItem {
   kind: ReferenceKind;
-  /** Canonical URL or product reference inserted into the composer message. */
+  /** Canonical domain URI (`scheme://...`) inserted into the composer message. */
   value: string;
   /** Human-readable display label. */
   label: string;
@@ -20,11 +15,12 @@ export interface ReferenceItem {
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
   "artifact",
-  "wiki",
-  "workflow",
-  "project",
   "requirement",
-  "conversation",
+  "workflow",
+  "wiki",
+  "project",
+  "chat",
+  "agent",
 ];
 
 /** Load all citeable product resources in parallel. Individual source failures
@@ -32,14 +28,15 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
 export async function loadComposerReferences(
   currentConversationId?: string,
 ): Promise<ReferenceItem[]> {
-  const [artifactsRes, wikiRes, workflowsRes, projectsRes, reqsRes, convsRes] =
+  const [artifactsRes, reqsRes, workflowsRes, wikiRes, projectsRes, convsRes, agentsRes] =
     await Promise.allSettled([
       api.listArtifacts(),
-      api.listWikiPages(),
-      api.listWorkflowDefinitions(),
-      api.listProjects(),
       api.listRequirements(),
+      api.listWorkflowDefinitions(),
+      api.listWikiPages(),
+      api.listProjects(),
       api.listConversations(),
+      api.listAgents(),
     ]);
 
   const items: ReferenceItem[] = [];
@@ -55,13 +52,13 @@ export async function loadComposerReferences(
     }
   }
 
-  if (wikiRes.status === "fulfilled") {
-    for (const p of wikiRes.value.pages ?? []) {
+  if (reqsRes.status === "fulfilled") {
+    for (const r of reqsRes.value.requirements ?? []) {
       items.push({
-        kind: "wiki",
-        value: `wiki:${p.path}`,
-        label: p.title || p.path,
-        detail: p.path,
+        kind: "requirement",
+        value: formatResourceUri({ kind: "requirement", requirementId: r.requirementId }),
+        label: r.title || r.requirementId,
+        detail: r.status,
       });
     }
   }
@@ -70,9 +67,20 @@ export async function loadComposerReferences(
     for (const w of workflowsRes.value.definitions ?? []) {
       items.push({
         kind: "workflow",
-        value: `workflow:${w.workflowId}`,
+        value: formatResourceUri({ kind: "workflow", workflowId: w.workflowId }),
         label: w.name || w.workflowId,
         detail: w.workflowId,
+      });
+    }
+  }
+
+  if (wikiRes.status === "fulfilled") {
+    for (const p of wikiRes.value.pages ?? []) {
+      items.push({
+        kind: "wiki",
+        value: formatResourceUri({ kind: "wiki", path: p.path }),
+        label: p.title || p.path,
+        detail: p.path,
       });
     }
   }
@@ -81,20 +89,9 @@ export async function loadComposerReferences(
     for (const p of projectsRes.value.projects ?? []) {
       items.push({
         kind: "project",
-        value: `project:${p.projectId}`,
+        value: formatResourceUri({ kind: "project", projectId: p.projectId }),
         label: p.name || p.projectId,
         detail: p.repoUrl ?? p.projectId,
-      });
-    }
-  }
-
-  if (reqsRes.status === "fulfilled") {
-    for (const r of reqsRes.value.requirements ?? []) {
-      items.push({
-        kind: "requirement",
-        value: `requirement:${r.requirementId}`,
-        label: r.title || r.requirementId,
-        detail: r.status,
       });
     }
   }
@@ -105,10 +102,21 @@ export async function loadComposerReferences(
       .slice(0, 15);
     for (const c of list) {
       items.push({
-        kind: "conversation",
-        value: `conversation:${c.conversationId}`,
+        kind: "chat",
+        value: formatResourceUri({ kind: "chat", conversationId: c.conversationId }),
         label: c.title?.trim() || c.conversationId.slice(0, 12),
         detail: c.conversationId,
+      });
+    }
+  }
+
+  if (agentsRes.status === "fulfilled") {
+    for (const a of agentsRes.value ?? []) {
+      items.push({
+        kind: "agent",
+        value: formatResourceUri({ kind: "agent", agentId: a.id }),
+        label: a.name || a.id,
+        detail: a.id,
       });
     }
   }

@@ -1,30 +1,37 @@
 "use client";
 
+import {
+  formatResourceUri,
+  parseResourceUri,
+  RESOURCE_URI_PROTOCOLS,
+} from "@chengchenccc/api-contract";
 import Link from "next/link";
 import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
-import { remarkArtifactUrls } from "@/lib/remark-artifact-url";
+import { remarkResourceUris } from "@/lib/remark-artifact-url";
 import { ArtifactMarkdownCard } from "./ArtifactMarkdownCard";
 import { RequirementMarkdownChip } from "./RequirementMarkdownChip";
+import { ResourceMarkdownChip } from "./ResourceMarkdownChip";
 
 const REQUIREMENT_HREF_RE = /^\/requirements\/([^/?#]+)$/;
 
-/** Extend the default sanitize schema to preserve our internal `artifacts://`
- *  scheme so `remarkArtifactUrls` links survive sanitization and reach the
+/** Extend the default sanitize schema to preserve our internal domain resource
+ *  URI schemes so `remarkResourceUris` links survive sanitization and reach the
  *  custom `a` renderer instead of being stripped to dead unlinked text. */
 const SANITIZE_SCHEMA = {
   ...defaultSchema,
   protocols: {
     ...defaultSchema.protocols,
-    href: [...(defaultSchema.protocols?.href ?? []), "artifacts"],
+    href: [...(defaultSchema.protocols?.href ?? []), ...RESOURCE_URI_PROTOCOLS],
   },
 };
 
 function transformUrl(url: string): string {
-  if (url.startsWith("artifacts://")) return url;
+  const parsed = parseResourceUri(url);
+  if (parsed) return formatResourceUri(parsed);
   return defaultUrlTransform(url);
 }
 
@@ -57,10 +64,27 @@ function buildComponents(tone: "default" | "muted"): Components {
     em: ({ children }) => <em className="italic">{children}</em>,
     del: ({ children }) => <del className="text-(--mute) line-through">{children}</del>,
     a: ({ href, children }) => {
-      if (href?.startsWith("artifacts://")) {
-        return <ArtifactMarkdownCard url={href} />;
-      }
       if (href) {
+        const resource = parseResourceUri(href);
+        if (resource) {
+          if (resource.kind === "artifact") {
+            return (
+              <ArtifactMarkdownCard
+                url={formatResourceUri({
+                  kind: "artifact",
+                  folder: resource.folder,
+                  filename: resource.filename,
+                })}
+              />
+            );
+          }
+          if (resource.kind === "requirement") {
+            return (
+              <RequirementMarkdownChip requirementId={resource.requirementId} fallback={children} />
+            );
+          }
+          return <ResourceMarkdownChip resource={resource} />;
+        }
         const reqMatch = REQUIREMENT_HREF_RE.exec(href);
         if (reqMatch?.[1]) {
           return (
@@ -151,8 +175,23 @@ function buildComponents(tone: "default" | "muted"): Components {
       const isBlock = /language-/.test(className ?? "") || rawText.includes("\n");
       if (!isBlock) {
         const trimmed = rawText.trim();
-        if (/^artifacts:\/\/\S+$/.test(trimmed)) {
-          return <ArtifactMarkdownCard url={trimmed} />;
+        const resource = parseResourceUri(trimmed);
+        if (resource) {
+          if (resource.kind === "artifact") {
+            return (
+              <ArtifactMarkdownCard
+                url={formatResourceUri({
+                  kind: "artifact",
+                  folder: resource.folder,
+                  filename: resource.filename,
+                })}
+              />
+            );
+          }
+          if (resource.kind === "requirement") {
+            return <RequirementMarkdownChip requirementId={resource.requirementId} />;
+          }
+          return <ResourceMarkdownChip resource={resource} />;
         }
         const reqMatch = REQUIREMENT_HREF_RE.exec(trimmed);
         if (reqMatch?.[1]) {
@@ -204,7 +243,7 @@ export const Markdown = memo(function Markdown({ text, tone = "default" }: Markd
   const components = useMemo(() => buildComponents(tone), [tone]);
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkArtifactUrls]}
+      remarkPlugins={[remarkGfm, remarkResourceUris]}
       rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]}
       urlTransform={transformUrl}
       components={components}

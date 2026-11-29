@@ -499,9 +499,16 @@ function toAhpMessage(
   const images = (input?.blocks ?? [])
     .filter(
       (b): b is Extract<ContentBlock, { type: "image" }> =>
-        b.type === "image" && typeof b.mediaType === "string" && typeof b.base64 === "string",
+        b.type === "image" &&
+        typeof b.mediaType === "string" &&
+        ((typeof b.url === "string" && b.url.length > 0) ||
+          (typeof b.base64 === "string" && b.base64.length > 0)),
     )
-    .map((b) => ({ mediaType: b.mediaType, base64: b.base64 }));
+    .map((b) => ({
+      mediaType: b.mediaType,
+      ...(b.url ? { url: b.url } : {}),
+      ...(b.base64 ? { base64: b.base64 } : {}),
+    }));
   const baseMeta = metaOf(input?.id, seq, undone, input?.anchor);
   const hasExtraMeta =
     input?.dispatchTo !== undefined || input?.authorAgentId !== undefined || images.length > 0;

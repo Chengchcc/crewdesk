@@ -78,6 +78,14 @@ export interface ConversationServiceDeps {
    *  so there is exactly one decode path. Required for compaction to work. */
   resolveLedgerMessage?: (conversationId: string, ledgerSeq: number) => Promise<Message | null>;
 
+  /** Offloads inline base64 image attachments to `artifacts://attachments/...`
+   *  so SQLite ledger rows and AHP snapshots stay compact. Absent = keep inline. */
+  uploadImageAttachment?: (input: {
+    conversationId: string;
+    mediaType: string;
+    base64: string;
+  }) => Promise<{ url: string }>;
+
   idGen: () => string;
 }
 
@@ -296,6 +304,7 @@ class ConversationServiceImpl implements ConversationService {
   #configRevisionOf?: ConversationServiceDeps["configRevisionOf"];
   #summarize?: (input: { texts: readonly string[] }) => Promise<string>;
   #resolveLedgerMessage?: (conversationId: string, ledgerSeq: number) => Promise<Message | null>;
+  #uploadImageAttachment?: ConversationServiceDeps["uploadImageAttachment"];
 
   #idGen: () => string;
 
@@ -315,6 +324,7 @@ class ConversationServiceImpl implements ConversationService {
     this.#configRevisionOf = deps.configRevisionOf;
     this.#summarize = deps.summarize;
     this.#resolveLedgerMessage = deps.resolveLedgerMessage;
+    this.#uploadImageAttachment = deps.uploadImageAttachment;
     this.#idGen = deps.idGen;
   }
 
@@ -480,14 +490,65 @@ class ConversationServiceImpl implements ConversationService {
     const target = input.trigger !== false && agentId !== null ? agentId : null;
 
     // ── The message becomes canonical History FIRST ──
+    // Offload inline base64 image blocks to `artifacts://attachments/...` so
+    // SQLite ledger rows and AHP WebSocket snapshots stay lightweight; the live
+    // trigger message still carries the in-memory bytes for the model turn.
+    let ledgerBlocks: ReturnType<typeof ContentBlockSchema.array>["_output"] | undefined;
+    let runtimeBlocks: ReturnType<typeof ContentBlockSchema.array>["_output"] | undefined;
+    if (Array.isArray(input.content)) {
+      const parsed = ContentBlockSchema.array().parse(input.content);
+      if (this.#uploadImageAttachment) {
+        ledgerBlocks = [];
+        runtimeBlocks = [];
+        for (const block of parsed) {
+          if (
+            block.type === "image" &&
+            typeof block.mediaType === "string" &&
+            typeof block.base64 === "string" &&
+            block.base64.length > 0 &&
+            !block.url
+          ) {
+            try {
+              const uploaded = await this.#uploadImageAttachment({
+                conversationId: input.conversationId,
+                mediaType: block.mediaType,
+                base64: block.base64,
+              });
+              ledgerBlocks.push({
+                type: "image",
+                mediaType: block.mediaType,
+                base64: "",
+                url: uploaded.url,
+              });
+              runtimeBlocks.push({
+                type: "image",
+                mediaType: block.mediaType,
+                base64: block.base64,
+                url: uploaded.url,
+              });
+              continue;
+            } catch (err) {
+              console.error(
+                `[conversation] image artifact offload failed for ${input.conversationId}:`,
+                err instanceof Error ? err.message : String(err),
+              );
+            }
+          }
+          ledgerBlocks.push(block);
+          runtimeBlocks.push(block);
+        }
+      } else {
+        ledgerBlocks = parsed;
+        runtimeBlocks = parsed;
+      }
+    }
+
     const userRev = {
       messageId: humanMessageId(input.conversationId, senderMemberId),
       role: "user" as const,
       state: "done" as const,
       text: typeof input.content === "string" ? input.content : undefined,
-      blocks: Array.isArray(input.content)
-        ? (ContentBlockSchema.array().parse(input.content) as never)
-        : undefined,
+      blocks: ledgerBlocks as never,
       conversationId: input.conversationId,
       visibility: "conversation" as const,
       updatedAt: Date.now(),
@@ -515,7 +576,11 @@ class ConversationServiceImpl implements ConversationService {
         const answered = await this.#answerPendingTextAsk(input.conversationId, input.content);
         if (answered) return { seq, triggeredRuns: [] };
       }
-      const message: Message = { ...userRev, id: userRev.messageId };
+      const message: Message = {
+        ...userRev,
+        ...(runtimeBlocks ? { blocks: runtimeBlocks as never } : {}),
+        id: userRev.messageId,
+      };
       try {
         triggeredRuns.push(
           await this.#triggerForAgent({
