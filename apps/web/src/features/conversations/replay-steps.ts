@@ -7,11 +7,22 @@ export interface ReplayFrame {
   readonly item: UiItem;
   /** Ledger seq of this frame (or latest preceding message seq for non-message items). */
   readonly seq: number;
-  readonly kind: "human" | "agent" | "ask" | "notice";
+  readonly kind: "human" | "agent" | "tool" | "ask" | "notice";
   readonly preview: string;
   readonly hadDispatch: boolean;
+  readonly hasToolError: boolean;
   /** Suggested demo auto-advance duration at 1x speed (ms). */
   readonly durationMs: number;
+}
+
+export interface ReplayToolResult {
+  readonly key: string;
+  readonly seq: number;
+  readonly step: number;
+  readonly toolUseId: string;
+  readonly toolName: string;
+  readonly content: string;
+  readonly isError: boolean;
 }
 
 export interface RewindTarget {
@@ -24,10 +35,67 @@ export interface RewindTarget {
   readonly hadDispatchAfter: boolean;
 }
 
+function unwrapToolContent(raw: unknown): string {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(trimmed) as { content?: unknown };
+        if (typeof parsed.content === "string") return parsed.content;
+      } catch {
+        /* keep raw string */
+      }
+    }
+    return raw;
+  }
+  if (
+    raw &&
+    typeof raw === "object" &&
+    typeof (raw as { content?: unknown }).content === "string"
+  ) {
+    return (raw as { content: string }).content;
+  }
+  return JSON.stringify(raw ?? "");
+}
+
+function summarizeToolBlocks(
+  blocks: readonly unknown[],
+  toolNameById: ReadonlyMap<string, string>,
+): { preview: string; isToolResultOnly: boolean; hasToolError: boolean } {
+  let hasToolResult = false;
+  let hasToolError = false;
+  let hasOtherText = false;
+  const parts: string[] = [];
+
+  for (const raw of blocks) {
+    if (!raw || typeof raw !== "object") continue;
+    const b = raw as Record<string, unknown>;
+    if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
+      hasOtherText = true;
+    } else if (b.type === "tool_use" && typeof b.name === "string") {
+      parts.push(`[${b.name}]`);
+    } else if (b.type === "tool_result" && typeof b.tool_use_id === "string") {
+      hasToolResult = true;
+      const err = b.is_error === true;
+      if (err) hasToolError = true;
+      const name = toolNameById.get(b.tool_use_id) ?? b.tool_use_id;
+      const contentStr = unwrapToolContent(b.content).trim().slice(0, 48);
+      parts.push(`${err ? "✕ " : ""}${name}${contentStr ? `: ${contentStr}` : ""}`);
+    }
+  }
+
+  return {
+    preview: parts.join(" · ").slice(0, 72),
+    isToolResultOnly: hasToolResult && !hasOtherText,
+    hasToolError,
+  };
+}
+
 /** Build ordered demo-playback frames from a conversation's timeline items,
  *  filtering out soft-deleted (`undone`) messages. */
 export function buildReplayFrames(items: readonly UiItem[]): ReplayFrame[] {
   const frames: ReplayFrame[] = [];
+  const toolNameById = new Map<string, string>();
   let lastSeq = 0;
 
   for (const item of items) {
@@ -35,13 +103,22 @@ export function buildReplayFrames(items: readonly UiItem[]): ReplayFrame[] {
 
     if (item.kind === "message") {
       if (item.seq > 0) lastSeq = item.seq;
+      const blocks = Array.isArray(item.content.blocks) ? item.content.blocks : [];
+      for (const b of blocks) {
+        if (b.type === "tool_use" && typeof b.id === "string" && typeof b.name === "string") {
+          toolNameById.set(b.id, b.name);
+        }
+      }
       const text = extractText(item.content).trim();
+      const toolInfo = summarizeToolBlocks(blocks, toolNameById);
       const hadDispatch =
         Boolean(item.dispatchTo) ||
-        (item.content.blocks ?? []).some((b) => b.type === "tool_use" && b.name === "dispatch");
-      const kind = item.sender.kind === "human" ? "human" : "agent";
-      const preview = text.slice(0, 72) || (hadDispatch ? "Dispatched worker" : "…");
-      const durationMs = Math.min(3600, Math.max(1200, 900 + text.length * 14));
+        blocks.some((b) => b.type === "tool_use" && b.name === "dispatch");
+      const kind: ReplayFrame["kind"] =
+        item.sender.kind === "human" ? "human" : toolInfo.isToolResultOnly ? "tool" : "agent";
+      const preview =
+        text.slice(0, 72) || toolInfo.preview || (hadDispatch ? "Dispatched worker" : "…");
+      const durationMs = Math.min(3600, Math.max(1100, 900 + text.length * 14));
       frames.push({
         step: frames.length + 1,
         item,
@@ -49,6 +126,7 @@ export function buildReplayFrames(items: readonly UiItem[]): ReplayFrame[] {
         kind,
         preview,
         hadDispatch,
+        hasToolError: toolInfo.hasToolError,
         durationMs,
       });
       continue;
@@ -62,6 +140,7 @@ export function buildReplayFrames(items: readonly UiItem[]): ReplayFrame[] {
         kind: "ask",
         preview: "Question card",
         hadDispatch: false,
+        hasToolError: false,
         durationMs: 1800,
       });
       continue;
@@ -74,6 +153,7 @@ export function buildReplayFrames(items: readonly UiItem[]): ReplayFrame[] {
       kind: "notice",
       preview: item.text.slice(0, 72),
       hadDispatch: false,
+      hasToolError: false,
       durationMs: 1100,
     });
   }
@@ -81,11 +161,47 @@ export function buildReplayFrames(items: readonly UiItem[]): ReplayFrame[] {
   return frames;
 }
 
+/** Collect every editable `tool_result` block within frames `1..upToStep`,
+ *  ordered newest-first so the tool at the paused step appears at the top. */
+export function extractReplayToolResults(
+  frames: readonly ReplayFrame[],
+  upToStep: number,
+): ReplayToolResult[] {
+  const limit = Math.min(frames.length, Math.max(0, upToStep));
+  const toolNameById = new Map<string, string>();
+  const collected: ReplayToolResult[] = [];
+
+  for (let i = 0; i < limit; i++) {
+    const frame = frames[i]!;
+    if (frame.item.kind !== "message" || frame.seq <= 0) continue;
+    const blocks = Array.isArray(frame.item.content.blocks) ? frame.item.content.blocks : [];
+    for (const b of blocks) {
+      if (b.type === "tool_use" && typeof b.id === "string" && typeof b.name === "string") {
+        toolNameById.set(b.id, b.name);
+      } else if (b.type === "tool_result" && typeof b.tool_use_id === "string") {
+        const content = unwrapToolContent(b.content);
+        collected.push({
+          key: `${frame.seq}:${b.tool_use_id}`,
+          seq: frame.seq,
+          step: frame.step,
+          toolUseId: b.tool_use_id,
+          toolName: toolNameById.get(b.tool_use_id) ?? b.tool_use_id,
+          content,
+          isError: b.is_error === true,
+        });
+      }
+    }
+  }
+
+  return collected.reverse();
+}
+
 /** Compute the clean fork/replay cut parameters when rewinding at a 1-based step.
  *  - On a human message: replaces that message (`inclusive: false`, `fromSeq = frame.seq`)
  *    and pre-fills the editor with the original prompt so the user can edit and resend.
- *  - On an agent/ask/notice step: keeps everything through `frame.seq` (`inclusive: true`)
- *    and drops all subsequent polluted turns so the user can issue a corrected instruction. */
+ *  - On an agent/tool/ask/notice step: keeps everything through `frame.seq` (`inclusive: true`)
+ *    and drops all subsequent polluted turns so the user can issue a corrected instruction
+ *    (and optionally override any `tool_result` blocks in the kept prefix). */
 export function resolveRewindTarget(
   frames: readonly ReplayFrame[],
   currentStep: number,

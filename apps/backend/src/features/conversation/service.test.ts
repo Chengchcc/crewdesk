@@ -497,6 +497,73 @@ describe("conversation service (Agent Run cutover)", () => {
     expect(entries[2]!.content).toMatchObject({ text: "corrected step 3" });
   });
 
+  test("replayFromMessage applies toolResultOverrides only to the forked branch, leaving original intact", async () => {
+    const id = "cid-tool-override";
+    setupConv(id);
+    nextAcquired = true;
+    activeRunId = null;
+    await svc.postMessage({ conversationId: id, content: "check deploy status" });
+    const toolSeq = port.appendLedgerEntry({
+      conversationId: id,
+      kind: "message",
+      content: JSON.stringify({
+        messageId: "run:r1:tool:1",
+        role: "tool",
+        state: "done",
+        blocks: [
+          {
+            type: "tool_result",
+            tool_use_id: "call-42",
+            content: "502 Bad Gateway",
+            is_error: true,
+          },
+        ],
+        conversationId: id,
+        visibility: "conversation",
+        updatedAt: Date.now(),
+      }),
+      ts: Date.now(),
+    });
+    await svc.postMessage({ conversationId: id, content: "wrong conclusion after error" });
+
+    const replayed = await svc.replayFromMessage({
+      conversationId: id,
+      fromSeq: toolSeq,
+      inclusive: true,
+      editedContent: "Continue based on the corrected tool output above.",
+      toolResultOverrides: [
+        {
+          seq: toolSeq,
+          toolUseId: "call-42",
+          content: '{"status":"healthy","version":"2.4.1"}',
+          isError: false,
+        },
+      ],
+    });
+
+    // Original ledger MUST stay untouched (immutable audit truth).
+    const origTool = port.getLedgerEntry(id, toolSeq)!.content as {
+      blocks: Array<{ content: string; is_error?: boolean }>;
+    };
+    expect(origTool.blocks[0]).toMatchObject({
+      content: "502 Bad Gateway",
+      is_error: true,
+    });
+
+    // Forked branch carries the edited tool_result with is_error cleared.
+    const forkedEntries = port
+      .getLedgerEntries(replayed.newConversationId)
+      .filter((e) => e.kind === "message");
+    expect(forkedEntries).toHaveLength(3);
+    const forkedTool = forkedEntries[1]!.content as {
+      blocks: Array<{ content: string; is_error?: boolean }>;
+    };
+    expect(forkedTool.blocks[0]).toMatchObject({
+      content: '{"status":"healthy","version":"2.4.1"}',
+      is_error: false,
+    });
+  });
+
   test("undo soft-deletes the latest message and broadcasts an undo entry", async () => {
     const id = "cid-m";
     setupConv(id);

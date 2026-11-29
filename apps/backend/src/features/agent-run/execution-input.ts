@@ -45,7 +45,8 @@ function renderBlock(b: ContentBlock, depth = 0): string {
     return `${pad}[tool ${b.name}] ${JSON.stringify(b.input ?? {}).slice(0, 400)}`;
   }
   if (b.type === "tool_result") {
-    return `${pad}[${b.is_error ? "tool error" : "tool result"}] ${b.content.slice(0, 600)}`;
+    const body = b.content.length > 4000 ? `${b.content.slice(0, 4000)}… [truncated]` : b.content;
+    return `${pad}[${b.is_error ? "tool error" : "tool result"}] ${body}`;
   }
   return `${pad}[${b.type}]`;
 }

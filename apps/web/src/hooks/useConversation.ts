@@ -200,6 +200,7 @@ export function useConversation(
         type: "send",
         text,
         viewer: { memberId: "user", kind: "human" },
+        attachments,
       });
       // While a run is live, messages queue for after it settles (the
       // Composer queue area) instead of being injected as a live steer;

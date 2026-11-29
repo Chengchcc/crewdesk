@@ -672,7 +672,16 @@ export const api = {
     id: string,
     fromSeq: number,
     editedContent: string,
-    opts?: { inclusive?: boolean; title?: string },
+    opts?: {
+      inclusive?: boolean;
+      title?: string;
+      toolResultOverrides?: ReadonlyArray<{
+        seq: number;
+        toolUseId: string;
+        content: string;
+        isError?: boolean;
+      }>;
+    },
   ) => {
     const resp = await fetch(`/api/bff/conversations/${id}/replay`, {
       method: "POST",
@@ -683,6 +692,9 @@ export const api = {
         editedContent,
         ...(opts?.inclusive !== undefined ? { inclusive: opts.inclusive } : {}),
         ...(opts?.title ? { title: opts.title } : {}),
+        ...(opts?.toolResultOverrides && opts.toolResultOverrides.length > 0
+          ? { toolResultOverrides: opts.toolResultOverrides }
+          : {}),
       }),
     });
     if (!resp.ok) throw new Error(await resp.text());

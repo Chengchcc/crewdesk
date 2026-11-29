@@ -152,7 +152,7 @@ describe("the chat channel writer", () => {
     expect(folded[2]?.action.duration).toBe(1200);
   });
 
-  test("a turn this writer never opened is not restated", async () => {
+  test("a turn this writer never opened is not restated but invalidates cached projection", async () => {
     const f = fixture({
       projected: {
         startedAt: "2026-09-29T00:00:00.000Z",
@@ -162,6 +162,7 @@ describe("the chat channel writer", () => {
     });
     await f.writer.foldCommittedTurn("run-1", 1200);
     expect(f.sent).toEqual([]);
+    expect(f.invalidated).toEqual(["ahp-chat:/c1"]);
   });
 
   test("a turn the projection does not have is not restated", async () => {

@@ -89,7 +89,12 @@ export interface ConvState {
 
 export type Action =
   | { type: "bootstrap"; agent: SenderRef }
-  | { type: "send"; text: string; viewer: SenderRef }
+  | {
+      type: "send";
+      text: string;
+      viewer: SenderRef;
+      attachments?: readonly { type: "image"; mediaType: string; base64: string }[];
+    }
   /** POST settled (success OR error): decrement the in-flight counter. */
   | { type: "send/settled" }
   | { type: "conn"; status: StreamConn }
@@ -394,6 +399,23 @@ export function reducer(s: ConvState, a: Action): ConvState {
       // W7: use stable UUID instead of opt- prefix — enables precise matching
       // when backend echoes the message back (future: clientMsgId in API).
       const id = `opt-${crypto.randomUUID()}`;
+      const validImages = (a.attachments ?? []).filter(
+        (
+          att,
+        ): att is {
+          type: "image";
+          mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+          base64: string;
+        } =>
+          att.mediaType === "image/jpeg" ||
+          att.mediaType === "image/png" ||
+          att.mediaType === "image/gif" ||
+          att.mediaType === "image/webp",
+      );
+      const blocks =
+        validImages.length > 0
+          ? [...(a.text ? [{ type: "text" as const, text: a.text }] : []), ...validImages]
+          : undefined;
       return reconcile({
         ...s,
         pendingSendCount: s.pendingSendCount + 1,
@@ -404,7 +426,13 @@ export function reducer(s: ConvState, a: Action): ConvState {
             kind: "message" as const,
             id,
             sender: a.viewer,
-            content: { id, role: "user" as const, state: "done" as const, text: a.text },
+            content: {
+              id,
+              role: "user" as const,
+              state: "done" as const,
+              ...(a.text ? { text: a.text } : {}),
+              ...(blocks ? { blocks } : {}),
+            },
             seq: -1, // ponytail: sentinel - replaced when backend echoes authoritative seq
           },
         ],

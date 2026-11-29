@@ -673,4 +673,32 @@ describe("settled tool calls and reasoning in history", () => {
       "Here are the team members.",
     );
   });
+
+  test("preserves image-only and text+image user messages from _meta.images", () => {
+    const items = itemsFromChatState(
+      state([
+        {
+          id: "t-img-only",
+          state: "complete",
+          message: {
+            text: "",
+            origin: { kind: "user" },
+            _meta: {
+              messageId: "m-img-1",
+              seq: 1,
+              images: [{ mediaType: "image/png", base64: "aWNn" }],
+            },
+          } as never,
+          responseParts: [],
+        },
+      ]),
+      viewer,
+      agent,
+    );
+    expect(items).toHaveLength(1);
+    const first = items[0];
+    expect(first?.kind === "message" ? first.content.blocks : null).toEqual([
+      { type: "image", mediaType: "image/png", base64: "aWNn" },
+    ]);
+  });
 });

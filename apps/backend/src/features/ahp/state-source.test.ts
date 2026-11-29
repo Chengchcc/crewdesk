@@ -730,3 +730,37 @@ test("the continuity notice is a notice, not an utterance", async () => {
   expect(notice?.message.text).toBe("");
   expect(notice?.responseParts[0]).toMatchObject({ kind: "systemNotification" });
 });
+
+test("human messages with image blocks keep both extracted text and _meta.images", async () => {
+  const fake = fixture();
+  const source = createAhpStateSource({
+    ...fake.deps,
+    getLedgerEntries: () => [
+      {
+        seq: 10,
+        content: JSON.stringify({
+          messageId: "msg-img-1",
+          role: "user",
+          state: "done",
+          blocks: [
+            { type: "text", text: "Check this screenshot" },
+            { type: "image", mediaType: "image/png", base64: "iVBORw0KGgo=" },
+          ],
+          updatedAt: 3000,
+        }),
+        agentRunId: null,
+        messageIndex: 0,
+        ts: 3000,
+      },
+    ],
+  });
+  const chat = await source.chat(chatUri("c1"));
+  expect(chat?.turns[0]?.message).toMatchObject({
+    text: "Check this screenshot",
+    _meta: {
+      messageId: "msg-img-1",
+      seq: 10,
+      images: [{ mediaType: "image/png", base64: "iVBORw0KGgo=" }],
+    },
+  });
+});

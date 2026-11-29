@@ -100,6 +100,60 @@ export interface TriggeredRun {
   cancelled?: boolean;
 }
 
+export interface ToolResultOverride {
+  readonly seq: number;
+  readonly toolUseId: string;
+  readonly content: string;
+  readonly isError?: boolean;
+}
+
+function applyToolResultOverrides(
+  rawContent: unknown,
+  overrides: readonly ToolResultOverride[],
+): string {
+  if (overrides.length === 0) {
+    return typeof rawContent === "string" ? rawContent : JSON.stringify(rawContent);
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed =
+      typeof rawContent === "string"
+        ? (JSON.parse(rawContent) as Record<string, unknown>)
+        : structuredClone(rawContent as Record<string, unknown>);
+  } catch {
+    return typeof rawContent === "string" ? rawContent : JSON.stringify(rawContent);
+  }
+  const blocks = parsed.blocks;
+  if (!Array.isArray(blocks)) {
+    return JSON.stringify(parsed);
+  }
+  const byToolUseId = new Map(overrides.map((o) => [o.toolUseId, o] as const));
+  let mutated = false;
+  const nextBlocks = blocks.map((block) => {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "tool_result" &&
+      typeof (block as { tool_use_id?: unknown }).tool_use_id === "string"
+    ) {
+      const hit = byToolUseId.get((block as { tool_use_id: string }).tool_use_id);
+      if (hit) {
+        mutated = true;
+        return {
+          ...(block as Record<string, unknown>),
+          content: hit.content,
+          is_error: hit.isError ?? false,
+        };
+      }
+    }
+    return block;
+  });
+  if (!mutated) {
+    return typeof rawContent === "string" ? rawContent : JSON.stringify(rawContent);
+  }
+  return JSON.stringify({ ...parsed, blocks: nextBlocks });
+}
+
 export interface ConversationService {
   port: ConversationPort;
   postMessage(input: {
@@ -165,14 +219,16 @@ export interface ConversationService {
     conversationId: string;
     fromSeq: number;
     title?: string;
+    toolResultOverrides?: readonly ToolResultOverride[];
   }): Promise<{ newConversationId: string }>;
   /** Soft-delete the most recent N live message entries (undo). */
   undoMessages(input: {
     conversationId: string;
     count?: number;
   }): Promise<{ undoneSeqs: number[] }>;
-  /** Fork from fromSeq-1 (or fromSeq when inclusive=true), append an edited/corrected
-   *  user message, and trigger a fresh clean agent run (replay). */
+  /** Fork from fromSeq-1 (or fromSeq when inclusive=true), optionally patch copied
+   *  tool_result blocks in the forked branch, append an edited/corrected user message,
+   *  and trigger a fresh clean agent run (replay). */
   replayFromMessage(input: {
     conversationId: string;
     fromSeq: number;
@@ -180,6 +236,7 @@ export interface ConversationService {
     senderMemberId?: string;
     inclusive?: boolean;
     title?: string;
+    toolResultOverrides?: readonly ToolResultOverride[];
   }): Promise<{ newConversationId: string }>;
 
   // ─── Pending input queue (Composer queue area) ───
@@ -666,9 +723,16 @@ class ConversationServiceImpl implements ConversationService {
     conversationId: string;
     fromSeq: number;
     title?: string;
+    toolResultOverrides?: readonly ToolResultOverride[];
   }): Promise<{ newConversationId: string }> {
     const run = <T>(fn: () => T): T =>
       this.port.runInTransaction ? this.port.runInTransaction(fn) : fn();
+    const overridesBySeq = new Map<number, ToolResultOverride[]>();
+    for (const ov of input.toolResultOverrides ?? []) {
+      const list = overridesBySeq.get(ov.seq) ?? [];
+      list.push(ov);
+      overridesBySeq.set(ov.seq, list);
+    }
     const newId = run(() => {
       const source = this.port.getConversation(input.conversationId);
       if (!source) throw new NotFoundError("conversation", input.conversationId);
@@ -683,8 +747,9 @@ class ConversationServiceImpl implements ConversationService {
         forkFromSeq: input.fromSeq,
         projectId: source.projectId,
       });
+      const suffix = overridesBySeq.size > 0 ? "replay · tool override" : "replay";
       const fallbackTitle = source.title
-        ? `${source.title} (replay)`
+        ? `${source.title} (${suffix})`
         : `Fork of ${input.conversationId.slice(0, 8)}`;
       this.port.setConversationTitle(id, input.title ?? fallbackTitle);
 
@@ -692,11 +757,11 @@ class ConversationServiceImpl implements ConversationService {
         .getLedgerEntries(input.conversationId)
         .filter((e) => e.seq <= input.fromSeq && !e.undone && e.kind === "message");
       for (const entry of entries) {
+        const seqOverrides = overridesBySeq.get(entry.seq) ?? [];
         this.port.appendLedgerEntry({
           conversationId: id,
           kind: entry.kind,
-          content:
-            typeof entry.content === "string" ? entry.content : JSON.stringify(entry.content),
+          content: applyToolResultOverrides(entry.content, seqOverrides),
           ts: entry.ts,
         });
       }
@@ -752,12 +817,14 @@ class ConversationServiceImpl implements ConversationService {
     senderMemberId?: string;
     inclusive?: boolean;
     title?: string;
+    toolResultOverrides?: readonly ToolResultOverride[];
   }): Promise<{ newConversationId: string }> {
     const cutSeq = input.inclusive ? input.fromSeq : Math.max(0, input.fromSeq - 1);
     const { newConversationId } = await this.forkConversation({
       conversationId: input.conversationId,
       fromSeq: cutSeq,
       title: input.title,
+      toolResultOverrides: input.toolResultOverrides,
     });
     await this.postMessage({
       conversationId: newConversationId,

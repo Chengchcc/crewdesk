@@ -18,10 +18,12 @@ import {
   conversationIdFrom,
   enumValue,
 } from "@chengchenccc/ahp-client";
-import type {
-  CanonicalInputRequest,
-  CanonicalPart,
-  CanonicalToolCall,
+import {
+  type CanonicalInputRequest,
+  type CanonicalPart,
+  type CanonicalToolCall,
+  type ContentBlock,
+  extractText,
 } from "@chengchenccc/message";
 import type {
   Message as AhpMessage,
@@ -471,6 +473,7 @@ function toAhpMessage(
         readonly id?: string;
         readonly role?: string;
         readonly text?: string;
+        readonly blocks?: readonly ContentBlock[];
         /** Anchored comment (raft absorption): rides the queued message at
          *  runtime; surfaces read it from _meta to render the jump chip. */
         readonly anchor?: { url: string; anchor: unknown };
@@ -492,21 +495,32 @@ function toAhpMessage(
         : role === "tool"
           ? "tool"
           : "systemNotification";
+  const text = input ? extractText({ text: input.text, blocks: input.blocks }) : "";
+  const images = (input?.blocks ?? [])
+    .filter(
+      (b): b is Extract<ContentBlock, { type: "image" }> =>
+        b.type === "image" && typeof b.mediaType === "string" && typeof b.base64 === "string",
+    )
+    .map((b) => ({ mediaType: b.mediaType, base64: b.base64 }));
+  const baseMeta = metaOf(input?.id, seq, undone, input?.anchor);
+  const hasExtraMeta =
+    input?.dispatchTo !== undefined || input?.authorAgentId !== undefined || images.length > 0;
   return {
-    text: input?.text ?? "",
+    text,
     origin: { kind: kind as AhpMessage["origin"]["kind"] },
     // The ledger identity again, on the initiating message: a surface dedupes its own optimistic
     // echo against it.
-    ...metaOf(input?.id, seq, undone, input?.anchor),
-    ...(input?.dispatchTo === undefined && input?.authorAgentId === undefined
-      ? {}
-      : {
+    ...baseMeta,
+    ...(hasExtraMeta
+      ? {
           _meta: {
-            ...metaOf(input?.id, seq, undone, input?.anchor)._meta,
+            ...baseMeta._meta,
             ...(input?.dispatchTo === undefined ? {} : { dispatchTo: input.dispatchTo }),
             ...(input?.authorAgentId === undefined ? {} : { authorAgentId: input.authorAgentId }),
+            ...(images.length === 0 ? {} : { images }),
           },
-        }),
+        }
+      : {}),
   };
 }
 

@@ -399,9 +399,39 @@ export function itemsFromChatState(
   return items;
 }
 
+type SupportedImageMediaType = "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+
+function isSupportedImageMediaType(v: unknown): v is SupportedImageMediaType {
+  return v === "image/jpeg" || v === "image/png" || v === "image/gif" || v === "image/webp";
+}
+
+function imagesMetaOf(
+  meta: ReturnType<typeof metaOfRequest>,
+): Array<{ type: "image"; mediaType: SupportedImageMediaType; base64: string }> {
+  const raw = meta?.images;
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ type: "image"; mediaType: SupportedImageMediaType; base64: string }> = [];
+  for (const entry of raw) {
+    if (
+      typeof entry === "object" &&
+      entry !== null &&
+      isSupportedImageMediaType((entry as { mediaType?: unknown }).mediaType) &&
+      typeof (entry as { base64?: unknown }).base64 === "string"
+    ) {
+      out.push({
+        type: "image",
+        mediaType: (entry as { mediaType: SupportedImageMediaType }).mediaType,
+        base64: (entry as { base64: string }).base64,
+      });
+    }
+  }
+  return out;
+}
+
 function messageItem(message: AhpMessage, viewer: SenderRef): UiItem | undefined {
-  if (message.text === "") return undefined;
   const meta = metaOfRequest({ _meta: "_meta" in message ? message._meta : undefined });
+  const images = imagesMetaOf(meta);
+  if (message.text === "" && images.length === 0) return undefined;
   const messageId = typeof meta?.messageId === "string" ? meta.messageId : undefined;
   const kind = message.origin?.kind as string;
   // ADR 0060 D3: the AUTHOR decides who spoke, not the row's role. A dispatch
@@ -409,9 +439,13 @@ function messageItem(message: AhpMessage, viewer: SenderRef): UiItem | undefined
   // agent; rendered by role alone it appeared as if the human had typed it.
   const authorAgentId = typeof meta?.authorAgentId === "string" ? meta.authorAgentId : undefined;
   const byAgent = authorAgentId !== undefined;
+  const blocks =
+    images.length > 0
+      ? [...(message.text !== "" ? [{ type: "text" as const, text: message.text }] : []), ...images]
+      : undefined;
   return {
     kind: "message",
-    id: messageId ?? `input:${message.text.slice(0, 24)}`,
+    id: messageId ?? `input:${message.text.slice(0, 24)}:${images.length}`,
     sender: byAgent
       ? { memberId: "agent", kind: "agent", agentId: authorAgentId }
       : kind === "user"
@@ -419,7 +453,8 @@ function messageItem(message: AhpMessage, viewer: SenderRef): UiItem | undefined
         : { memberId: "agent", kind: "agent" },
     content: {
       role: byAgent ? "assistant" : kind === "user" ? "user" : "assistant",
-      text: message.text,
+      ...(message.text !== "" ? { text: message.text } : {}),
+      ...(blocks ? { blocks } : {}),
     } satisfies Message,
     seq: typeof meta?.seq === "number" ? meta.seq : 0,
     ...(meta?.undone === true ? { undone: true } : {}),
@@ -468,6 +503,7 @@ function metaOfRequest(part: unknown):
       dispatchTo?: unknown;
       authorAgentId?: unknown;
       toolResult?: unknown;
+      images?: unknown;
     }
   | undefined {
   const meta = (part as { _meta?: unknown } | undefined)?._meta;

@@ -1,13 +1,28 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CornerDownLeft, Slash, Sparkles, Square } from "lucide-react";
+import { ArrowUp, AtSign, CornerDownLeft, ImagePlus, Slash, Sparkles, Square } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  ACCEPTED_IMAGE_TYPES,
+  extractClipboardImages,
+  type ImageAttachment,
+  readImageToAttachment,
+} from "@/components/composer-media";
+import {
+  applyReferenceInsertion,
+  filterReferences,
+  loadComposerReferences,
+  REFERENCE_KINDS,
+  type ReferenceItem,
+  type ReferenceKind,
+} from "@/components/composer-references";
 import { ConversationDensityContext } from "@/components/conversation-density";
 import { type ChatModelOverride, ModelPicker } from "@/components/ModelPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useConversationInputs } from "@/features/conversations/hooks";
 import { conversationKeys } from "@/features/conversations/query-keys";
@@ -20,6 +35,15 @@ import { ComposerInputQueue } from "./ComposerInputQueue";
 /** Composer metrics: the design prototype's well — auto height 52–180px, radius 13. */
 const COMPOSER_MIN_H = 52;
 const COMPOSER_MAX_H = 180;
+
+const REF_KIND_LABELS: Record<ReferenceKind, string> = {
+  artifact: "Ref kind: artifact",
+  wiki: "Ref kind: wiki",
+  workflow: "Ref kind: workflow",
+  project: "Ref kind: project",
+  requirement: "Ref kind: requirement",
+  conversation: "Ref kind: conversation",
+};
 
 /** One row of the `/` picker: a client command, or a skill the agent can load. */
 interface PickerItem {
@@ -110,28 +134,38 @@ export function Composer({
   useEffect(() => {
     setPinSkill(recCommand !== undefined && recAvailable !== false);
   }, [recCommand, recAvailable]);
-  // @artifact autocomplete: typing "@" as the last char opens the artifact
-  // picker; selecting inserts the artifacts:// URL (the agent downloads the
-  // content itself via its artifact_download tool).
-  const [showArtifact, setShowArtifact] = useState(false);
-  const [artifactIndex, setArtifactIndex] = useState(0);
-  const [artifactUrls, setArtifactUrls] = useState<string[]>([]);
-  useEffect(() => {
-    api
-      .listArtifacts()
-      .then((r) => setArtifactUrls((r.artifacts ?? []).map((a) => a.url)))
-      .catch(() => {});
-  }, []);
-  const [artifactQuery, setArtifactQuery] = useState("");
-  const filteredArtifacts = useMemo(() => {
-    const q = artifactQuery.trim().toLowerCase();
-    const list = q ? artifactUrls.filter((u) => u.toLowerCase().includes(q)) : artifactUrls;
-    return list.slice(0, 8);
-  }, [artifactUrls, artifactQuery]);
+  // @ / toolbar reference picker: cites artifacts:// URLs plus wiki, workflows,
+  // projects, requirements, and recent conversations. Loaded fresh on open.
+  const [showRefPicker, setShowRefPicker] = useState(false);
+  const [refViaAt, setRefViaAt] = useState(false);
+  const [refIndex, setRefIndex] = useState(0);
+  const [refItems, setRefItems] = useState<ReferenceItem[]>([]);
+  const [refLoading, setRefLoading] = useState(false);
+  const [refQuery, setRefQuery] = useState("");
+  const [refKind, setRefKind] = useState<ReferenceKind | "all">("all");
+  const refSearchInputRef = useRef<HTMLInputElement>(null);
+
+  const refreshReferences = useCallback(() => {
+    setRefLoading(true);
+    void loadComposerReferences(conversationId)
+      .then((items) => setRefItems(items))
+      .finally(() => setRefLoading(false));
+  }, [conversationId]);
+
+  const availableRefKinds = useMemo(() => {
+    const present = new Set(refItems.map((item) => item.kind));
+    return REFERENCE_KINDS.filter((k) => present.has(k));
+  }, [refItems]);
+
+  const filteredRefs = useMemo(
+    () => filterReferences(refItems, refQuery, refKind),
+    [refItems, refQuery, refKind],
+  );
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [attachments, setAttachments] = useState<
-    readonly { type: "image"; mediaType: string; base64: string }[]
-  >([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [attachments, setAttachments] = useState<readonly ImageAttachment[]>([]);
 
   // Pending input queue: backend branch_input_queue for this conversation.
   // Polls only while something is waiting; mutations refetch immediately.
@@ -188,28 +222,41 @@ export function Composer({
     setSlashIndex(0);
   }, [showSlash]);
   const readImageFile = useCallback((file: File) => {
-    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result !== "string") return;
-      const comma = result.indexOf(",");
-      if (comma < 0) return;
-      setAttachments((prev) => [
-        ...prev,
-        { type: "image" as const, mediaType: file.type, base64: result.slice(comma + 1) },
-      ]);
-    };
-    reader.readAsDataURL(file);
+    void readImageToAttachment(file).then((res) => {
+      if (!res.ok) {
+        if (res.reason === "too_large") {
+          toast.error(t("Image exceeds the 10 MB limit"));
+        } else if (res.reason === "decode_failed") {
+          toast.error(t("Failed to decode image"));
+        } else {
+          toast.error(t("Only PNG, JPEG, GIF, and WebP images are supported"));
+        }
+        return;
+      }
+      setAttachments((prev) => [...prev, res.attachment]);
+    });
   }, []);
 
+  const handleFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      for (const file of Array.from(e.target.files ?? [])) {
+        readImageFile(file);
+      }
+      // Reset so picking the same file again still fires onChange.
+      e.target.value = "";
+    },
+    [readImageFile],
+  );
+
   const handlePaste = useCallback(
-    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-      for (const item of Array.from(e.clipboardData.items)) {
-        if (item.kind === "file") {
-          const file = item.getAsFile();
-          if (file) readImageFile(file);
-        }
+    (e: React.ClipboardEvent<HTMLElement>) => {
+      const { files, inlineImages } = extractClipboardImages(e.clipboardData);
+      if (files.length === 0 && inlineImages.length === 0) return;
+      // Prevent stray image filenames or URLs from being pasted into the textarea.
+      e.preventDefault();
+      for (const file of files) readImageFile(file);
+      if (inlineImages.length > 0) {
+        setAttachments((prev) => [...prev, ...inlineImages]);
       }
     },
     [readImageFile],
@@ -217,6 +264,8 @@ export function Composer({
 
   const handleDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      setDragging(false);
       for (const file of Array.from(e.dataTransfer.files)) readImageFile(file);
     },
     [readImageFile],
@@ -250,24 +299,64 @@ export function Composer({
       // Slash command popover: only while the input is a single token starting with "/"
       // (no spaces yet). Once args begin, the popover closes so typing continues freely.
       setShowSlash(text.startsWith("/") && !/\s/.test(text.trim()));
-      // Artifact picker: an unfinished "@query" token at the end of the text.
-      const atMatch = /(?:^|\s)@([^@\s]*)$/.exec(text);
+      // Reference picker: an unfinished "@query" token right before the cursor.
+      const cursor = e.target.selectionStart ?? text.length;
+      const beforeCursor = text.slice(0, cursor);
+      const atMatch = /(?:^|\s)@([^@\s]*)$/.exec(beforeCursor);
       if (atMatch) {
-        setShowArtifact(true);
-        setArtifactQuery(atMatch[1] ?? "");
-        setArtifactIndex(0);
-      } else {
-        setShowArtifact(false);
+        if (!showRefPicker) refreshReferences();
+        setShowRefPicker(true);
+        setRefViaAt(true);
+        setRefQuery(atMatch[1] ?? "");
+        setRefIndex(0);
+      } else if (refViaAt) {
+        setShowRefPicker(false);
+        setRefViaAt(false);
       }
     },
-    [autoGrow],
+    [autoGrow, showRefPicker, refViaAt, refreshReferences],
+  );
+
+  const openRefPickerFromToolbar = useCallback(() => {
+    setShowSlash(false);
+    setShowRefPicker((prev) => {
+      const next = !prev;
+      if (next) {
+        setRefViaAt(false);
+        setRefQuery("");
+        setRefKind("all");
+        setRefIndex(0);
+        refreshReferences();
+        setTimeout(() => refSearchInputRef.current?.focus(), 0);
+      }
+      return next;
+    });
+  }, [refreshReferences]);
+
+  const insertReference = useCallback(
+    (item: ReferenceItem) => {
+      const el = textareaRef.current;
+      const cursor = el?.selectionStart ?? value.length;
+      const { nextText, nextCursor } = applyReferenceInsertion(value, cursor, item.value, refViaAt);
+      setValue(nextText);
+      setShowRefPicker(false);
+      setRefViaAt(false);
+      setTimeout(() => {
+        const target = textareaRef.current;
+        if (!target) return;
+        target.focus();
+        target.setSelectionRange(nextCursor, nextCursor);
+        autoGrow();
+      }, 0);
+    },
+    [value, refViaAt, autoGrow],
   );
 
   const handleSend = useCallback(() => {
     const trimmed = value.trim();
-    if (!trimmed || disabled) return;
+    if ((!trimmed && attachments.length === 0) || disabled) return;
     // Slash command: route to onSlashCommand instead of sending as a message.
-    if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("/") && attachments.length === 0) {
       onSlashCommand(trimmed);
       setValue("");
       setShowSlash(false);
@@ -335,40 +424,37 @@ export function Composer({
     }, 0);
   }, [slashIndex, filteredSlash]);
 
-  const completeArtifact = useCallback(() => {
-    const url = filteredArtifacts[artifactIndex];
-    if (!url) return;
-    setValue((prev) => prev.replace(/@[^@\s]*$/, `${url} `));
-    setShowArtifact(false);
-    setTimeout(() => {
-      const el = textareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    }, 0);
-  }, [filteredArtifacts, artifactIndex]);
+  const completeReference = useCallback(() => {
+    const idx = Math.min(refIndex, filteredRefs.length - 1);
+    const item = filteredRefs[idx];
+    if (!item) return;
+    insertReference(item);
+  }, [filteredRefs, refIndex, insertReference]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (showArtifact && filteredArtifacts.length > 0) {
+    if (showRefPicker) {
       if (e.key === "Escape") {
         e.preventDefault();
-        setShowArtifact(false);
+        setShowRefPicker(false);
+        setRefViaAt(false);
         return;
       }
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setArtifactIndex((i) => (i + 1) % filteredArtifacts.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setArtifactIndex((i) => (i - 1 + filteredArtifacts.length) % filteredArtifacts.length);
-        return;
-      }
-      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        completeArtifact();
-        return;
+      if (filteredRefs.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setRefIndex((i) => (i + 1) % filteredRefs.length);
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setRefIndex((i) => (i - 1 + filteredRefs.length) % filteredRefs.length);
+          return;
+        }
+        if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          completeReference();
+          return;
+        }
       }
     }
     if (showSlash && filteredSlash.length > 0) {
@@ -438,6 +524,7 @@ export function Composer({
   const showSkillStrip = recommendedSkill !== undefined || extraSkillChips.length > 0;
 
   const hasText = value.trim().length > 0;
+  const canSend = hasText || attachments.length > 0;
 
   return (
     <div className={cn("pt-1", tight ? "px-3.5 pb-3.5" : "px-4 pb-4 sm:px-6")}>
@@ -478,10 +565,16 @@ export function Composer({
           </div>
         )}
         <div
-          onDragOver={(e) => e.preventDefault()}
+          onPaste={handlePaste}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
           className={cn(
-            "rounded-2xl border border-(--hairline) bg-(--panel) transition-colors focus-within:border-(--primary)/50",
+            "rounded-2xl border bg-(--panel) transition-colors focus-within:border-(--primary)/50",
+            dragging ? "border-(--primary) bg-(--primary)/5" : "border-(--hairline)",
             tight ? "px-3.5 pt-2.5" : "px-4 pt-3",
           )}
         >
@@ -544,7 +637,6 @@ export function Composer({
             value={value}
             onChange={handleInput}
             onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
             placeholder={disabled ? t("Replying…") : effectivePlaceholder}
             rows={1}
             disabled={disabled}
@@ -557,6 +649,43 @@ export function Composer({
           />
           <div className="mt-1.5 flex items-center justify-between gap-2.5 pb-3">
             <div className="flex items-center gap-1.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPTED_IMAGE_TYPES}
+                multiple
+                onChange={handleFileChange}
+                className="hidden"
+                aria-label={t("Upload image")}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={disabled}
+                onClick={() => fileInputRef.current?.click()}
+                title={t("Upload image")}
+                aria-label={t("Upload image")}
+                className="h-7 w-7 text-(--mute) hover:text-(--ink)"
+              >
+                <ImagePlus className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                onClick={openRefPickerFromToolbar}
+                title={t("Cite artifacts, wiki, workflows, projects…")}
+                aria-label={t("Cite resources")}
+                className={cn(
+                  "h-7 gap-1 px-2 font-mono text-[11px] text-(--mute) hover:text-(--ink)",
+                  showRefPicker && "bg-white/6 text-(--ink)",
+                )}
+              >
+                <AtSign className="size-3" />
+                <span className="hidden sm:inline">{t("Cite")}</span>
+              </Button>
               <ModelPicker value={model} onChange={pickModel} />
               {(filteredSlash.length > 0 || (skills?.length ?? 0) > 0) && (
                 <Button
@@ -597,11 +726,11 @@ export function Composer({
                   <Square className="size-3 fill-current" />
                 </Button>
               )}
-              {(!isBusy || !onStop || hasText) && (
+              {(!isBusy || !onStop || canSend) && (
                 <Button
                   type="button"
                   onClick={handleSend}
-                  disabled={disabled || !hasText}
+                  disabled={disabled || !canSend}
                   size="icon"
                   className={cn(
                     "rounded-full bg-(--primary) text-(--on-primary) hover:bg-(--primary)/90 disabled:opacity-35",
@@ -617,33 +746,115 @@ export function Composer({
           </div>
         </div>
 
-        {/* Artifact picker popover */}
-        {showArtifact && filteredArtifacts.length > 0 && (
-          <div className="absolute bottom-full left-0 z-50 mb-2 w-96 overflow-hidden rounded-xl border border-(--hairline) bg-(--panel)">
+        {/* Resource / URL reference picker popover (artifacts://, wiki, workflows, projects, requirements, chats) */}
+        {showRefPicker && (
+          <div className="absolute bottom-full left-0 z-50 mb-2 w-[min(28rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-(--hairline) bg-(--panel) shadow-lg">
             <div className="flex items-center justify-between border-b border-(--hairline) px-3 py-2">
               <span className="text-[10px] uppercase tracking-[1.8px] text-(--faint)">
-                {t("Cite artifacts")}
+                {t("Cite resources")}
               </span>
               <span className="flex items-center gap-1 text-[10px] text-(--mute)">
                 <CornerDownLeft size={10} /> {t("Insert")}
               </span>
             </div>
-            <div className="max-h-48 overflow-y-auto">
-              {filteredArtifacts.map((u, i) => (
-                <button
-                  key={u}
+            {!refViaAt && (
+              <div className="border-b border-(--hairline) px-2.5 py-2">
+                <Input
+                  ref={refSearchInputRef}
+                  value={refQuery}
+                  onChange={(e) => {
+                    setRefQuery(e.target.value);
+                    setRefIndex(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setShowRefPicker(false);
+                      textareaRef.current?.focus();
+                    } else if (e.key === "ArrowDown" && filteredRefs.length > 0) {
+                      e.preventDefault();
+                      setRefIndex((i) => (i + 1) % filteredRefs.length);
+                    } else if (e.key === "ArrowUp" && filteredRefs.length > 0) {
+                      e.preventDefault();
+                      setRefIndex((i) => (i - 1 + filteredRefs.length) % filteredRefs.length);
+                    } else if (e.key === "Enter" && filteredRefs.length > 0) {
+                      e.preventDefault();
+                      completeReference();
+                    }
+                  }}
+                  placeholder={t("Filter artifacts, wiki, workflows, projects…")}
+                  aria-label={t("Cite resources")}
+                  className="h-7 text-xs"
+                />
+              </div>
+            )}
+            {availableRefKinds.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1 border-b border-(--hairline) px-2.5 py-1.5">
+                <Button
                   type="button"
-                  onClick={completeArtifact}
-                  onMouseEnter={() => setArtifactIndex(i)}
-                  className={`w-full truncate px-3 py-2 text-left font-mono text-[11px] transition-colors ${
-                    i === artifactIndex
-                      ? "bg-white/4 text-(--ink)"
-                      : "text-(--mute) hover:bg-white/4"
-                  }`}
+                  variant={refKind === "all" ? "secondary" : "ghost"}
+                  size="xs"
+                  onClick={() => {
+                    setRefKind("all");
+                    setRefIndex(0);
+                  }}
+                  className="h-6 px-2 text-[10px]"
                 >
-                  {u}
-                </button>
-              ))}
+                  {t("All")}
+                </Button>
+                {availableRefKinds.map((kind) => (
+                  <Button
+                    key={kind}
+                    type="button"
+                    variant={refKind === kind ? "secondary" : "ghost"}
+                    size="xs"
+                    onClick={() => {
+                      setRefKind(kind);
+                      setRefIndex(0);
+                    }}
+                    className="h-6 px-2 text-[10px]"
+                  >
+                    {t(REF_KIND_LABELS[kind])}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <div className="max-h-60 overflow-y-auto py-1" role="listbox">
+              {refLoading && refItems.length === 0 ? (
+                <p className="p-3 text-xs text-(--mute)">{t("Loading resources…")}</p>
+              ) : filteredRefs.length === 0 ? (
+                <p className="p-3 text-xs text-(--mute)">{t("No matching resources")}</p>
+              ) : (
+                filteredRefs.map((item, i) => (
+                  <button
+                    key={`${item.kind}:${item.value}`}
+                    type="button"
+                    role="option"
+                    aria-selected={i === refIndex}
+                    onClick={() => insertReference(item)}
+                    onMouseEnter={() => setRefIndex(i)}
+                    className={cn(
+                      "flex w-full items-center gap-2 px-3 py-2 text-left transition-colors",
+                      i === refIndex ? "bg-white/6 text-(--ink)" : "text-(--mute) hover:bg-white/4",
+                    )}
+                  >
+                    <Badge variant="secondary" className="shrink-0 text-[10px]">
+                      {t(REF_KIND_LABELS[item.kind])}
+                    </Badge>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-mono text-[11px] text-(--ink)">
+                        {item.value}
+                      </div>
+                      {item.label !== item.value && (
+                        <div className="truncate text-[10px] text-(--mute)">
+                          {item.label}
+                          {item.detail && item.detail !== item.label ? ` · ${item.detail}` : ""}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                ))
+              )}
             </div>
           </div>
         )}

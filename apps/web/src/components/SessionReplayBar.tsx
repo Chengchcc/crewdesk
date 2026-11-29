@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   GitFork,
@@ -10,10 +11,11 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Wrench,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,15 +29,27 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useReplayFromMessage } from "@/features/conversations/hooks";
-import { type ReplayFrame, resolveRewindTarget } from "@/features/conversations/replay-steps";
+import {
+  extractReplayToolResults,
+  type ReplayFrame,
+  resolveRewindTarget,
+} from "@/features/conversations/replay-steps";
 import { t } from "@/lib/i18n";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
+
+interface ToolOverrideDraft {
+  content: string;
+  isError: boolean;
+}
 
 function frameRoleLabel(frame: ReplayFrame): string {
   if (frame.kind === "human") return t("You");
   if (frame.kind === "ask") return t("Question card");
   if (frame.kind === "notice") return t("Notice");
+  if (frame.kind === "tool") {
+    return frame.hasToolError ? t("Tool · error") : t("Tool result");
+  }
   return frame.hadDispatch ? t("Agent · dispatched") : t("Agent");
 }
 
@@ -65,11 +79,30 @@ export function SessionReplayBar({
   const [rewindOpen, setRewindOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
+  const [toolOverrides, setToolOverrides] = useState<Record<string, ToolOverrideDraft>>({});
+  const [onlyErrorTools, setOnlyErrorTools] = useState(false);
 
   const total = frames.length;
   const clamped = Math.min(total, Math.max(1, step));
   const currentFrame = frames[clamped - 1] ?? null;
   const rewindTarget = resolveRewindTarget(frames, clamped);
+  const editableTools = useMemo(
+    () => (rewindTarget ? extractReplayToolResults(frames, rewindTarget.keptSteps) : []),
+    [frames, rewindTarget],
+  );
+  const errorToolCount = useMemo(
+    () => editableTools.filter((tr) => tr.isError).length,
+    [editableTools],
+  );
+  const visibleTools = useMemo(
+    () =>
+      onlyErrorTools
+        ? editableTools.filter((tr) => tr.isError || toolOverrides[tr.key])
+        : editableTools,
+    [onlyErrorTools, editableTools, toolOverrides],
+  );
+  const editedToolCount = Object.keys(toolOverrides).length;
 
   // Auto-advance timer when playing
   useEffect(() => {
@@ -120,12 +153,51 @@ export function SessionReplayBar({
     if (!rewindTarget) return;
     onPlayingChange(false);
     setDraft(rewindTarget.initialDraft);
+    setToolOverrides({});
+    // Auto-expand the newest errored tool (or current tool step) so fixing it takes 1 click.
+    const tools = extractReplayToolResults(frames, rewindTarget.keptSteps);
+    const errCount = tools.filter((tr) => tr.isError).length;
+    setOnlyErrorTools(tools.length > 8 && errCount > 0);
+    const firstError =
+      tools.find((tr) => tr.isError) ?? (currentFrame?.kind === "tool" ? tools[0] : null);
+    setExpandedToolKey(firstError?.key ?? null);
     setRewindOpen(true);
+  }
+
+  function updateToolOverride(
+    tool: { key: string; content: string; isError: boolean },
+    patch: Partial<ToolOverrideDraft>,
+  ) {
+    setToolOverrides((prev) => {
+      const base = prev[tool.key] ?? { content: tool.content, isError: false };
+      return { ...prev, [tool.key]: { ...base, ...patch } };
+    });
+  }
+
+  function resetToolOverride(key: string) {
+    setToolOverrides((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   }
 
   function handleConfirmRewind() {
     if (!rewindTarget) return;
-    const text = draft.trim();
+    const overridesList = editableTools
+      .filter((tr) => toolOverrides[tr.key] !== undefined)
+      .map((tr) => {
+        const ov = toolOverrides[tr.key]!;
+        return {
+          seq: tr.seq,
+          toolUseId: tr.toolUseId,
+          content: ov.content,
+          isError: ov.isError,
+        };
+      });
+    const text =
+      draft.trim() ||
+      (overridesList.length > 0 ? t("Continue based on the corrected tool output above.") : "");
     if (!text) return;
     replayMut.mutate(
       {
@@ -133,6 +205,7 @@ export function SessionReplayBar({
         fromSeq: rewindTarget.fromSeq,
         editedContent: text,
         inclusive: rewindTarget.inclusive,
+        ...(overridesList.length > 0 ? { toolResultOverrides: overridesList } : {}),
       },
       {
         onSuccess: (data) => {
@@ -167,18 +240,20 @@ export function SessionReplayBar({
     onSpeedChange(next);
   }
 
+  const canSubmit = Boolean(draft.trim() || editedToolCount > 0);
+
   return (
     <>
-      <div className="mx-auto w-full max-w-[min(760px,100%)] px-4 pb-4 pt-2 sm:px-6">
-        <div className="space-y-2.5 rounded-2xl border border-(--primary)/30 bg-(--panel)/95 p-3.5 shadow-lg backdrop-blur">
+      <div className="mx-auto w-full min-w-0 max-w-[min(760px,100%)] px-4 pb-4 pt-2 sm:px-6">
+        <div className="min-w-0 space-y-2.5 overflow-hidden rounded-2xl border border-(--primary)/30 bg-(--panel)/95 p-3.5 shadow-lg backdrop-blur">
           {/* Step caption + progress counter */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-(--primary)/30 bg-(--primary)/10 px-2 py-0.5 font-mono text-[10px] text-(--primary)">
                 {t("Replay mode")} · {clamped}/{total}
               </span>
               {currentFrame && (
-                <span className="truncate text-[11px] text-(--mute)">
+                <span className="min-w-0 truncate text-[11px] text-(--mute)">
                   <strong className="font-medium text-(--ink)">
                     {frameRoleLabel(currentFrame)}
                   </strong>
@@ -215,43 +290,40 @@ export function SessionReplayBar({
             </div>
           </div>
 
-          {/* Clickable step rail */}
-          <div
-            className="flex items-center gap-1"
-            role="group"
-            aria-label={t("Replay timeline steps")}
-          >
-            {frames.map((frame) => {
-              const active = frame.step === clamped;
-              const passed = frame.step <= clamped;
-              return (
-                <Button
-                  key={frame.step}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => {
-                    onPlayingChange(false);
-                    onStepChange(frame.step);
-                  }}
-                  title={`#${frame.step} · ${frameRoleLabel(frame)}: ${frame.preview}`}
-                  aria-label={`#${frame.step}`}
-                  className="h-3 min-w-0 flex-1 rounded-full p-0 hover:bg-transparent"
-                >
+          {/* Fixed-width scrubber rail (scales cleanly from 2 to 2000+ steps without overflow) */}
+          <div className="relative flex h-5 w-full items-center">
+            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-(--hairline)">
+              <div
+                className="h-full rounded-full bg-(--primary) transition-[width] duration-150"
+                style={{ width: `${total > 1 ? ((clamped - 1) / (total - 1)) * 100 : 100}%` }}
+              />
+              {frames.map((frame) => {
+                if (!frame.hasToolError && !frame.hadDispatch) return null;
+                const leftPct = total > 1 ? ((frame.step - 1) / (total - 1)) * 100 : 0;
+                return (
                   <span
-                    className={`block h-1.5 w-full rounded-full transition-colors ${
-                      active
-                        ? "bg-(--primary)"
-                        : passed
-                          ? frame.hadDispatch
-                            ? "bg-(--warn)/80"
-                            : "bg-(--primary)/45"
-                          : "bg-(--hairline)"
+                    key={frame.step}
+                    aria-hidden
+                    className={`pointer-events-none absolute top-0 h-full w-1 -translate-x-1/2 ${
+                      frame.hasToolError ? "bg-(--err)" : "bg-(--warn)"
                     }`}
+                    style={{ left: `${leftPct}%` }}
                   />
-                </Button>
-              );
-            })}
+                );
+              })}
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={Math.max(1, total)}
+              value={clamped}
+              aria-label={t("Replay timeline steps")}
+              onChange={(e) => {
+                onPlayingChange(false);
+                onStepChange(Number(e.target.value));
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
           </div>
 
           {/* Transport controls + Rewind-and-Correct CTA */}
@@ -337,9 +409,9 @@ export function SessionReplayBar({
         </div>
       </div>
 
-      {/* Rewind & Clean Fork Replay Dialog */}
+      {/* Rewind & Clean Fork Replay Dialog (with optional Tool Result override) */}
       <Dialog open={rewindOpen} onOpenChange={setRewindOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <GitFork className="size-4 text-(--primary)" />
@@ -355,7 +427,7 @@ export function SessionReplayBar({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2">
+          <div className="max-h-[65vh] space-y-3 overflow-y-auto py-2 pr-1">
             {rewindTarget?.hadDispatchAfter && (
               <div className="flex items-start gap-2 rounded-[10px] border border-(--warn)/35 bg-(--warn)/10 p-3 text-xs text-(--warn)">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -366,20 +438,141 @@ export function SessionReplayBar({
                 </p>
               </div>
             )}
+
+            {editableTools.length > 0 && (
+              <div className="space-y-2 rounded-[12px] border border-(--hairline) bg-(--canvas-soft)/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="flex items-center gap-1.5 text-xs">
+                    <Wrench className="size-3.5 text-(--primary)" />
+                    {t("Override tool result(s) in forked branch (optional)")}
+                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    {errorToolCount > 0 && editableTools.length > errorToolCount && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={onlyErrorTools ? "default" : "outline"}
+                        onClick={() => setOnlyErrorTools((prev) => !prev)}
+                      >
+                        {t("Errors only ({count})", { count: errorToolCount })}
+                      </Button>
+                    )}
+                    {editedToolCount > 0 && (
+                      <span className="rounded-full border border-(--primary)/35 bg-(--primary)/10 px-2 py-0.5 font-mono text-[10px] text-(--primary)">
+                        {t("{count} edited", { count: editedToolCount })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[11px] text-(--mute)">
+                  {t(
+                    "Original tool logs remain untouched. Only the forked replay branch receives your edited tool output.",
+                  )}
+                </p>
+
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {visibleTools.map((tr) => {
+                    const expanded = expandedToolKey === tr.key;
+                    const ov = toolOverrides[tr.key];
+                    const currentContent = ov ? ov.content : tr.content;
+                    const currentIsError = ov ? ov.isError : tr.isError;
+                    return (
+                      <div
+                        key={tr.key}
+                        className="rounded-[10px] border border-(--hairline) bg-(--panel)"
+                      >
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpandedToolKey(expanded ? null : tr.key)}
+                          className="h-auto w-full justify-between px-3 py-2 text-left"
+                        >
+                          <span className="flex min-w-0 items-center gap-2 font-mono text-[11px]">
+                            {expanded ? (
+                              <ChevronDown className="size-3.5 shrink-0 text-(--mute)" />
+                            ) : (
+                              <ChevronRight className="size-3.5 shrink-0 text-(--mute)" />
+                            )}
+                            <span className="text-(--faint)">#{tr.step}</span>
+                            <span className="truncate font-medium text-(--ink-strong)">
+                              {tr.toolName}
+                            </span>
+                            {tr.isError && !ov && (
+                              <span className="rounded bg-(--err)/15 px-1.5 py-0.5 text-[10px] text-(--err)">
+                                {t("Error")}
+                              </span>
+                            )}
+                            {ov && (
+                              <span className="rounded bg-(--ok)/15 px-1.5 py-0.5 text-[10px] text-(--ok)">
+                                {t("Edited")}
+                              </span>
+                            )}
+                          </span>
+                          <span className="max-w-44 truncate font-mono text-[10px] text-(--mute)">
+                            {currentContent.slice(0, 48)}
+                          </span>
+                        </Button>
+
+                        {expanded && (
+                          <div className="space-y-2 border-t border-(--hairline) p-3">
+                            <Textarea
+                              rows={4}
+                              className="font-mono text-xs"
+                              value={currentContent}
+                              onChange={(e) => updateToolOverride(tr, { content: e.target.value })}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant={!currentIsError ? "default" : "outline"}
+                                onClick={() => updateToolOverride(tr, { isError: !currentIsError })}
+                              >
+                                {!currentIsError && <Check className="size-3" />}
+                                {t("Mark as successful tool result")}
+                              </Button>
+                              {ov && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => resetToolOverride(tr.key)}
+                                >
+                                  <RotateCcw className="size-3" />
+                                  {t("Reset")}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div>
               <Label>
                 {rewindTarget?.isUserMessage
                   ? t("Edited instruction (replaces step {step})", { step: clamped })
-                  : t("Correction instruction (continues cleanly after step {step})", {
-                      step: clamped,
-                    })}
+                  : editedToolCount > 0
+                    ? t("Continuation instruction (optional when tool result is edited)")
+                    : t("Correction instruction (continues cleanly after step {step})", {
+                        step: clamped,
+                      })}
               </Label>
               <Textarea
-                rows={4}
+                rows={3}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={t("Clarify what PA should do from this point…")}
-                autoFocus
+                placeholder={
+                  editedToolCount > 0
+                    ? t("Continue based on the corrected tool output above.")
+                    : t("Clarify what PA should do from this point…")
+                }
+                autoFocus={editableTools.length === 0}
               />
             </div>
           </div>
@@ -388,7 +581,7 @@ export function SessionReplayBar({
             <Button variant="outline" onClick={() => setRewindOpen(false)}>
               {t("Cancel")}
             </Button>
-            <Button disabled={!draft.trim() || replayMut.isPending} onClick={handleConfirmRewind}>
+            <Button disabled={!canSubmit || replayMut.isPending} onClick={handleConfirmRewind}>
               <GitFork className="size-3.5" />
               {replayMut.isPending ? t("Replaying…") : t("Fork & run replay")}
             </Button>

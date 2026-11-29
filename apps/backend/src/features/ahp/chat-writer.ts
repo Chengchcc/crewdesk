@@ -237,10 +237,14 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
         if (!context) return;
         const turn = await deps.projectedTurn(context.conversationId, runId);
         if (!turn) return;
-        await send(
-          context.conversationId,
-          actions.commitTurn(runId, turn, durationMs, context.status),
-        );
+        const commitActions = actions.commitTurn(runId, turn, durationMs, context.status);
+        if (commitActions.length > 0) {
+          await send(context.conversationId, commitActions);
+        } else {
+          // Run settled before any live delta opened a turn (early abort/error):
+          // drop the cached projection so the next snapshot/reload sees DB truth.
+          deps.invalidate(chatUri(context.conversationId));
+        }
       } finally {
         // Always release per-run caches even when a run settled with 0 messages
         // or its conversation was deleted concurrently.

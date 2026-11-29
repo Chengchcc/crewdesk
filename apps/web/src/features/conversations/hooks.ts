@@ -161,10 +161,17 @@ export function useReplayFromMessage() {
       editedContent: string;
       inclusive?: boolean;
       title?: string;
+      toolResultOverrides?: ReadonlyArray<{
+        seq: number;
+        toolUseId: string;
+        content: string;
+        isError?: boolean;
+      }>;
     }) =>
       api.replayFromMessage(params.id, params.fromSeq, params.editedContent, {
         inclusive: params.inclusive,
         title: params.title,
+        toolResultOverrides: params.toolResultOverrides,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: conversationKeys.all });

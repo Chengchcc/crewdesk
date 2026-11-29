@@ -1,4 +1,5 @@
 import type { Message } from "@chengchenccc/message";
+import { CopyableImage } from "@/components/CopyableImage";
 import { ToolCallCard } from "@/components/ToolCallCard";
 import { ToolResultCard } from "@/components/ToolResultCard";
 
@@ -88,15 +89,7 @@ export function renderContentBlocks(
       );
     }
     if (block.type === "image" && typeof block.base64 === "string" && block.mediaType) {
-      return (
-        // biome-ignore lint/performance/noImgElement: data: URI — next/image cannot optimize inline base64
-        <img
-          key={`img-${i}`}
-          src={`data:${block.mediaType};base64,${block.base64}`}
-          alt="attached"
-          className="my-1 max-h-80 rounded-md border border-(--hairline)"
-        />
-      );
+      return <CopyableImage key={`img-${i}`} mediaType={block.mediaType} base64={block.base64} />;
     }
     return null;
   });

@@ -393,7 +393,22 @@ export function conversationRoutes(
           set.status = 201;
           return result;
         },
-        { body: t.Object({ fromSeq: t.Number(), title: t.Optional(t.String()) }) },
+        {
+          body: t.Object({
+            fromSeq: t.Number(),
+            title: t.Optional(t.String()),
+            toolResultOverrides: t.Optional(
+              t.Array(
+                t.Object({
+                  seq: t.Number(),
+                  toolUseId: t.String({ minLength: 1 }),
+                  content: t.String(),
+                  isError: t.Optional(t.Boolean()),
+                }),
+              ),
+            ),
+          }),
+        },
       )
       .post(
         "/api/conversations/:id/undo",
@@ -416,6 +431,16 @@ export function conversationRoutes(
             senderMemberId: t.Optional(t.String()),
             inclusive: t.Optional(t.Boolean()),
             title: t.Optional(t.String()),
+            toolResultOverrides: t.Optional(
+              t.Array(
+                t.Object({
+                  seq: t.Number(),
+                  toolUseId: t.String({ minLength: 1 }),
+                  content: t.String(),
+                  isError: t.Optional(t.Boolean()),
+                }),
+              ),
+            ),
           }),
         },
       )
