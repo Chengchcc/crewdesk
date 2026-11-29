@@ -49,8 +49,8 @@ import {
 import {
   ALL,
   conversationOverview,
+  filterWorkConversations,
   foldDispatchedUnderRoots,
-  isWorkConversation,
   type OverviewConversation,
   type PaLike,
   SOURCE_FILTERS,
@@ -460,7 +460,7 @@ function ChatOverviewView() {
   const search = useConversationSearch(ledgerQuery, ledgerQuery !== "");
   const hits = search.data === undefined ? [] : (search.data.results ?? []);
   const agents = agentsQuery.data ?? [];
-  const conversations = (listQuery.data ?? []).filter(isWorkConversation);
+  const conversations = filterWorkConversations(listQuery.data ?? []);
   const projects = projectsQuery.data === undefined ? [] : projectsQuery.data.projects;
   const awaiting = attention.data === undefined ? [] : attention.data.awaitingYou;
 

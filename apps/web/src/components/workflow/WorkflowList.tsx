@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Play, Plus, Trash2, Workflow } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Play, Plus, Sparkles, Trash2, Workflow } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -200,9 +200,22 @@ function WorkflowCardView({
   );
 }
 
+export interface PendingWorkflowDraft {
+  readonly proposalId: string;
+  readonly workflowId: string;
+  readonly name: string;
+  readonly createdAt: number;
+}
+
 /** Workflows: the entry page. Every card states what the saved definition says and how its last
  *  run ended, and links to the saved overview; only "Edit workflow", over there, opens the editor. */
-export function WorkflowList({ cards }: { cards: WorkflowCard[] | null }) {
+export function WorkflowList({
+  cards,
+  pendingDrafts = [],
+}: {
+  cards: WorkflowCard[] | null;
+  pendingDrafts?: readonly PendingWorkflowDraft[];
+}) {
   const router = useRouter();
   const [sheet, setSheet] = useState<SheetPhase>("closed");
   const [runId, setRunId] = useState<string | null>(null);
@@ -283,6 +296,37 @@ export function WorkflowList({ cards }: { cards: WorkflowCard[] | null }) {
         }
       />
       <PageBody className="space-y-5">
+        {pendingDrafts.length > 0 && (
+          <section className="rounded-2xl border border-(--primary)/25 bg-(--panel) p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-xs font-[550] text-(--ink-strong)">
+                <Sparkles className="size-3.5 text-(--primary)" />
+                {t("Unsaved workflow drafts")}
+              </h2>
+              <span className="font-mono text-[10px] text-(--faint)">{pendingDrafts.length}</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {pendingDrafts.map((draft) => (
+                <Link
+                  key={draft.proposalId}
+                  href={`/workflows/${encodeURIComponent(draft.workflowId)}?edit=1`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-(--hairline) bg-(--canvas-soft)/60 px-3.5 py-2.5 transition-colors hover:border-(--primary)/45"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-(--ink)">{draft.name}</p>
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-(--faint)">
+                      {draft.workflowId}
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-(--primary)">
+                    {t("Open draft")}
+                    <ArrowUpRight className="size-3.5" />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
         {cards !== null && cards.length > 0 && (
           <p className="flex flex-wrap gap-x-5 font-mono text-[10px] uppercase tracking-[0.8px] text-(--mute)">
             <span>{t("Workflows: {count}", { count: cards.length })}</span>

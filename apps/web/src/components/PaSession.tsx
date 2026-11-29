@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
+import { ArrowUpRight, RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Composer, type RecommendedSkill } from "@/components/Composer";
@@ -112,6 +113,30 @@ export interface PaSessionProps {
  *    preventing zero-message zombie sessions when someone opens and closes a form.
  *  - Zero PA/session picker clutter: auto-routes to the default enabled PA and displays its identity
  *    read-only alongside the shared Composer's default-visible slash command bar. */
+function sessionStorageKey(origin: string, sessionKey: string | undefined): string {
+  return `pa-session:${origin}:${sessionKey ?? "default"}`;
+}
+
+function readStoredConversationId(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.localStorage.getItem(key);
+    return stored && stored.trim().length > 0 ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredConversationId(key: string, id: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (id === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, id);
+  } catch {
+    /* best-effort persistence */
+  }
+}
+
 export function PaSession({
   origin,
   projectId,
@@ -131,17 +156,20 @@ export function PaSession({
     [skills, skillsQuery.isSuccess, skillSpec],
   );
 
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const storageKey = sessionStorageKey(origin, sessionKey);
+  const [conversationId, setConversationId] = useState<string | null>(() =>
+    readStoredConversationId(storageKey),
+  );
   const [starting, setStarting] = useState(false);
   const [pendingSend, setPendingSend] = useState<PendingFirstSend | null>(null);
 
-  // Switching to a different resource (e.g. another workflow) resets cleanly to a fresh lazy session.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional reset trigger on sessionKey
+  // Switching to a different resource (e.g. another workflow) restores that
+  // resource's persisted session (or starts fresh if none was stored yet).
   useEffect(() => {
-    setConversationId(null);
+    setConversationId(readStoredConversationId(storageKey));
     setPendingSend(null);
     setStarting(false);
-  }, [sessionKey]);
+  }, [storageKey]);
 
   const handleLazySend = useCallback(
     async (
@@ -157,6 +185,7 @@ export function PaSession({
           origin,
           ...(projectId ? { projectId } : {}),
         });
+        writeStoredConversationId(storageKey, created.conversationId);
         setPendingSend({ text, model, attachments });
         setConversationId(created.conversationId);
       } catch (err) {
@@ -167,7 +196,7 @@ export function PaSession({
         setStarting(false);
       }
     },
-    [paId, origin, projectId, starting],
+    [paId, origin, projectId, starting, storageKey],
   );
 
   const handleLazySlash = useCallback(
@@ -181,9 +210,10 @@ export function PaSession({
   );
 
   const resetSession = useCallback(() => {
+    writeStoredConversationId(storageKey, null);
     setConversationId(null);
     setPendingSend(null);
-  }, []);
+  }, [storageKey]);
 
   if (!defaultPa) {
     return (
@@ -212,16 +242,28 @@ export function PaSession({
         <div className="flex shrink-0 items-center gap-1">
           {headerAction}
           {conversationId !== null && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={resetSession}
-              title={t("Start a fresh session")}
-              aria-label={t("Start a fresh session")}
-            >
-              <RotateCcw className="size-3.5" />
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                nativeButton={false}
+                render={<Link href={`/chat/${encodeURIComponent(conversationId)}`} />}
+                title={t("Open in full chat")}
+                aria-label={t("Open in full chat")}
+              >
+                <ArrowUpRight className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={resetSession}
+                title={t("Start a fresh session")}
+                aria-label={t("Start a fresh session")}
+              >
+                <RotateCcw className="size-3.5" />
+              </Button>
+            </>
           )}
         </div>
       </div>

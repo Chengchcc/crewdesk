@@ -10,26 +10,46 @@ import { definitionOf } from "@/features/workflow/proposal-draft";
 import { createServerClient, unwrap } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
-/** The saved definition as the server read it, and the list's row of the same workflow. Either is
- *  null when the backend refused to give it. */
+/** The saved definition as the server read it, and the list's row of the same workflow.
+ *  When no saved file exists yet (e.g. a brand-new workflow designed by PA via
+ *  `/workflow_design` whose proposal is still pending), falls back to the pending
+ *  `workflow_definition` proposal so the editor opens the unsaved draft directly. */
 async function readWorkflow(workflowId: string) {
   const env = parseEnv(process.env);
   const client = createServerClient(env.BACKEND_URL, env.BACKEND_AUTH_TOKEN);
-  const [definitionRead, list] = await Promise.all([
+  const [definitionRead, list, pendingRead] = await Promise.all([
     unwrap(client.api["workflow-definitions"]({ workflowId }).get()).catch(() => null),
     unwrap(client.api["workflow-definitions"].get()).catch(() => null),
+    unwrap(
+      client.api.proposals({ kind: "workflow_definition" })({ targetId: workflowId }).get(),
+    ).catch(() => null),
   ]);
   const row =
     list === null ? undefined : list.definitions.find((entry) => entry.workflowId === workflowId);
-  return {
-    raw: definitionRead === null ? null : definitionRead.definition,
-    row: row ?? null,
-  };
+  if (definitionRead !== null) {
+    return {
+      raw: definitionRead.definition,
+      row: row ?? null,
+      fromPendingProposal: false,
+    };
+  }
+  const pendingPayload =
+    pendingRead && "proposal" in pendingRead && pendingRead.proposal
+      ? pendingRead.proposal.payload
+      : null;
+  if (pendingPayload !== null) {
+    return {
+      raw: pendingPayload,
+      row: null,
+      fromPendingProposal: true,
+    };
+  }
+  return { raw: null, row: null, fromPendingProposal: false };
 }
 
 /** One workflow's address. `edit` opens the editor; otherwise the page is the saved overview,
- *  on the tab the address names. The server reads the definition once either way, so the editor
- *  opens on what is saved, never on a guess. */
+ *  on the tab the address names. An unsaved pending workflow proposal opens straight in the
+ *  editor so the user can review and Ctrl+S to save it. */
 export async function WorkflowDetail({
   workflowId,
   tab,
@@ -39,7 +59,7 @@ export async function WorkflowDetail({
   tab: string | undefined;
   edit: boolean;
 }) {
-  const { raw, row } = await readWorkflow(workflowId);
+  const { raw, row, fromPendingProposal } = await readWorkflow(workflowId);
   if (raw === null) {
     return (
       <Page>
@@ -57,7 +77,7 @@ export async function WorkflowDetail({
       </Page>
     );
   }
-  if (edit) {
+  if (edit || fromPendingProposal) {
     return <AgenticWorkflowEditor workflowId={workflowId} initial={definitionOf(raw)} />;
   }
   const missing = { workflowId, updatedAt: 0 };

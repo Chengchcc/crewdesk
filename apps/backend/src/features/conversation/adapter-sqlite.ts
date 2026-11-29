@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { needleSegments } from "@chengchenccc/embedding";
 import { deserializeLedgerContent, extractText } from "@chengchenccc/message";
-import { and, desc, eq, gt, inArray, isNotNull, like, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, like, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import * as schema from "../../infra/db/schema.js";
 import { ConflictError } from "../../infra/domain-errors.js";
@@ -127,10 +127,23 @@ export function sqliteConversationAdapter(db: Database): ConversationPort {
       const convs = d
         .select()
         .from(schema.conversation)
-        // ADR 0074 S0: a dispatch room (origin "dispatch") is listed too — the
-        // nav shows it NESTED under the room that dispatched it (the web groups
-        // by parentConversationId). "Only roots" (ADR 0070 D3) hid the team.
-        .where(inArray(schema.conversation.origin, ["user", "fork", "dispatch"]))
+        // ADR 0074 S0: include dispatch rooms so nav nests them under their parent.
+        // Also promote `editor:*` side-sheet sessions once they carry real work
+        // (dispatched a child room or bound a requirement) so refreshing the
+        // editor never strands the user or orphans the worker sub-session.
+        .where(
+          or(
+            inArray(schema.conversation.origin, ["user", "fork", "dispatch"]),
+            and(
+              like(schema.conversation.origin, "editor:%"),
+              or(
+                isNotNull(schema.conversation.currentRequirementId),
+                sql`EXISTS (SELECT 1 FROM conversation AS child WHERE child.parent_conversation_id = ${schema.conversation.conversationId})`,
+                sql`EXISTS (SELECT 1 FROM conversation_requirement AS cr WHERE cr.conversation_id = ${schema.conversation.conversationId})`,
+              ),
+            ),
+          ),
+        )
         .orderBy(desc(schema.conversation.createdAt))
         .all();
       return convs.map((c) => ({

@@ -78,7 +78,7 @@ import {
   useCreateConversation,
   useDeleteConversation,
 } from "@/features/conversations/hooks";
-import { isWorkConversation } from "@/features/conversations/overview";
+import { filterWorkConversations } from "@/features/conversations/overview";
 import { useCurrentUser } from "@/features/identity/hooks";
 import { useProjects } from "@/features/requirements/hooks";
 import { waitingGatesQuery } from "@/features/workflow/queries";
@@ -97,7 +97,7 @@ function NavContent() {
   const { data: agents } = useAgentList() as { data?: AgentRow[] };
   const { data: conversations, isLoading: conversationsLoading } = useAllConversations();
   // Loop/Cron conversations belong in Work, not Chat — exclude them from the rail.
-  const chatConversations = (conversations ?? []).filter(isWorkConversation);
+  const chatConversations = filterWorkConversations(conversations ?? []);
   const deleteConversation = useDeleteConversation();
   // ADR 0076: a conversation may be BOUND to a project — then its dispatch
   // guard, its brief and its terminal all use that project. Optional on

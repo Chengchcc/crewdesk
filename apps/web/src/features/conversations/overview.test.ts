@@ -4,6 +4,7 @@ import {
   botNameOf,
   type ConversationLike,
   conversationOverview,
+  filterWorkConversations,
   foldDispatchedUnderRoots,
   isWorkConversation,
   type OverviewFilters,
@@ -227,5 +228,60 @@ describe("conversationOverview · chips and summary", () => {
     expect(isWorkConversation({ origin: "editor:requirement" })).toBe(false);
     expect(isWorkConversation({ origin: "ask" })).toBe(false);
     expect(isWorkConversation({ origin: "workflow" })).toBe(false);
+  });
+
+  test("filterWorkConversations promotes editor:* sessions with dispatched children or a requirement and folds children under them", () => {
+    const bareEditor = roomOf({
+      id: "ed-bare",
+      agentId: "pa-one",
+      at: 600,
+      origin: "editor:workflow",
+    });
+    const wfParent = roomOf({
+      id: "ed-wf-parent",
+      agentId: "pa-one",
+      at: 700,
+      origin: "editor:workflow",
+      title: "Artifact GC design",
+    });
+    const wfChild = roomOf({
+      id: "ed-wf-coder",
+      agentId: "coder",
+      at: 750,
+      parent: "ed-wf-parent",
+      origin: "dispatch",
+      title: "Inspect scripts",
+    });
+    const reqEditor: ConversationLike = {
+      ...roomOf({
+        id: "ed-member-req",
+        agentId: "pa-one",
+        at: 650,
+        origin: "editor:member",
+      }),
+      currentRequirementId: "req-1",
+    };
+
+    const kept = filterWorkConversations([bareEditor, wfParent, wfChild, reqEditor]);
+    expect(kept.map((c) => c.conversationId)).toEqual([
+      "ed-wf-parent",
+      "ed-wf-coder",
+      "ed-member-req",
+    ]);
+
+    const { groups } = conversationOverview({
+      conversations: kept,
+      pas: [PA_ONE, WORKER],
+      projects: [],
+      awaiting: [],
+      filters: NO_FILTERS,
+    });
+    expect(groups.map((g) => g.paId)).toEqual(["pa-one"]);
+    const folded = foldDispatchedUnderRoots(groups[0]!.conversations);
+    expect(folded.map((entry) => entry.root.conversationId)).toEqual([
+      "ed-wf-parent",
+      "ed-member-req",
+    ]);
+    expect(folded[0]!.dispatched.map((c) => c.conversationId)).toEqual(["ed-wf-coder"]);
   });
 });

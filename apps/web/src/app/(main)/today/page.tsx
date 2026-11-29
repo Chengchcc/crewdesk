@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/select";
 import { useAgentList } from "@/features/agents/hooks";
 import { useAllConversations } from "@/features/conversations/hooks";
-import { isWorkConversation } from "@/features/conversations/overview";
+import { filterWorkConversations } from "@/features/conversations/overview";
 import { SavedSection } from "@/features/conversations/SavedSection";
 import {
   useCancelReminder,
@@ -236,7 +236,7 @@ function RemindersSection() {
   const [text, setText] = useState("");
   const [when, setWhen] = useState("");
 
-  const rooms = (conversations ?? []).filter(isWorkConversation);
+  const rooms = filterWorkConversations(conversations ?? []);
   const firstRoom = rooms.at(0);
   const fallback = firstRoom === undefined ? "" : firstRoom.conversationId;
   const target = conversationId || fallback;
@@ -422,7 +422,7 @@ export default function TodayPage() {
     (pa) => pa.lark?.enabled === true || Boolean(pa.lark?.appId) || Boolean(pa.lark?.profileRef),
   );
 
-  const workConversations = conversations.filter(isWorkConversation);
+  const workConversations = filterWorkConversations(conversations);
   const rootSessions = workConversations
     .filter((room) => (room.parentConversationId ?? null) === null)
     .sort((a, b) => (b.lastActivityAt ?? b.createdAt) - (a.lastActivityAt ?? a.createdAt));

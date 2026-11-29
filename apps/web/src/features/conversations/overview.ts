@@ -14,10 +14,36 @@ export function isWorkConversation(row: { origin?: string | null }): boolean {
   return true;
 }
 
+/** Filter a list of conversations for user-facing work surfaces. Ephemeral
+ *  `editor:*` side-sheet chats stay hidden, UNLESS they escalated into real
+ *  work (dispatched a child room or bound a requirement) — keeping those
+ *  visible prevents orphan worker rooms and lets the user resume after reload. */
+export function filterWorkConversations<
+  T extends {
+    conversationId: string;
+    origin?: string | null;
+    parentConversationId?: string | null;
+    currentRequirementId?: string | null;
+  },
+>(rows: readonly T[]): T[] {
+  const referencedParents = new Set<string>();
+  for (const row of rows) {
+    if (row.parentConversationId) referencedParents.add(row.parentConversationId);
+  }
+  return rows.filter((row) => {
+    if (isWorkConversation(row)) return true;
+    if (row.origin?.startsWith("editor:")) {
+      return Boolean(row.currentRequirementId) || referencedParents.has(row.conversationId);
+    }
+    return false;
+  });
+}
+
 export interface ConversationLike {
   conversationId: string;
   /** The room that dispatched this one; absent for a root conversation. */
   parentConversationId?: string | null;
+  currentRequirementId?: string | null;
   agentId?: string | null;
   origin: string;
   title?: string | null;
@@ -53,6 +79,10 @@ export const SOURCE_WORD: Readonly<Record<string, string>> = {
   user: "Started in a chat",
   fork: "Fork",
   dispatch: "Dispatched room",
+  "editor:workflow": "Workflow designer",
+  "editor:member": "Member designer",
+  "editor:project": "Project setup",
+  "editor:requirement": "Goal editor",
 };
 
 export interface OverviewFilters {

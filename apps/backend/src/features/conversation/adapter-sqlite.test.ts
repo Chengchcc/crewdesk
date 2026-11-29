@@ -302,3 +302,47 @@ describe("deleteConversation", () => {
     expect(adapter.getConversation(id)).toBeNull();
   });
 });
+
+describe("listConversations editor:* promotion", () => {
+  test("hides bare editor:* rooms and promotes ones with dispatched children or a requirement", () => {
+    const now = Date.now();
+    adapter.createConversation({
+      conversationId: "ed-bare",
+      agentId: "pa-1",
+      origin: "editor:workflow",
+      createdAt: now,
+    });
+    adapter.createConversation({
+      conversationId: "ed-parent",
+      agentId: "pa-1",
+      origin: "editor:workflow",
+      createdAt: now + 1,
+    });
+    adapter.createConversation({
+      conversationId: "ed-child",
+      agentId: "coder-1",
+      origin: "dispatch",
+      parentConversationId: "ed-parent",
+      createdAt: now + 2,
+    });
+    adapter.createConversation({
+      conversationId: "ed-req",
+      agentId: "pa-1",
+      origin: "editor:member",
+      createdAt: now + 3,
+    });
+    db.exec(
+      `INSERT INTO requirement (requirement_id, title, goal, status, created_at, updated_at)
+       VALUES ('req-ed-1', 'GC workflow', 'Clean old artifacts', 'open', ${now}, ${now})`,
+    );
+    db.exec(
+      `UPDATE conversation SET current_requirement_id = 'req-ed-1' WHERE conversation_id = 'ed-req'`,
+    );
+
+    const ids = new Set(adapter.listConversations().map((row) => row.conversationId));
+    expect(ids.has("ed-bare")).toBe(false);
+    expect(ids.has("ed-parent")).toBe(true);
+    expect(ids.has("ed-child")).toBe(true);
+    expect(ids.has("ed-req")).toBe(true);
+  });
+});
