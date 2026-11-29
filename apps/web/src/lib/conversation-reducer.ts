@@ -314,13 +314,16 @@ function reconcile(state: ConvState): ConvState {
     }
     return !canonicalIds.has(item.id);
   });
-  // Render order: an un-echoed send precedes the reply it provoked (the
-  // canvas showed [opt, agent] before; canonical-first would flip it), while
-  // notices and anything else append.
+  // Render order: in a brand-new room where an agent line somehow arrived before
+  // the user's echo (`canonical` has zero human turns yet), place the un-echoed
+  // send ahead of that reply. In every room that already has history, append at
+  // the bottom so the user's new message (and attached images) never jump above
+  // earlier turns while waiting for the reply.
   const items = [...state.canonical];
-  const firstAgentIdx = items.findIndex(
-    (item) => item.kind === "message" && item.sender.kind === "agent",
-  );
+  const hasCanonicalHuman = humanCountOf(state.canonical) > 0;
+  const firstAgentIdx = hasCanonicalHuman
+    ? -1
+    : items.findIndex((item) => item.kind === "message" && item.sender.kind === "agent");
   for (const item of overlay) {
     if (item.kind === "message" && item.sender.kind === "human" && firstAgentIdx >= 0) {
       items.splice(firstAgentIdx, 0, item);

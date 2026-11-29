@@ -460,6 +460,33 @@ describe("items from AHP state", () => {
     expect(state.items[1]).toMatchObject({ id: "run:r1:assistant:0", seq: 5 });
   });
 
+  test("in a multi-turn conversation, an optimistic send stays at the bottom instead of jumping above earlier turns", () => {
+    let state = bootstrap();
+    state = reducer(state, {
+      type: "items",
+      items: [
+        message("u-1", viewer, "first question", 1),
+        message("a-1", agent, "first answer", 2),
+        message("u-2", viewer, "second question", 3),
+        message("a-2", agent, "second answer", 4),
+      ],
+    });
+    state = reducer(state, {
+      type: "send",
+      text: "third with image",
+      viewer,
+      attachments: [{ type: "image", mediaType: "image/png", base64: "iVBORw0KGgo=" }],
+    });
+    expect(state.items.map((i) => (i.kind === "message" ? i.id : i.kind))).toEqual([
+      "u-1",
+      "a-1",
+      "u-2",
+      "a-2",
+      state.items[4]!.id,
+    ]);
+    expect(state.items[4]?.id.startsWith("opt-")).toBe(true);
+  });
+
   test("the ledger's echo replaces the optimistic item instead of doubling it", () => {
     let state = bootstrap();
     state = reducer(state, { type: "send", text: "hi", viewer });
