@@ -255,7 +255,10 @@ export const BUILTIN_CATALOG: CatalogSpec = {
           id: "deepseek-v4-pro",
           name: "DeepSeek V4 Pro",
           reasoning: true,
-          input: ["text", "image"],
+          // Measured from live /v1/models (2026-11-29): deepseek-v4-pro declares
+          // input_modalities ["text"] only (and replaces image blocks with
+          // "[Unsupported Image]"), whereas deepseek-flash declares ["text", "image"].
+          input: ["text"],
           contextWindow: 1_048_576,
           maxTokens: 393_216,
           cost: { input: 1, output: 2.5, cacheRead: 0.02, cacheWrite: 0 },

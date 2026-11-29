@@ -1,7 +1,16 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, AtSign, CornerDownLeft, ImagePlus, Slash, Sparkles, Square } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUp,
+  AtSign,
+  CornerDownLeft,
+  ImagePlus,
+  Slash,
+  Sparkles,
+  Square,
+} from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -18,6 +27,7 @@ import {
   type ReferenceItem,
   type ReferenceKind,
 } from "@/components/composer-references";
+import { type AgentDefaultModel, resolveComposerVisionState } from "@/components/composer-vision";
 import { ConversationDensityContext } from "@/components/conversation-density";
 import { type ChatModelOverride, ModelPicker } from "@/components/ModelPicker";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useConversationInputs } from "@/features/conversations/hooks";
 import { conversationKeys } from "@/features/conversations/query-keys";
+import { useHarnessList, useModelList } from "@/features/models/hooks";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { type SkillCommand, slashCommands } from "@/lib/slash-commands";
@@ -90,6 +101,8 @@ interface ComposerProps {
   showSkillChips?: boolean;
   /** A draft put into the input while it is empty, for the person to edit and send. */
   draft?: string;
+  /** Conversation agent's default harness/model, used to detect text-only models when attaching images. */
+  agentDefaultModel?: AgentDefaultModel | null;
 }
 export function Composer({
   conversationId = "",
@@ -103,16 +116,20 @@ export function Composer({
   recommendedSkill,
   showSkillChips = false,
   draft,
+  agentDefaultModel,
 }: ComposerProps) {
   const modelStorageKey = `oma.chat.model:${conversationId || "draft"}`;
-  const [model, setModel] = useState<ChatModelOverride | null>(() => {
+  // Hydrate from localStorage after mount so SSR and initial client HTML stay
+  // identical (avoids React hydration error #418 whenever a model override is saved).
+  const [model, setModel] = useState<ChatModelOverride | null>(null);
+  useEffect(() => {
     try {
       const raw = localStorage.getItem(modelStorageKey);
-      return raw ? (JSON.parse(raw) as ChatModelOverride) : null;
+      setModel(raw ? (JSON.parse(raw) as ChatModelOverride) : null);
     } catch {
-      return null;
+      setModel(null);
     }
-  });
+  }, [modelStorageKey]);
   const pickModel = useCallback(
     (m: ChatModelOverride | null) => {
       setModel(m);
@@ -168,6 +185,18 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [attachments, setAttachments] = useState<readonly ImageAttachment[]>([]);
+  const { data: harnessData } = useHarnessList();
+  const { data: modelCatalog } = useModelList();
+  const visionState = useMemo(
+    () =>
+      resolveComposerVisionState({
+        override: model,
+        agentDefault: agentDefaultModel,
+        harnesses: harnessData?.harnesses ?? [],
+        providers: modelCatalog?.providers ?? [],
+      }),
+    [model, agentDefaultModel, harnessData?.harnesses, modelCatalog?.providers],
+  );
 
   // Pending input queue: backend branch_input_queue for this conversation.
   // Polls only while something is waiting; mutations refetch immediately.
@@ -540,6 +569,32 @@ export function Composer({
         />
       )}
       <div className="relative mx-auto max-w-[min(760px,100%)]">
+        {attachments.length > 0 && visionState.supportsVision === false && (
+          <div
+            data-testid="composer-vision-warning"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--warn)/40 bg-(--warn)/10 px-3 py-2 text-[11px] text-(--warn)"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span className="min-w-0 leading-snug">
+                {t("Current model ({model}) is text-only and cannot view images.", {
+                  model: visionState.effectiveModelLabel ?? visionState.effectiveModelId ?? "",
+                })}
+              </span>
+            </div>
+            {visionState.recommendedOverride && visionState.recommendedLabel && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => pickModel(visionState.recommendedOverride)}
+                className="h-6 shrink-0 border-(--warn)/45 bg-(--panel)/90 text-[11px] text-(--ink) hover:border-(--primary)/60 hover:bg-(--panel)"
+              >
+                {t("Switch to {model}", { model: visionState.recommendedLabel })}
+              </Button>
+            )}
+          </div>
+        )}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pb-2">
             {attachments.map((a, i) => (

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useAgentList } from "@/features/agents/hooks";
 import { useArtifacts } from "@/features/artifacts/hooks";
 import { artifactKeys } from "@/features/artifacts/query-keys";
 import type { ConversationController } from "@/hooks/useConversation";
@@ -119,6 +120,14 @@ export function ConversationPanel({
     // advances read marks - it cannot change what a run did.
     void api.markSeen({ conversationId }).catch(() => {});
   }, [conversationId, maxSeenSeq, marksSeen]);
+
+  const { data: agents } = useAgentList();
+  const agentDefaultModel = useMemo(() => {
+    const id = agent?.agentId ?? agent?.memberId;
+    if (!id) return null;
+    const found = agents?.find((a) => a.id === id);
+    return found ? { harness: found.harness, model: found.model } : null;
+  }, [agents, agent]);
 
   const { data: artifactsData } = useArtifacts();
   const artifactsByRunId = useMemo(() => {
@@ -554,6 +563,7 @@ export function ConversationPanel({
                   recommendedSkill={recommendedSkill}
                   showSkillChips={showSkillChips}
                   draft={draft ?? starterDraft}
+                  agentDefaultModel={agentDefaultModel}
                 />
               </>
             )}

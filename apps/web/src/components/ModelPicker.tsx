@@ -1,7 +1,9 @@
 "use client";
 
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChevronDown, Eye, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { useMemo } from "react";
+import { indexModelVision } from "@/components/composer-vision";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useHarnessList, useRefreshModels } from "@/features/models/hooks";
+import { useHarnessList, useModelList, useRefreshModels } from "@/features/models/hooks";
 import type { ChatModelOverride } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
@@ -40,7 +42,21 @@ export function ModelPicker({
   onChange: (v: ChatModelOverride | null) => void;
 }) {
   const { data } = useHarnessList();
+  const { data: modelCatalog } = useModelList();
   const refreshModels = useRefreshModels();
+
+  const visionIndex = useMemo(
+    () => indexModelVision(modelCatalog?.providers ?? []),
+    [modelCatalog?.providers],
+  );
+  const supportsVision = (modelValue: string): boolean => {
+    const bare = shortName(modelValue);
+    return (
+      visionIndex.byComposite.get(modelValue)?.supportsVision ??
+      visionIndex.byBare.get(bare)?.supportsVision ??
+      false
+    );
+  };
 
   const harnesses = data?.harnesses ?? [];
   const selectedHarness = harnesses.find((h) => value?.modelId === `acp/${h.key}`);
@@ -142,7 +158,13 @@ export function ModelPicker({
                     })
                   }
                 >
-                  <span className="truncate">{m.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                  {supportsVision(m.value) && (
+                    <Eye
+                      className="ml-1.5 size-3 shrink-0 text-(--primary)/80"
+                      aria-label={t("Supports image input")}
+                    />
+                  )}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>

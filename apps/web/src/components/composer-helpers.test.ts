@@ -5,6 +5,7 @@ import {
   filterReferences,
   type ReferenceItem,
 } from "./composer-references";
+import { resolveComposerVisionState } from "./composer-vision";
 
 describe("composer-media", () => {
   test("normalizes common image mime aliases", () => {
@@ -127,5 +128,110 @@ describe("composer-references", () => {
 
     const onEmpty = applyReferenceInsertion("", 0, "wiki://decisions/auth.md", false);
     expect(onEmpty.nextText).toBe("wiki://decisions/auth.md ");
+  });
+});
+
+describe("composer-vision", () => {
+  const harnesses = [
+    {
+      key: "oma",
+      name: "Oma",
+      currentModel: "deepseek/deepseek-v4-pro",
+      models: [
+        { value: "deepseek/deepseek-v4-pro", name: "deepseek/deepseek-v4-pro" },
+        { value: "deepseek/deepseek-flash", name: "deepseek/deepseek-flash" },
+        { value: "zai/glm-5.3-flash", name: "zai/glm-5.3-flash" },
+      ],
+    },
+  ];
+  const providers = [
+    {
+      id: "deepseek",
+      models: [
+        { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", available: true, input: ["text"] },
+        {
+          id: "deepseek-flash",
+          name: "DeepSeek Flash",
+          available: true,
+          input: ["text", "image"],
+        },
+      ],
+    },
+    {
+      id: "zai",
+      models: [
+        {
+          id: "glm-5.3-flash",
+          name: "GLM-5.3-Flash",
+          available: true,
+          input: ["text", "image"],
+        },
+      ],
+    },
+  ];
+
+  test("warns when agent default model is text-only and recommends same-provider vision model", () => {
+    const state = resolveComposerVisionState({
+      override: null,
+      agentDefault: { harness: "oma", model: "deepseek/deepseek-v4-pro" },
+      harnesses,
+      providers,
+    });
+    expect(state.supportsVision).toBe(false);
+    expect(state.effectiveModelLabel).toBe("DeepSeek V4 Pro");
+    expect(state.recommendedLabel).toBe("DeepSeek Flash");
+    expect(state.recommendedOverride).toEqual({
+      backendKind: "acp",
+      modelId: "acp/oma",
+      harnessModel: "deepseek/deepseek-flash",
+      reasoningEffort: undefined,
+    });
+  });
+
+  test("returns supportsVision=true when overridden to a vision-capable model", () => {
+    const state = resolveComposerVisionState({
+      override: {
+        backendKind: "acp",
+        modelId: "acp/oma",
+        harnessModel: "deepseek/deepseek-flash",
+      },
+      agentDefault: { harness: "oma", model: "deepseek/deepseek-v4-pro" },
+      harnesses,
+      providers,
+    });
+    expect(state.supportsVision).toBe(true);
+    expect(state.recommendedOverride).toBeNull();
+  });
+
+  test("falls back to /api/models providers while /api/harnesses is still loading", () => {
+    const state = resolveComposerVisionState({
+      override: null,
+      agentDefault: { harness: "oma", model: "deepseek/deepseek-v4-pro" },
+      harnesses: [],
+      providers,
+    });
+    expect(state.supportsVision).toBe(false);
+    expect(state.recommendedLabel).toBe("DeepSeek Flash");
+    expect(state.recommendedOverride).toEqual({
+      backendKind: "acp",
+      modelId: "acp/oma",
+      harnessModel: "deepseek/deepseek-flash",
+      reasoningEffort: undefined,
+    });
+  });
+
+  test("returns supportsVision=null for unknown external models instead of false warnings", () => {
+    const state = resolveComposerVisionState({
+      override: {
+        backendKind: "acp",
+        modelId: "acp/claude",
+        harnessModel: "sonnet",
+      },
+      agentDefault: null,
+      harnesses,
+      providers,
+    });
+    expect(state.supportsVision).toBeNull();
+    expect(state.recommendedOverride).toBeNull();
   });
 });

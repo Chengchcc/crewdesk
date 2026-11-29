@@ -160,4 +160,8 @@ export const chatZh: Record<string, string> = {
   "Hover or select an item to preview": "悬停或选择左侧条目即可预览内容",
   "Loading preview…": "正在加载预览…",
   Deliverables: "交付物",
+  "Supports image input": "支持图片输入",
+  "Current model ({model}) is text-only and cannot view images.":
+    "当前模型（{model}）仅支持纯文本，无法识别图片。",
+  "Switch to {model}": "切换到 {model}",
 };
