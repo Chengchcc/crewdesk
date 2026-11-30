@@ -19,6 +19,8 @@ import { api, type SynthesizedEvalCaseResponse } from "@/lib/api";
 
 interface ChatFeedbackDialogProps {
   runId: string;
+  /** Optional positive reference run from a satisfactory Rewind & Replay fork. */
+  goodRunId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRecorded?: () => void;
@@ -29,6 +31,7 @@ interface ChatFeedbackDialogProps {
  *  an EvalCase with `llm_judge` rubric & routing assertions, 1 click saves it. */
 export function ChatFeedbackDialog({
   runId,
+  goodRunId,
   open,
   onOpenChange,
   onRecorded,
@@ -59,6 +62,7 @@ export function ChatFeedbackDialog({
     mutationFn: () =>
       api.synthesizeEvalCase({
         runId,
+        ...(goodRunId ? { goodRunId } : {}),
         feedback: feedback.trim() || undefined,
         useAi: true,
       }),
@@ -102,11 +106,12 @@ export function ChatFeedbackDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm">
             <ThumbsDown className="size-4 text-(--err)" />
-            纠偏并沉淀为回归用例
+            {goodRunId ? "对比原分支与重跑结果 → 沉淀回归用例" : "纠偏并沉淀为回归用例"}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            用一句话说明这一轮哪里不好，AI
-            会自动提炼出可复现的回归用例和评分标准，后续改配置或自动调优时都会回归校验。
+            {goodRunId
+              ? "AI 会同时对比原分支（负样本）与本次重跑（正样本）的真实回答差异，自动提炼更精准的语义评判 Rubric。"
+              : "用一句话说明这一轮哪里不好，AI 会自动提炼出可复现的回归用例和评分标准，后续改配置或自动调优时都会回归校验。"}
           </DialogDescription>
         </DialogHeader>
 

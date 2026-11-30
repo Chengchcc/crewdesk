@@ -9,6 +9,9 @@ export interface RunSynthesisContext {
   readonly toolNames: readonly string[];
   readonly toolErrors: readonly string[];
   readonly error?: string | null;
+  /** Optional positive reference output from a satisfactory Rewind & Replay branch. */
+  readonly goodAssistantOutput?: string;
+  readonly goodToolNames?: readonly string[];
   readonly feedback?: string;
   readonly preferredSuiteId?: string;
   readonly existingSuites: ReadonlyArray<{
@@ -91,11 +94,14 @@ export function synthesizeCaseHeuristically(ctx: RunSynthesisContext): Synthesiz
     }
   }
 
-  const rubric = feedback
-    ? `回答必须满足用户的纠偏要求：「${feedback}」。同时准确、简洁地回应原问题，不编造未验证的事实。`
-    : ctx.error
-      ? `执行必须稳定完成且不出现错误（历史报错：${ctx.error.slice(0, 120)}），给出准确、可执行的回答。`
-      : `回答必须直接、准确、简洁地解决用户诉求，避免冗长废话与无效工具重试。`;
+  const goodOutput = (ctx.goodAssistantOutput ?? "").trim();
+  const rubric = goodOutput
+    ? `回答应达到重跑正样本的质量标准（参考要点：「${goodOutput.slice(0, 220)}」），避免原分支的缺陷${feedback ? `（用户补充：${feedback}）` : ""}，直接准确解决用户诉求。`
+    : feedback
+      ? `回答必须满足用户的纠偏要求：「${feedback}」。同时准确、简洁地回应原问题，不编造未验证的事实。`
+      : ctx.error
+        ? `执行必须稳定完成且不出现错误（历史报错：${ctx.error.slice(0, 120)}），给出准确、可执行的回答。`
+        : `回答必须直接、准确、简洁地解决用户诉求，避免冗长废话与无效工具重试。`;
 
   graders.push({
     type: "llm_judge",
@@ -106,7 +112,9 @@ export function synthesizeCaseHeuristically(ctx: RunSynthesisContext): Synthesiz
   const cleanInput = ctx.userInput.trim() || `Replay run ${ctx.runId}`;
   const caseName = feedback
     ? `${feedback.slice(0, 36)} · ${cleanInput.slice(0, 24)}`
-    : cleanInput.slice(0, 56);
+    : goodOutput
+      ? `对比回归 · ${cleanInput.slice(0, 42)}`
+      : cleanInput.slice(0, 56);
 
   return {
     suiteId: suite.suiteId,
@@ -117,14 +125,16 @@ export function synthesizeCaseHeuristically(ctx: RunSynthesisContext): Synthesiz
     case: {
       id: `reg-${ctx.runId.slice(0, 8)}`,
       name: caseName,
-      tags: ["chat-feedback", "regression"],
+      tags: goodOutput ? ["rewind-contrast", "regression"] : ["chat-feedback", "regression"],
       input: cleanInput,
       graders,
       budget: { maxDurationMs: 90_000, maxToolCalls: 12 },
     },
-    rationale: feedback
-      ? `根据你的纠偏「${feedback.slice(0, 60)}」生成了语义 Rubric${graders.length > 1 ? "与工具路由断言" : ""}，后续调优会自动回归验证。`
-      : `基于该轮真实对话生成回归用例（含 LLM 质量评判 Rubric），防止同类问题复发。`,
+    rationale: goodOutput
+      ? `基于 Rewind 原分支（负样本）与重跑分支（正样本）的真实对比生成语义 Rubric，后续调优会自动守住该质量线。`
+      : feedback
+        ? `根据你的纠偏「${feedback.slice(0, 60)}」生成了语义 Rubric${graders.length > 1 ? "与工具路由断言" : ""}，后续调优会自动回归验证。`
+        : `基于该轮真实对话生成回归用例（含 LLM 质量评判 Rubric），防止同类问题复发。`,
     source: "heuristic",
   };
 }
@@ -148,7 +158,7 @@ export async function synthesizeEvalCase(
   if (opts?.useAi === false || !opts?.advisor) return baseline;
 
   const systemPrompt = [
-    "你是 CrewDesk 的 AI 自评估用例设计师。根据一次真实生产对话与主人的纠偏意见，提炼出 1 条最小可复现的回归测试用例。",
+    "你是 CrewDesk 的 AI 自评估用例设计师。根据一次真实生产对话与主人的纠偏意见（如提供了重跑后的正样本回复 goodAssistantOutput，请重点对比原回复与正样本的差异），提炼出 1 条最小可复现的回归测试用例。",
     "严格只输出 JSON 对象，包含字段：",
     '- "name": string（不超过 48 字的简短用例标题）',
     '- "rationale": string（一句话说明这条用例防什么退化）',
@@ -162,10 +172,16 @@ export async function synthesizeEvalCase(
     {
       agentId: ctx.agentId,
       userInput: ctx.userInput.slice(0, 800),
-      assistantOutputExcerpt: ctx.assistantOutput.slice(0, 800),
-      toolNames: ctx.toolNames.slice(0, 12),
+      badAssistantOutputExcerpt: ctx.assistantOutput.slice(0, 800),
+      badToolNames: ctx.toolNames.slice(0, 12),
       toolErrors: ctx.toolErrors.slice(0, 4),
       runError: ctx.error ?? null,
+      ...(ctx.goodAssistantOutput
+        ? {
+            goodAssistantOutputExcerpt: ctx.goodAssistantOutput.slice(0, 800),
+            goodToolNames: (ctx.goodToolNames ?? []).slice(0, 12),
+          }
+        : {}),
       humanFeedback: ctx.feedback ?? "",
     },
     null,

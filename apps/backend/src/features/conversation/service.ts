@@ -70,6 +70,9 @@ export interface ConversationServiceDeps {
   contextService: AgentContextService;
   /** Effective model for the conversation's Agent record. */
   resolveDefaultModel: (agentId: string) => Promise<BackendModelRef>;
+  /** Build an agent's full system prompt with an additive temporary prompt patch
+   *  for Rewind & Replay knob experiments (preserves SOUL.md + USER.md + role discipline). */
+  resolvePatchedSystemPrompt?: (agentId: string, promptPatch: string) => Promise<string>;
   /** Folds older entries into one `summary` entry for /compact. Absent =
    *  compaction answers 501 (no summary model configured) instead of pretending
    *  to have compacted. Bootstrap wires it from BACKEND_SUMMARY_MODEL. */
@@ -236,7 +239,7 @@ export interface ConversationService {
   }): Promise<{ undoneSeqs: number[] }>;
   /** Fork from fromSeq-1 (or fromSeq when inclusive=true), optionally patch copied
    *  tool_result blocks in the forked branch, append an edited/corrected user message,
-   *  and trigger a fresh clean agent run (replay). */
+   *  and trigger a fresh clean agent run (replay) with optional runtime knob overrides. */
   replayFromMessage(input: {
     conversationId: string;
     fromSeq: number;
@@ -245,6 +248,12 @@ export interface ConversationService {
     inclusive?: boolean;
     title?: string;
     toolResultOverrides?: readonly ToolResultOverride[];
+    /** Optional model id override (e.g. `deepseek/deepseek-flash`) for this replay turn. */
+    modelOverride?: string;
+    /** Optional reasoning effort override for this replay turn. */
+    reasoningEffort?: "none" | "low" | "high" | "max";
+    /** Optional temporary SOUL.md / system-prompt supplement for this replay turn. */
+    promptPatch?: string;
   }): Promise<{ newConversationId: string }>;
 
   // ─── Pending input queue (Composer queue area) ───
@@ -301,6 +310,7 @@ class ConversationServiceImpl implements ConversationService {
   #onMessagesUndone: ConversationServiceDeps["onMessagesUndone"];
   #contextService: AgentContextService;
   #resolveDefaultModel: (agentId: string) => Promise<BackendModelRef>;
+  #resolvePatchedSystemPrompt?: (agentId: string, promptPatch: string) => Promise<string>;
   #configRevisionOf?: ConversationServiceDeps["configRevisionOf"];
   #summarize?: (input: { texts: readonly string[] }) => Promise<string>;
   #resolveLedgerMessage?: (conversationId: string, ledgerSeq: number) => Promise<Message | null>;
@@ -321,6 +331,7 @@ class ConversationServiceImpl implements ConversationService {
     this.#onMessagesUndone = deps.onMessagesUndone;
     this.#contextService = deps.contextService;
     this.#resolveDefaultModel = deps.resolveDefaultModel;
+    this.#resolvePatchedSystemPrompt = deps.resolvePatchedSystemPrompt;
     this.#configRevisionOf = deps.configRevisionOf;
     this.#summarize = deps.summarize;
     this.#resolveLedgerMessage = deps.resolveLedgerMessage;
@@ -893,18 +904,103 @@ class ConversationServiceImpl implements ConversationService {
     inclusive?: boolean;
     title?: string;
     toolResultOverrides?: readonly ToolResultOverride[];
+    modelOverride?: string;
+    reasoningEffort?: "none" | "low" | "high" | "max";
+    promptPatch?: string;
   }): Promise<{ newConversationId: string }> {
     const cutSeq = input.inclusive ? input.fromSeq : Math.max(0, input.fromSeq - 1);
+    const source = this.port.getConversation(input.conversationId);
+    if (!source) throw new NotFoundError("conversation", input.conversationId);
+
+    // Allow empty editedContent when replaying a user step with new knobs (reuses original prompt).
+    let contentToSend = input.editedContent;
+    if (!contentToSend.trim()) {
+      const targetEntry = this.port
+        .getLedgerEntries(input.conversationId)
+        .find((e) => e.seq === input.fromSeq && e.kind === "message");
+      if (targetEntry) {
+        try {
+          const parsed =
+            typeof targetEntry.content === "string"
+              ? (JSON.parse(targetEntry.content) as { text?: string })
+              : (targetEntry.content as { text?: string });
+          if (typeof parsed?.text === "string" && parsed.text.trim()) {
+            contentToSend = parsed.text;
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+
+    const cleanModel = input.modelOverride?.trim() || undefined;
+    const cleanEffort = input.reasoningEffort;
+    const cleanPromptPatch = input.promptPatch?.trim() || undefined;
+    const toolOverrideCount = input.toolResultOverrides?.length ?? 0;
+
+    // Derive descriptive fork title when knobs were adjusted.
+    let forkTitle = input.title;
+    if (!forkTitle && (cleanModel || cleanEffort || cleanPromptPatch)) {
+      const parts: string[] = ["replay"];
+      if (cleanModel) parts.push(cleanModel.split("/").pop() ?? cleanModel);
+      if (cleanEffort) parts.push(cleanEffort);
+      if (cleanPromptPatch) parts.push("SOUL patch");
+      if (toolOverrideCount > 0) parts.push("tool override");
+      forkTitle = source.title
+        ? `${source.title} (${parts.join(" · ")})`
+        : `Fork (${parts.join(" · ")})`;
+    }
+
     const { newConversationId } = await this.forkConversation({
       conversationId: input.conversationId,
       fromSeq: cutSeq,
-      title: input.title,
+      title: forkTitle,
       toolResultOverrides: input.toolResultOverrides,
     });
+
+    // Record applied replay knobs on the forked ledger (invisible to LLM/UI, durable for A/B).
+    if (cleanModel || cleanEffort || cleanPromptPatch || toolOverrideCount > 0) {
+      await this.#appendEntry({
+        conversationId: newConversationId,
+        kind: "replay_knobs",
+        content: {
+          fromSeq: input.fromSeq,
+          inclusive: Boolean(input.inclusive),
+          ...(cleanModel ? { modelOverride: cleanModel } : {}),
+          ...(cleanEffort ? { reasoningEffort: cleanEffort } : {}),
+          ...(cleanPromptPatch ? { promptPatch: cleanPromptPatch } : {}),
+          toolOverrideCount,
+        },
+      });
+    }
+
+    // Resolve modelOverride & patched system prompt against the owning agent.
+    let resolvedModelOverride: BackendModelRef | undefined;
+    let resolvedSystemPromptOverride: string | undefined;
+    if (source.agentId) {
+      if (cleanModel || cleanEffort) {
+        const baseModel = await this.#resolveDefaultModel(source.agentId);
+        resolvedModelOverride = {
+          ...baseModel,
+          ...(cleanModel ? { harnessModel: cleanModel } : {}),
+          ...(cleanEffort ? { reasoningEffort: cleanEffort } : {}),
+        };
+      }
+      if (cleanPromptPatch) {
+        resolvedSystemPromptOverride = this.#resolvePatchedSystemPrompt
+          ? await this.#resolvePatchedSystemPrompt(source.agentId, cleanPromptPatch)
+          : cleanPromptPatch;
+      }
+    }
+
     await this.postMessage({
       conversationId: newConversationId,
       senderMemberId: input.senderMemberId,
-      content: input.editedContent,
+      content: contentToSend,
+      ...(resolvedModelOverride ? { modelOverride: resolvedModelOverride } : {}),
+      ...(resolvedSystemPromptOverride !== undefined
+        ? { systemPromptOverride: resolvedSystemPromptOverride }
+        : {}),
     });
     return { newConversationId };
   }

@@ -132,3 +132,10 @@ export function telemetryDigestQuery(input: { window: OpsWindow; scope?: Telemet
     refetchInterval: 30_000,
   });
 }
+
+export function forkComparisonQuery(conversationId: string) {
+  return queryOptions({
+    queryKey: ["fork-comparison", conversationId] as const,
+    queryFn: () => api.getForkComparison(conversationId),
+  });
+}

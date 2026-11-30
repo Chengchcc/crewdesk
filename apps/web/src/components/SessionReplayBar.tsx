@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Wrench,
   X,
 } from "lucide-react";
@@ -27,6 +28,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useReplayFromMessage } from "@/features/conversations/hooks";
 import {
@@ -34,6 +42,7 @@ import {
   type ReplayFrame,
   resolveRewindTarget,
 } from "@/features/conversations/replay-steps";
+import { useModelList } from "@/features/models/hooks";
 import { t } from "@/lib/i18n";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
@@ -84,6 +93,23 @@ export function SessionReplayBar({
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [toolOverrides, setToolOverrides] = useState<Record<string, ToolOverrideDraft>>({});
   const [onlyErrorTools, setOnlyErrorTools] = useState(false);
+  const [knobsOpen, setKnobsOpen] = useState(false);
+  const [knobModel, setKnobModel] = useState<string>("__default__");
+  const [knobEffort, setKnobEffort] = useState<string>("__default__");
+  const [knobPromptPatch, setKnobPromptPatch] = useState("");
+  const { data: modelCatalog } = useModelList();
+
+  const availableModels = useMemo(() => {
+    const ids: string[] = [];
+    for (const provider of modelCatalog?.providers ?? []) {
+      for (const m of provider.models) {
+        ids.push(`${provider.id}/${m.id}`);
+      }
+    }
+    return ids;
+  }, [modelCatalog]);
+  const hasKnobOverride =
+    knobModel !== "__default__" || knobEffort !== "__default__" || knobPromptPatch.trim() !== "";
 
   const total = frames.length;
   const clamped = Math.min(total, Math.max(1, step));
@@ -157,6 +183,10 @@ export function SessionReplayBar({
     onPlayingChange(false);
     setDraft(rewindTarget.initialDraft);
     setToolOverrides({});
+    setKnobsOpen(false);
+    setKnobModel("__default__");
+    setKnobEffort("__default__");
+    setKnobPromptPatch("");
     // Auto-expand the newest errored tool (or current tool step) so fixing it takes 1 click.
     const tools = extractReplayToolResults(frames, rewindTarget.keptSteps);
     const errCount = tools.filter((tr) => tr.isError).length;
@@ -201,7 +231,11 @@ export function SessionReplayBar({
     const text =
       draft.trim() ||
       (overridesList.length > 0 ? t("Continue based on the corrected tool output above.") : "");
-    if (!text) return;
+    if (!text && !(rewindTarget.isUserMessage && hasKnobOverride)) return;
+    const effort =
+      knobEffort === "none" || knobEffort === "low" || knobEffort === "high" || knobEffort === "max"
+        ? knobEffort
+        : undefined;
     replayMut.mutate(
       {
         id: conversationId,
@@ -209,6 +243,9 @@ export function SessionReplayBar({
         editedContent: text,
         inclusive: rewindTarget.inclusive,
         ...(overridesList.length > 0 ? { toolResultOverrides: overridesList } : {}),
+        ...(knobModel !== "__default__" ? { modelOverride: knobModel } : {}),
+        ...(effort ? { reasoningEffort: effort } : {}),
+        ...(knobPromptPatch.trim() ? { promptPatch: knobPromptPatch.trim() } : {}),
       },
       {
         onSuccess: (data) => {
@@ -243,7 +280,9 @@ export function SessionReplayBar({
     onSpeedChange(next);
   }
 
-  const canSubmit = Boolean(draft.trim() || editedToolCount > 0);
+  const canSubmit = Boolean(
+    draft.trim() || editedToolCount > 0 || (rewindTarget?.isUserMessage && hasKnobOverride),
+  );
 
   return (
     <>
@@ -555,6 +594,90 @@ export function SessionReplayBar({
                 </div>
               </div>
             )}
+
+            <div className="rounded-[12px] border border-(--hairline) bg-(--canvas-soft)/40 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="h-auto px-1 py-0.5 text-xs font-medium text-(--ink-strong)"
+                  onClick={() => setKnobsOpen((prev) => !prev)}
+                >
+                  {knobsOpen ? (
+                    <ChevronDown className="size-3.5 text-(--mute)" />
+                  ) : (
+                    <ChevronRight className="size-3.5 text-(--mute)" />
+                  )}
+                  <SlidersHorizontal className="size-3.5 text-(--primary)" />
+                  换一组旋钮重跑（模型 / 思考强度 / 提示词补丁，可选）
+                </Button>
+                {hasKnobOverride && (
+                  <span className="rounded-full border border-(--primary)/35 bg-(--primary)/10 px-2 py-0.5 font-mono text-[10px] text-(--primary)">
+                    已调旋钮
+                  </span>
+                )}
+              </div>
+              {knobsOpen && (
+                <div className="mt-3 space-y-2.5 border-t border-(--hairline)/70 pt-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-(--mute)">临时切换模型</Label>
+                      <Select
+                        value={knobModel}
+                        onValueChange={(v) => setKnobModel(v ?? "__default__")}
+                      >
+                        <SelectTrigger size="sm" className="w-full text-xs">
+                          <SelectValue
+                            render={(v) => (v === "__default__" ? "保持成员当前模型" : String(v))}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__default__">保持成员当前模型</SelectItem>
+                          {availableModels.map((m) => (
+                            <SelectItem key={m} value={m}>
+                              {m}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-(--mute)">思考强度</Label>
+                      <Select
+                        value={knobEffort}
+                        onValueChange={(v) => setKnobEffort(v ?? "__default__")}
+                      >
+                        <SelectTrigger size="sm" className="w-full text-xs">
+                          <SelectValue
+                            render={(v) => (v === "__default__" ? "保持默认档位" : String(v))}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__default__">保持默认档位</SelectItem>
+                          <SelectItem value="none">none（最快）</SelectItem>
+                          <SelectItem value="low">low</SelectItem>
+                          <SelectItem value="high">high</SelectItem>
+                          <SelectItem value="max">max</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-(--mute)">
+                      临时提示词补丁（仅追加到本次重跑的 SOUL.md，不改线上成员）
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      className="text-xs"
+                      value={knobPromptPatch}
+                      onChange={(e) => setKnobPromptPatch(e.target.value)}
+                      placeholder="例如：遇到仓库排查问题先调 dispatch 派给 coder，不要自己空猜。"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div>
               <Label>

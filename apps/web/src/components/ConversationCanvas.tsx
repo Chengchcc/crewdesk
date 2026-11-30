@@ -36,6 +36,7 @@ import {
   ChatInspectorContext,
   type ChatInspectorTarget,
 } from "@/components/chat-inspector-context";
+import { ForkExperimentBar } from "@/components/ForkExperimentBar";
 import { CollectGoldenSetDialog } from "@/components/ops/CollectGoldenSetDialog";
 import { fmtBytes } from "@/components/ops/format";
 import { Badge } from "@/components/ui/badge";
@@ -900,6 +901,8 @@ export function ConversationCanvas({
           </Button>
         </div>
       </div>
+
+      <ForkExperimentBar conversationId={conversationId} forkSourceId={forkSourceId} busy={busy} />
 
       <ChatInspectorContext.Provider value={inspectorController}>
         <ConversationPanel

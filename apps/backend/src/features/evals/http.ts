@@ -139,6 +139,7 @@ export function evalRoutes(svc: EvalService) {
         ({ body }) =>
           svc.synthesizeCaseFromRun({
             runId: body.runId,
+            goodRunId: body.goodRunId,
             feedback: body.feedback,
             suiteId: body.suiteId,
             useAi: body.useAi,
@@ -146,12 +147,17 @@ export function evalRoutes(svc: EvalService) {
         {
           body: t.Object({
             runId: t.String({ minLength: 1 }),
+            goodRunId: t.Optional(t.String()),
             feedback: t.Optional(t.String()),
             suiteId: t.Optional(t.String()),
             useAi: t.Optional(t.Boolean()),
           }),
         },
       )
+      .get("/api/conversations/:id/fork-comparison", ({ params: { id } }) => ({
+        comparison: svc.getForkComparison(id),
+      }))
+      .post("/api/conversations/:id/fork-propose", ({ params: { id } }) => svc.proposeForkKnobs(id))
       .post("/api/eval-runs/:evalRunId/cancel", ({ params: { evalRunId } }) =>
         svc.cancelEvalRun(evalRunId),
       )

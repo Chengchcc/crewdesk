@@ -987,4 +987,128 @@ describe("ADR 0085 Evals & Feedback", () => {
     expect(proposals[0]?.agentId).toBe("default");
     expect(proposals[0]?.modelOverride).toBe("deepseek/deepseek-flash");
   });
+
+  test("Rewind fork comparison, contrastive synthesis (bad vs good), and proposeForkKnobs", async () => {
+    let seq = 0;
+    const proposals: Array<{ agentId: string; modelOverride?: string; promptOverride?: string }> =
+      [];
+    const svc = createEvalService({
+      db,
+      suiteStore: createFsEvalSuiteStore(suiteDir),
+      sqliteStore: new EvalSqliteStore(db),
+      ulid: () => `rw-${++seq}`,
+      diagnoseHooks: {
+        getLiveSoul: async () => "# Live SOUL",
+        advisor: null,
+      },
+      autoTuneHooks: {
+        proposeWinningAgentConfig: async (input) => {
+          proposals.push({
+            agentId: input.agentId,
+            modelOverride: input.modelOverride,
+            promptOverride: input.promptOverride,
+          });
+          return { proposalId: "prop-rewind-1" };
+        },
+      },
+      execution: {
+        runAgentCase: async () => {
+          throw new Error("unused");
+        },
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    const now = Date.now();
+    db.query(
+      `INSERT INTO conversation (conversation_id, agent_id, origin, created_at)
+       VALUES ('conv-orig', 'default', 'user', ?)`,
+    ).run(now - 20_000);
+    db.query(
+      `INSERT INTO conversation_ledger (conversation_id, seq, kind, content, ts)
+       VALUES ('conv-orig', 1, 'message', ?, ?)`,
+    ).run(JSON.stringify({ role: "user", text: "帮我查一下最近的异常" }), now - 19_000);
+    db.query(
+      `INSERT INTO agent_run (
+         run_id, conversation_id, branch_id, agent_id, status,
+         model_ref, config_revision, idempotency_key, terminal_result, created_at, terminal_at
+       ) VALUES ('run-bad', 'conv-orig', 'b1', 'default', 'completed', ?, 1, 'ik-bad', ?, ?, ?)`,
+    ).run(
+      JSON.stringify({
+        backendKind: "acp",
+        modelId: "acp/oma",
+        harnessModel: "deepseek/deepseek-v4-pro",
+      }),
+      JSON.stringify({
+        usage: { costUsd: 0.02 },
+        messages: [{ role: "assistant", text: "我不知道怎么查异常。" }],
+      }),
+      now - 18_000,
+      now - 8_000,
+    );
+
+    db.query(
+      `INSERT INTO conversation (conversation_id, agent_id, origin, created_at, fork_source, fork_from_seq)
+       VALUES ('conv-fork', 'default', 'fork', ?, 'conv-orig', 1)`,
+    ).run(now - 5_000);
+    db.query(
+      `INSERT INTO conversation_ledger (conversation_id, seq, kind, content, ts)
+       VALUES ('conv-fork', 2, 'replay_knobs', ?, ?)`,
+    ).run(
+      JSON.stringify({
+        fromSeq: 1,
+        modelOverride: "deepseek/deepseek-flash",
+        reasoningEffort: "low",
+        promptPatch: "遇到排查异常先调 run_diagnose。",
+        toolOverrideCount: 0,
+      }),
+      now - 4_500,
+    );
+    db.query(
+      `INSERT INTO agent_run (
+         run_id, conversation_id, branch_id, agent_id, status,
+         model_ref, config_revision, idempotency_key, terminal_result, created_at, terminal_at
+       ) VALUES ('run-good', 'conv-fork', 'b2', 'default', 'completed', ?, 1, 'ik-good', ?, ?, ?)`,
+    ).run(
+      JSON.stringify({
+        backendKind: "acp",
+        modelId: "acp/oma",
+        harnessModel: "deepseek/deepseek-flash",
+        reasoningEffort: "low",
+      }),
+      JSON.stringify({
+        usage: { costUsd: 0.002 },
+        messages: [{ role: "assistant", text: "已调用 run_diagnose：过去 24h 有 1 条超时。" }],
+      }),
+      now - 4_000,
+      now - 1_000,
+    );
+
+    const cmp = svc.getForkComparison("conv-fork");
+    expect(cmp).not.toBeNull();
+    expect(cmp!.hasKnobChanges).toBe(true);
+    expect(cmp!.original?.runId).toBe("run-bad");
+    expect(cmp!.forked?.runId).toBe("run-good");
+    expect(cmp!.deltaDurationMs).toBe(-7_000);
+    expect(cmp!.deltaCostUsd).toBe(-0.018);
+
+    const contrast = await svc.synthesizeCaseFromRun({
+      runId: "run-bad",
+      goodRunId: "run-good",
+      useAi: false,
+    });
+    expect(contrast.case.tags).toContain("rewind-contrast");
+    const judgeGrader = contrast.case.graders.find((g) => g.type === "llm_judge");
+    expect(judgeGrader && "rubric" in judgeGrader ? judgeGrader.rubric : "").toContain(
+      "run_diagnose",
+    );
+
+    const proposed = await svc.proposeForkKnobs("conv-fork");
+    expect(proposed.proposalId).toBe("prop-rewind-1");
+    expect(proposals[0]?.modelOverride).toBe("deepseek/deepseek-flash");
+    expect(proposals[0]?.promptOverride).toContain("# Live SOUL");
+    expect(proposals[0]?.promptOverride).toContain("run_diagnose");
+  });
 });

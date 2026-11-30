@@ -167,11 +167,17 @@ export function useReplayFromMessage() {
         content: string;
         isError?: boolean;
       }>;
+      modelOverride?: string;
+      reasoningEffort?: "none" | "low" | "high" | "max";
+      promptPatch?: string;
     }) =>
       api.replayFromMessage(params.id, params.fromSeq, params.editedContent, {
         inclusive: params.inclusive,
         title: params.title,
         toolResultOverrides: params.toolResultOverrides,
+        modelOverride: params.modelOverride,
+        reasoningEffort: params.reasoningEffort,
+        promptPatch: params.promptPatch,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: conversationKeys.all });

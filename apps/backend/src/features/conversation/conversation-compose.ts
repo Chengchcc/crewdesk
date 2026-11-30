@@ -61,6 +61,8 @@ export function createConversationFeature(input: {
   configRevisionOf?: ConversationServiceDeps["configRevisionOf"];
   /** Offloads inline base64 image attachments to durable artifact storage. */
   uploadImageAttachment?: ConversationServiceDeps["uploadImageAttachment"];
+  /** Build a full system prompt with an additive temporary prompt patch for replay knob tuning. */
+  resolvePatchedSystemPrompt?: ConversationServiceDeps["resolvePatchedSystemPrompt"];
 }): ConversationFeature {
   const {
     convPort,
@@ -80,6 +82,7 @@ export function createConversationFeature(input: {
     resolveLedgerMessage,
     configRevisionOf,
     uploadImageAttachment,
+    resolvePatchedSystemPrompt,
   } = input;
 
   const convSvc = createConversationService({
@@ -99,6 +102,7 @@ export function createConversationFeature(input: {
     idGen: ulid,
     ...(configRevisionOf ? { configRevisionOf } : {}),
     ...(uploadImageAttachment ? { uploadImageAttachment } : {}),
+    ...(resolvePatchedSystemPrompt ? { resolvePatchedSystemPrompt } : {}),
     resolveDefaultModel: async (agentId): Promise<BackendModelRef> => {
       return agentModelRef(await agentSvc.getById(agentId));
     },

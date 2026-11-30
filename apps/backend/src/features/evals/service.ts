@@ -42,6 +42,34 @@ export interface AutoTuneCandidateOutcome {
   readonly rejectReason?: string;
 }
 
+export interface ForkComparisonRunFact {
+  readonly runId: string;
+  readonly status: string;
+  readonly model: string | null;
+  readonly reasoningEffort: string | null;
+  readonly durationMs: number | null;
+  readonly costUsd: number;
+  readonly outputPreview: string;
+}
+
+export interface ForkComparisonSummary {
+  readonly conversationId: string;
+  readonly forkSourceId: string;
+  readonly forkFromSeq: number;
+  readonly agentId: string;
+  readonly knobs: {
+    readonly modelOverride?: string;
+    readonly reasoningEffort?: "none" | "low" | "high" | "max";
+    readonly promptPatch?: string;
+    readonly toolOverrideCount: number;
+  };
+  readonly hasKnobChanges: boolean;
+  readonly original: ForkComparisonRunFact | null;
+  readonly forked: ForkComparisonRunFact | null;
+  readonly deltaDurationMs: number | null;
+  readonly deltaCostUsd: number | null;
+}
+
 export interface AutoTuneResult {
   readonly baselineRunId: string;
   readonly suiteId: string;
@@ -1010,15 +1038,17 @@ export function createEvalService(deps: EvalServiceDeps) {
     },
 
     /** P0 AI-native synthesis: turn any production Agent Run + 1-sentence human
-     *  correction into a ready-to-save EvalCase draft (with `llm_judge` rubric
-     *  and optional routing assertions) without filling JSON forms. */
+     *  correction (and optional positive contrast run from a Rewind & Replay fork)
+     *  into a ready-to-save EvalCase draft without filling JSON forms. */
     async synthesizeCaseFromRun(input: {
       runId: string;
+      goodRunId?: string;
       feedback?: string;
       suiteId?: string;
       useAi?: boolean;
     }): Promise<SynthesizedEvalCase> {
       const ctx = extractRunContext(input.runId);
+      const goodCtx = input.goodRunId ? extractRunContext(input.goodRunId) : null;
       const existingSuites = suiteStore.listSuites().map((s) => ({
         id: s.id,
         name: s.name,
@@ -1028,6 +1058,12 @@ export function createEvalService(deps: EvalServiceDeps) {
       return synthesizeEvalCase(
         {
           ...ctx,
+          ...(goodCtx
+            ? {
+                goodAssistantOutput: goodCtx.assistantOutput,
+                goodToolNames: goodCtx.toolNames,
+              }
+            : {}),
           feedback: input.feedback,
           preferredSuiteId: input.suiteId,
           existingSuites,
@@ -1037,6 +1073,273 @@ export function createEvalService(deps: EvalServiceDeps) {
           useAi: input.useAi,
         },
       );
+    },
+
+    /** Compare a Rewind & Replay forked conversation against its original branch
+     *  at `forkFromSeq` so the user can turn a winning replay into a contrastive
+     *  EvalCase or a durable `agent_config` Proposal in 1 click. */
+    getForkComparison(conversationId: string): ForkComparisonSummary | null {
+      const conv = db
+        .query(
+          `SELECT conversation_id AS conversationId, agent_id AS agentId,
+                  fork_source AS forkSource, fork_from_seq AS forkFromSeq
+             FROM conversation
+            WHERE conversation_id = ?`,
+        )
+        .get(conversationId) as {
+        conversationId: string;
+        agentId: string | null;
+        forkSource: string | null;
+        forkFromSeq: number | null;
+      } | null;
+      if (!conv?.forkSource || conv.forkFromSeq === null || !conv.agentId) return null;
+
+      // Read optional `replay_knobs` record stored on the forked conversation ledger.
+      const knobsRow = db
+        .query(
+          `SELECT content FROM conversation_ledger
+            WHERE conversation_id = ? AND kind = 'replay_knobs'
+            ORDER BY seq ASC LIMIT 1`,
+        )
+        .get(conversationId) as { content: string } | null;
+      let knobs: ForkComparisonSummary["knobs"] = { toolOverrideCount: 0 };
+      if (knobsRow?.content) {
+        try {
+          const parsed = JSON.parse(knobsRow.content) as {
+            modelOverride?: unknown;
+            reasoningEffort?: unknown;
+            promptPatch?: unknown;
+            toolOverrideCount?: unknown;
+          };
+          const effort = parsed.reasoningEffort;
+          knobs = {
+            ...(typeof parsed.modelOverride === "string" && parsed.modelOverride.trim()
+              ? { modelOverride: parsed.modelOverride.trim() }
+              : {}),
+            ...(effort === "none" || effort === "low" || effort === "high" || effort === "max"
+              ? { reasoningEffort: effort }
+              : {}),
+            ...(typeof parsed.promptPatch === "string" && parsed.promptPatch.trim()
+              ? { promptPatch: parsed.promptPatch.trim() }
+              : {}),
+            toolOverrideCount:
+              typeof parsed.toolOverrideCount === "number" ? parsed.toolOverrideCount : 0,
+          };
+        } catch {
+          /* ignore malformed knobs row */
+        }
+      }
+
+      const toRunFact = (row: {
+        runId: string;
+        status: string;
+        modelRef: string;
+        createdAt: number;
+        terminalAt: number | null;
+        terminalResult: string | null;
+      }): ForkComparisonRunFact => {
+        let model: string | null = null;
+        let reasoningEffort: string | null = null;
+        try {
+          const mr = JSON.parse(row.modelRef) as {
+            harnessModel?: string;
+            modelId?: string;
+            reasoningEffort?: string;
+          };
+          model = mr.harnessModel || mr.modelId || null;
+          reasoningEffort = mr.reasoningEffort ?? null;
+        } catch {
+          /* ignore */
+        }
+        let costUsd = 0;
+        let outputPreview = "";
+        if (row.terminalResult) {
+          try {
+            const out = JSON.parse(row.terminalResult) as {
+              usage?: { costUsd?: number };
+              messages?: Array<{ role?: string; text?: string }>;
+            };
+            costUsd = typeof out.usage?.costUsd === "number" ? out.usage.costUsd : 0;
+            const lastAssistant = [...(out.messages ?? [])]
+              .reverse()
+              .find((m) => m.role === "assistant" && typeof m.text === "string" && m.text.trim());
+            outputPreview = lastAssistant?.text?.trim().slice(0, 220) ?? "";
+          } catch {
+            /* ignore */
+          }
+        }
+        return {
+          runId: row.runId,
+          status: row.status,
+          model,
+          reasoningEffort,
+          durationMs: row.terminalAt !== null ? Math.max(0, row.terminalAt - row.createdAt) : null,
+          costUsd,
+          outputPreview,
+        };
+      };
+
+      // Original branch's first run at/after the fork point (derived from source ledger ts).
+      const cutEntry = db
+        .query(
+          `SELECT ts FROM conversation_ledger
+            WHERE conversation_id = ? AND seq >= ?
+            ORDER BY seq ASC LIMIT 1`,
+        )
+        .get(conv.forkSource, conv.forkFromSeq) as { ts: number } | null;
+
+      const origRow = (
+        cutEntry
+          ? db
+              .query(
+                `SELECT run_id AS runId, status, model_ref AS modelRef,
+                        created_at AS createdAt, terminal_at AS terminalAt,
+                        terminal_result AS terminalResult
+                   FROM agent_run
+                  WHERE conversation_id = ? AND created_at >= ?
+                  ORDER BY created_at ASC LIMIT 1`,
+              )
+              .get(conv.forkSource, cutEntry.ts - 1000)
+          : null
+      ) as {
+        runId: string;
+        status: string;
+        modelRef: string;
+        createdAt: number;
+        terminalAt: number | null;
+        terminalResult: string | null;
+      } | null;
+
+      const fallbackOrigRow =
+        origRow ??
+        (db
+          .query(
+            `SELECT run_id AS runId, status, model_ref AS modelRef,
+                    created_at AS createdAt, terminal_at AS terminalAt,
+                    terminal_result AS terminalResult
+               FROM agent_run
+              WHERE conversation_id = ?
+              ORDER BY created_at DESC LIMIT 1`,
+          )
+          .get(conv.forkSource) as {
+          runId: string;
+          status: string;
+          modelRef: string;
+          createdAt: number;
+          terminalAt: number | null;
+          terminalResult: string | null;
+        } | null);
+
+      const forkRow = db
+        .query(
+          `SELECT run_id AS runId, status, model_ref AS modelRef,
+                  created_at AS createdAt, terminal_at AS terminalAt,
+                  terminal_result AS terminalResult
+             FROM agent_run
+            WHERE conversation_id = ?
+            ORDER BY created_at ASC LIMIT 1`,
+        )
+        .get(conversationId) as {
+        runId: string;
+        status: string;
+        modelRef: string;
+        createdAt: number;
+        terminalAt: number | null;
+        terminalResult: string | null;
+      } | null;
+
+      const original = fallbackOrigRow ? toRunFact(fallbackOrigRow) : null;
+      const forked = forkRow ? toRunFact(forkRow) : null;
+      const hasKnobChanges = Boolean(
+        knobs.modelOverride ||
+          knobs.reasoningEffort ||
+          knobs.promptPatch ||
+          knobs.toolOverrideCount > 0,
+      );
+
+      return {
+        conversationId,
+        forkSourceId: conv.forkSource,
+        forkFromSeq: conv.forkFromSeq,
+        agentId: conv.agentId,
+        knobs,
+        hasKnobChanges,
+        original,
+        forked,
+        deltaDurationMs:
+          original?.durationMs !== null &&
+          original?.durationMs !== undefined &&
+          forked?.durationMs !== null &&
+          forked?.durationMs !== undefined
+            ? forked.durationMs - original.durationMs
+            : null,
+        deltaCostUsd:
+          original && forked ? Number((forked.costUsd - original.costUsd).toFixed(6)) : null,
+      };
+    },
+
+    /** Turn a satisfactory Rewind & Replay knob experiment into a durable
+     *  `agent_config` Proposal surfaced in `/today` and `/team/:id/edit`. */
+    async proposeForkKnobs(conversationId: string): Promise<{
+      proposalId: string;
+      agentId: string;
+      summary: string;
+    }> {
+      const cmp = this.getForkComparison(conversationId);
+      if (!cmp) throw new NotFoundError("ForkComparison", conversationId);
+      if (!cmp.knobs.modelOverride && !cmp.knobs.reasoningEffort && !cmp.knobs.promptPatch) {
+        throw new ValidationError(
+          "This replay fork did not override model, reasoningEffort, or promptPatch",
+        );
+      }
+      if (!deps.autoTuneHooks?.proposeWinningAgentConfig) {
+        throw new ValidationError("Proposal filing is not wired in this deployment");
+      }
+
+      let mergedSoul: string | undefined;
+      if (cmp.knobs.promptPatch) {
+        const liveSoul = deps.diagnoseHooks?.getLiveSoul
+          ? await deps.diagnoseHooks.getLiveSoul(cmp.agentId).catch(() => null)
+          : null;
+        const base = (liveSoul ?? "").trim();
+        mergedSoul = base ? `${base}\n\n${cmp.knobs.promptPatch}` : cmp.knobs.promptPatch;
+      }
+
+      const changes: string[] = [];
+      if (cmp.knobs.modelOverride) changes.push(`模型 → ${cmp.knobs.modelOverride}`);
+      if (cmp.knobs.reasoningEffort) changes.push(`思考强度 → ${cmp.knobs.reasoningEffort}`);
+      if (cmp.knobs.promptPatch) changes.push("SOUL.md 补丁");
+
+      const metrics: string[] = [];
+      if (cmp.deltaDurationMs !== null) {
+        metrics.push(
+          `耗时 ${cmp.deltaDurationMs >= 0 ? "+" : ""}${Math.round(cmp.deltaDurationMs / 100) / 10}s`,
+        );
+      }
+      if (cmp.deltaCostUsd !== null && cmp.deltaCostUsd !== 0) {
+        metrics.push(`成本 ${cmp.deltaCostUsd >= 0 ? "+" : ""}$${cmp.deltaCostUsd.toFixed(4)}`);
+      }
+      const summary = `Rewind 对话实验胜出（${changes.join("，")}${metrics.length > 0 ? `；${metrics.join("，")}` : ""}，来源 chat://${conversationId}）`;
+
+      const created = await deps.autoTuneHooks.proposeWinningAgentConfig({
+        agentId: cmp.agentId,
+        modelOverride: cmp.knobs.modelOverride,
+        reasoningEffort: cmp.knobs.reasoningEffort,
+        promptOverride: mergedSoul,
+        summary,
+        comparison: {
+          baselineRunId: cmp.original?.runId ?? "",
+          candidateRunId: cmp.forked?.runId ?? "",
+          suiteId: `rewind:${conversationId}`,
+          goal: "balanced",
+          passRateBefore: 0,
+          passRateAfter: 1,
+          p95DeltaMs: cmp.deltaDurationMs ?? 0,
+          costDeltaUsd: cmp.deltaCostUsd ?? 0,
+        },
+      });
+      if (!created) throw new NotFoundError("Agent", cmp.agentId);
+      return { proposalId: created.proposalId, agentId: cmp.agentId, summary };
     },
 
     /** ADR 0085 D7: Promote a production Agent Run or Workflow Execution into a

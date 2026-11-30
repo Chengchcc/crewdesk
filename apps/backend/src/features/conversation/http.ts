@@ -441,6 +441,11 @@ export function conversationRoutes(
                 }),
               ),
             ),
+            modelOverride: t.Optional(t.String()),
+            reasoningEffort: t.Optional(
+              t.Union([t.Literal("none"), t.Literal("low"), t.Literal("high"), t.Literal("max")]),
+            ),
+            promptPatch: t.Optional(t.String()),
           }),
         },
       )

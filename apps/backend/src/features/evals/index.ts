@@ -46,6 +46,8 @@ export {
   type EvalExecutionHooks,
   type EvalService,
   type EvalServiceDeps,
+  type ForkComparisonRunFact,
+  type ForkComparisonSummary,
 } from "./service.js";
 export {
   createFsEvalSuiteStore,

@@ -56,6 +56,7 @@ export type EvalDiagnosisResponse = ApiReturn<typeof api.diagnoseEvalRun>;
 export type EvalKnobRecipeRow = EvalDiagnosisResponse["recipes"][number];
 export type SynthesizedEvalCaseResponse = ApiReturn<typeof api.synthesizeEvalCase>;
 export type AutoTuneResponse = ApiReturn<typeof api.autoTuneEvalRun>;
+export type ForkComparisonResponse = ApiReturn<typeof api.getForkComparison>;
 export type RunDiagnosisResponse = ApiReturn<typeof api.diagnoseRun>;
 export type OpsAnomalyDigestResponse = ApiReturn<typeof api.getTelemetryDigest>;
 export type RunFeedbackRow = ApiReturn<typeof api.listRunFeedback>["feedback"][number];
@@ -380,10 +381,15 @@ export const api = {
   ) => unwrap(client.api["eval-runs"]({ evalRunId })["auto-tune"].post(body ?? {})),
   synthesizeEvalCase: (body: {
     runId: string;
+    goodRunId?: string;
     feedback?: string;
     suiteId?: string;
     useAi?: boolean;
   }) => unwrap(client.api["eval-suites"]["synthesize-case"].post(body)),
+  getForkComparison: (conversationId: string) =>
+    unwrap(client.api.conversations({ id: conversationId })["fork-comparison"].get()),
+  proposeForkKnobs: (conversationId: string) =>
+    unwrap(client.api.conversations({ id: conversationId })["fork-propose"].post()),
   cancelEvalRun: (evalRunId: string) =>
     unwrap(client.api["eval-runs"]({ evalRunId }).cancel.post()),
   diffEvalRuns: (baseline: string, candidate: string) =>
@@ -724,6 +730,9 @@ export const api = {
         content: string;
         isError?: boolean;
       }>;
+      modelOverride?: string;
+      reasoningEffort?: "none" | "low" | "high" | "max";
+      promptPatch?: string;
     },
   ) => {
     const resp = await fetch(`/api/bff/conversations/${id}/replay`, {
@@ -738,6 +747,9 @@ export const api = {
         ...(opts?.toolResultOverrides && opts.toolResultOverrides.length > 0
           ? { toolResultOverrides: opts.toolResultOverrides }
           : {}),
+        ...(opts?.modelOverride ? { modelOverride: opts.modelOverride } : {}),
+        ...(opts?.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
+        ...(opts?.promptPatch ? { promptPatch: opts.promptPatch } : {}),
       }),
     });
     if (!resp.ok) throw new Error(await resp.text());

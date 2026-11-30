@@ -349,6 +349,17 @@ export async function installFeatures(services: BackendServices): Promise<Instal
       });
       return { url: uploaded.url };
     },
+    resolvePatchedSystemPrompt: async (agentId, promptPatch) => {
+      const identity = await identityStore.getIdentity(agentId);
+      const agentRow = await agentSvc.getById(agentId).catch(() => null);
+      const baseSoul = (identity.soul ?? "").trim();
+      const mergedSoul = baseSoul ? `${baseSoul}\n\n${promptPatch.trim()}` : promptPatch.trim();
+      return (
+        buildAgentSystemPrompt(mergedSoul, identity.user, {
+          role: agentRow?.config.role ?? null,
+        }) ?? mergedSoul
+      );
+    },
     answerPendingTextAsk: async (conversationId, text) => {
       if (!productToolsRef) return false;
       const ask = await productToolsRef.pendingTextAskForConversation(conversationId);

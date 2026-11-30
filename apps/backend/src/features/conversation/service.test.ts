@@ -991,4 +991,41 @@ describe("ADR 0070: a dispatch opens a room for the worker", () => {
     expect(other.created).toBe(true);
     expect(other.conversationId).not.toBe(first.conversationId);
   });
+
+  test("replayFromMessage records replay_knobs, forwards modelOverride/reasoningEffort/promptPatch, and reuses original prompt when editedContent is blank", async () => {
+    const id = "cid-replay-knobs";
+    setupConv(id);
+    const seq1 = port.appendLedgerEntry({
+      conversationId: id,
+      kind: "message",
+      content: JSON.stringify({
+        messageId: "m1",
+        role: "user",
+        state: "done",
+        text: "帮我检查 Wiki 冲突",
+        conversationId: id,
+        visibility: "conversation",
+        updatedAt: 1,
+      }),
+      ts: 1,
+    });
+    const replayed = await svc.replayFromMessage({
+      conversationId: id,
+      fromSeq: seq1,
+      editedContent: "",
+      modelOverride: "deepseek/deepseek-flash",
+      reasoningEffort: "low",
+      promptPatch: "先调 wiki_list 再回答。",
+    });
+    const entries = port.getLedgerEntries(replayed.newConversationId);
+    const knobsEntry = entries.find((e) => e.kind === "replay_knobs");
+    expect(knobsEntry).toBeDefined();
+    expect(knobsEntry?.content).toMatchObject({
+      modelOverride: "deepseek/deepseek-flash",
+      reasoningEffort: "low",
+      promptPatch: "先调 wiki_list 再回答。",
+    });
+    const msgEntry = entries.find((e) => e.kind === "message");
+    expect(JSON.stringify(msgEntry?.content)).toContain("帮我检查 Wiki 冲突");
+  });
 });
