@@ -172,4 +172,22 @@ export const requirementsZh: Record<string, string> = {
   "Files produced by runs or workflow executions under this goal appear here automatically.":
     "该目标名下的运行或流程执行产出的文件会自动汇总在这里。",
   "Linked workflow executions": "关联的流程执行",
+  "Regression gate started": "已启动回归门禁检查",
+  "No eval suite linked to this member yet.": "该成员尚未关联自评估集。",
+  "Create eval suite": "创建评估集",
+  "Baseline {passed}/{total} ({rate}%)": "基线 {passed}/{total}（{rate}%）",
+  "Running gate…": "回归检查中…",
+  "Re-run regression gate": "重新回归检查",
+  "Run regression gate": "运行回归检查",
+  Inspect: "查看详情",
+  "Running proposal knobs against all cases in {suite}…": "正在用提案旋钮重跑「{suite}」全量用例…",
+  "Regression detected: {passed}/{total} ({rate}%)": "检测到回归：{passed}/{total}（{rate}%）",
+  "Regression gate passed: {passed}/{total} ({rate}%)": "回归门禁通过：{passed}/{total}（{rate}%）",
+  "Hold before adopting": "建议暂缓采纳",
+  "Regression gate ended with status: {status}": "回归检查结束，状态：{status}",
+  "Pre-verified by Auto-Tune ({rate}%)": "已由 Auto-Tune 预先验证通过（{rate}%）",
+  "Tuned from a single Rewind conversation — run the regression gate to verify it does not break other cases.":
+    "来自单次 Rewind 对话调优 — 建议先运行回归检查，确认不会弄坏该成员的其它用例。",
+  "Run the member's eval suite with these proposed knobs before adopting.":
+    "采纳前可用这套提案旋钮跑一次该成员的回归评估集。",
 };

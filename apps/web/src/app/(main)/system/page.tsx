@@ -335,21 +335,21 @@ export default function SystemPage() {
                     digestQuery.data.healthy ? "text-(--ok)" : "text-amber-300"
                   }`}
                 >
-                  {digestQuery.data.healthy ? "AI 健康简报" : t("Priority anomalies")}
+                  {digestQuery.data.healthy ? t("AI Health Brief") : t("Priority anomalies")}
                 </span>
                 <span className="text-xs text-(--ink)">{digestQuery.data.headline}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Link href="/chat" className={buttonVariants({ size: "sm", variant: "outline" })}>
                   <MessageSquare className="size-3.5" />
-                  在对话中让 PA 诊断 / 调优
+                  {t("Ask PA to diagnose / tune")}
                 </Link>
                 <Link
                   href="/system/evals"
                   className={buttonVariants({ size: "sm", variant: "ghost" })}
                 >
                   <FlaskConical className="size-3.5" />
-                  进入自评估
+                  {t("Open Evals")}
                 </Link>
               </div>
             </div>
@@ -471,8 +471,8 @@ export default function SystemPage() {
               <ChevronRight className="size-3.5" />
             )}
             {(evidenceOverride ?? !(digestQuery.data?.healthy ?? true))
-              ? "收起原始遥测图表"
-              : "展开原始遥测图表（Token / 耗时 / 分布）"}
+              ? t("Hide raw telemetry charts")
+              : t("Show raw telemetry charts (tokens / latency / breakdown)")}
           </Button>
         </div>
 

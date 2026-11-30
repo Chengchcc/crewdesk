@@ -164,4 +164,53 @@ export const chatZh: Record<string, string> = {
   "Current model ({model}) is text-only and cannot view images.":
     "当前模型（{model}）仅支持纯文本，无法识别图片。",
   "Switch to {model}": "切换到 {model}",
+  "Negative feedback recorded": "已记录差评反馈",
+  "Failed to submit feedback": "提交反馈失败",
+  "Failed to synthesize eval case": "AI 生成用例失败",
+  "Added to regression suite {name}": "已加入回归集 {name}",
+  "Failed to save regression case": "保存回归用例失败",
+  "Compare original vs replay -> Save regression case": "对比原分支与重跑结果 → 沉淀回归用例",
+  "Correct & save as regression case": "纠偏并沉淀为回归用例",
+  "AI compares the original branch (negative) against this replay (positive) to synthesize a sharper semantic grading rubric.":
+    "AI 会同时对比原分支（负样本）与本次重跑（正样本）的真实回答差异，自动提炼更精准的语义评判 Rubric。",
+  "Describe in one sentence what went wrong. AI synthesizes a reproducible regression case and rubric checked on future config edits and Auto-Tune runs.":
+    "用一句话说明这一轮哪里不好，AI 会自动提炼出可复现的回归用例和评分标准，后续改配置或自动调优时都会回归校验。",
+  "Saved to regression suite ({suiteId})": "已沉淀到回归评估集（{suiteId}）",
+  "This live conversation is now a permanent regression case. Future model changes, SOUL.md edits, and Auto-Tune runs will verify it does not regress.":
+    "这条真实对话已变成永久回归题。以后给成员调模型、改 SOUL.md 或跑 Auto-Tune 时都会自动验证不再复发。",
+  "View eval suite": "查看评估集",
+  "e.g. Should dispatch directly to coder instead of guessing; or: reply was verbose without concrete file paths (optional)":
+    "例如：这题应该直接派给 coder，不要自己空谈；或：回答太啰嗦，没有给出具体文件路径（可留空）",
+  "Record feedback only": "仅记差评",
+  "Synthesizing eval case…": "AI 正在提炼用例…",
+  "Synthesize regression case": "AI 生成回归用例",
+  "AI synthesized": "AI 提炼",
+  "Rule synthesized": "规则提炼",
+  "Original prompt input": "原问题输入",
+  "Generated graders ({count})": "自动生成的判定条件（{count} 项）",
+  "Edit note": "返回修改描述",
+  "Confirm & add to suite": "确认加入回归集",
+  "Created pending proposal from replay knobs — review it in Proposals":
+    "已将本次重跑旋钮生成待审提案，可前往提案箱审核采纳",
+  "Failed to create proposal": "生成提案失败",
+  "Rewind A/B branch": "Rewind A/B 实验分支",
+  "Model: {model}": "模型: {model}",
+  "Effort: {effort}": "思考: {effort}",
+  "SOUL patch": "SOUL 补丁",
+  "Tool overrides x{count}": "工具结果改写 ×{count}",
+  "Save contrastive eval case": "沉淀对比回归用例",
+  "Propose these knobs": "将旋钮提为 Proposal",
+  "Review proposal": "去审核提案",
+  "Dismiss experiment bar": "收起实验对比条",
+  "Replay with tuned knobs (model / effort / prompt patch, optional)":
+    "换一组旋钮重跑（模型 / 思考强度 / 提示词补丁，可选）",
+  "Knobs tuned": "已调旋钮",
+  "Override model": "临时切换模型",
+  "Keep member default model": "保持成员当前模型",
+  "Keep default effort": "保持默认档位",
+  "none (fastest)": "none（最快）",
+  "Prompt patch (appended only to this replay's SOUL.md; live member unchanged)":
+    "临时提示词补丁（仅追加到本次重跑的 SOUL.md，不改线上成员）",
+  "e.g. Dispatch repository investigations to coder immediately instead of guessing.":
+    "例如：遇到仓库排查问题先调 dispatch 派给 coder，不要自己空猜。",
 };

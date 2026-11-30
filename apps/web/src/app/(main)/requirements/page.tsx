@@ -66,6 +66,7 @@ function RequirementsView() {
   const urlProjectId = searchParams.get("project") ?? undefined;
   const urlConversationId = searchParams.get("conversation") ?? undefined;
   const urlStatus = searchParams.get("status") ?? undefined;
+  const urlTab = searchParams.get("tab") === "proposals" ? "proposals" : "requirements";
 
   const [sheet, setSheet] = useState<{
     phase: SheetPhase;
@@ -218,7 +219,7 @@ function RequirementsView() {
           </div>
         </section>
 
-        <Tabs defaultValue="requirements">
+        <Tabs defaultValue={urlTab} key={urlTab}>
           <TabsList variant="line">
             <TabsTrigger value="requirements" className="text-[11px]">
               {t("Requirements")}

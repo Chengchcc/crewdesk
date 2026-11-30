@@ -249,8 +249,8 @@ export function TimelineMessageActions({
                     size="icon"
                     variant="ghost"
                     className={cn(ICON_BTN, feedbackSent && "text-(--err)")}
-                    title="纠偏并沉淀为回归用例"
-                    aria-label="纠偏并沉淀为回归用例"
+                    title={t("Correct & save as regression case")}
+                    aria-label={t("Correct & save as regression case")}
                     onClick={() => setFeedbackOpen(true)}
                   >
                     <ThumbsDown className="size-3.5" />

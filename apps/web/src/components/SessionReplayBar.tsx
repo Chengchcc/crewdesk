@@ -610,11 +610,11 @@ export function SessionReplayBar({
                     <ChevronRight className="size-3.5 text-(--mute)" />
                   )}
                   <SlidersHorizontal className="size-3.5 text-(--primary)" />
-                  换一组旋钮重跑（模型 / 思考强度 / 提示词补丁，可选）
+                  {t("Replay with tuned knobs (model / effort / prompt patch, optional)")}
                 </Button>
                 {hasKnobOverride && (
                   <span className="rounded-full border border-(--primary)/35 bg-(--primary)/10 px-2 py-0.5 font-mono text-[10px] text-(--primary)">
-                    已调旋钮
+                    {t("Knobs tuned")}
                   </span>
                 )}
               </div>
@@ -622,18 +622,22 @@ export function SessionReplayBar({
                 <div className="mt-3 space-y-2.5 border-t border-(--hairline)/70 pt-3">
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <Label className="text-[11px] text-(--mute)">临时切换模型</Label>
+                      <Label className="text-[11px] text-(--mute)">{t("Override model")}</Label>
                       <Select
                         value={knobModel}
                         onValueChange={(v) => setKnobModel(v ?? "__default__")}
                       >
                         <SelectTrigger size="sm" className="w-full text-xs">
                           <SelectValue
-                            render={(v) => (v === "__default__" ? "保持成员当前模型" : String(v))}
+                            render={(v) =>
+                              v === "__default__" ? t("Keep member default model") : String(v)
+                            }
                           />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="__default__">保持成员当前模型</SelectItem>
+                          <SelectItem value="__default__">
+                            {t("Keep member default model")}
+                          </SelectItem>
                           {availableModels.map((m) => (
                             <SelectItem key={m} value={m}>
                               {m}
@@ -643,19 +647,21 @@ export function SessionReplayBar({
                       </Select>
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-[11px] text-(--mute)">思考强度</Label>
+                      <Label className="text-[11px] text-(--mute)">{t("Reasoning effort")}</Label>
                       <Select
                         value={knobEffort}
                         onValueChange={(v) => setKnobEffort(v ?? "__default__")}
                       >
                         <SelectTrigger size="sm" className="w-full text-xs">
                           <SelectValue
-                            render={(v) => (v === "__default__" ? "保持默认档位" : String(v))}
+                            render={(v) =>
+                              v === "__default__" ? t("Keep default effort") : String(v)
+                            }
                           />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="__default__">保持默认档位</SelectItem>
-                          <SelectItem value="none">none（最快）</SelectItem>
+                          <SelectItem value="__default__">{t("Keep default effort")}</SelectItem>
+                          <SelectItem value="none">{t("none (fastest)")}</SelectItem>
                           <SelectItem value="low">low</SelectItem>
                           <SelectItem value="high">high</SelectItem>
                           <SelectItem value="max">max</SelectItem>
@@ -665,14 +671,18 @@ export function SessionReplayBar({
                   </div>
                   <div className="space-y-1">
                     <Label className="text-[11px] text-(--mute)">
-                      临时提示词补丁（仅追加到本次重跑的 SOUL.md，不改线上成员）
+                      {t(
+                        "Prompt patch (appended only to this replay's SOUL.md; live member unchanged)",
+                      )}
                     </Label>
                     <Textarea
                       rows={2}
                       className="text-xs"
                       value={knobPromptPatch}
                       onChange={(e) => setKnobPromptPatch(e.target.value)}
-                      placeholder="例如：遇到仓库排查问题先调 dispatch 派给 coder，不要自己空猜。"
+                      placeholder={t(
+                        "e.g. Dispatch repository investigations to coder immediately instead of guessing.",
+                      )}
                     />
                   </div>
                 </div>

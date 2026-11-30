@@ -9,6 +9,7 @@ import { ChatFeedbackDialog } from "@/components/ChatFeedbackDialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { forkComparisonQuery } from "@/features/ops/queries";
 import { api } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 interface ForkExperimentBarProps {
   conversationId: string;
@@ -19,7 +20,7 @@ interface ForkExperimentBarProps {
 /** Calm A/B experiment bar mounted at the top of a Rewind & Replay forked chat.
  *  Never forces a modal: quietly shows tuned knobs + duration/cost delta vs the
  *  original branch, with 1-click exits to (A) synthesize a bad-vs-good EvalCase
- *  or (B) turn winning knobs into a durable Proposal in `/today`. */
+ *  or (B) turn winning knobs into a durable Proposal in `/requirements?tab=proposals`. */
 export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkExperimentBarProps) {
   const [dismissed, setDismissed] = useState(false);
   const [contrastOpen, setContrastOpen] = useState(false);
@@ -42,9 +43,10 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
     mutationFn: () => api.proposeForkKnobs(conversationId),
     onSuccess: (res) => {
       setProposalId(res.proposalId);
-      toast.success("已将本次重跑旋钮生成待审提案，可到 /today 采纳");
+      toast.success(t("Created pending proposal from replay knobs — review it in Proposals"));
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "生成提案失败"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to create proposal")),
   });
 
   if (!forkSourceId || dismissed) return null;
@@ -65,15 +67,15 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--primary)/25 bg-(--primary)/6 px-4 py-2 text-xs">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <GitFork className="size-3.5 shrink-0 text-(--primary)" />
-          <span className="font-medium text-(--ink-strong)">Rewind A/B 实验分支</span>
+          <span className="font-medium text-(--ink-strong)">{t("Rewind A/B branch")}</span>
           {cmp.knobs.modelOverride && (
             <span className="rounded-full border border-(--primary)/35 bg-(--primary)/12 px-2 py-0.5 font-mono text-[10px] text-(--primary)">
-              模型: {cmp.knobs.modelOverride}
+              {t("Model: {model}", { model: cmp.knobs.modelOverride })}
             </span>
           )}
           {cmp.knobs.reasoningEffort && (
             <span className="rounded-full border border-(--hairline) bg-(--panel) px-2 py-0.5 font-mono text-[10px] text-(--ink)">
-              思考: {cmp.knobs.reasoningEffort}
+              {t("Effort: {effort}", { effort: cmp.knobs.reasoningEffort })}
             </span>
           )}
           {cmp.knobs.promptPatch && (
@@ -81,12 +83,12 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
               title={cmp.knobs.promptPatch}
               className="rounded-full border border-(--primary)/35 bg-(--primary)/12 px-2 py-0.5 font-mono text-[10px] text-(--primary)"
             >
-              SOUL 补丁
+              {t("SOUL patch")}
             </span>
           )}
           {cmp.knobs.toolOverrideCount > 0 && (
             <span className="rounded-full border border-(--hairline) bg-(--panel) px-2 py-0.5 font-mono text-[10px] text-(--mute)">
-              工具结果改写 ×{cmp.knobs.toolOverrideCount}
+              {t("Tool overrides x{count}", { count: cmp.knobs.toolOverrideCount })}
             </span>
           )}
           {cmp.deltaDurationMs !== null && (
@@ -95,7 +97,7 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
                 cmp.deltaDurationMs < 0 ? "text-(--ok)" : "text-(--mute)"
               }`}
             >
-              耗时 {cmp.deltaDurationMs >= 0 ? "+" : ""}
+              {t("Duration")} {cmp.deltaDurationMs >= 0 ? "+" : ""}
               {(cmp.deltaDurationMs / 1000).toFixed(1)}s
             </span>
           )}
@@ -105,7 +107,7 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
                 cmp.deltaCostUsd < 0 ? "text-(--ok)" : "text-(--mute)"
               }`}
             >
-              成本 {cmp.deltaCostUsd >= 0 ? "+" : ""}${cmp.deltaCostUsd.toFixed(4)}
+              {t("Cost")} {cmp.deltaCostUsd >= 0 ? "+" : ""}${cmp.deltaCostUsd.toFixed(4)}
             </span>
           )}
         </div>
@@ -114,7 +116,7 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
           {canContrast && (
             <Button type="button" size="xs" variant="outline" onClick={() => setContrastOpen(true)}>
               <FlaskConical className="size-3" />
-              沉淀对比回归用例
+              {t("Save contrastive eval case")}
             </Button>
           )}
           {canPropose && !proposalId && (
@@ -130,12 +132,15 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
               ) : (
                 <Sparkles className="size-3" />
               )}
-              将旋钮提为 Proposal
+              {t("Propose these knobs")}
             </Button>
           )}
           {proposalId && (
-            <Link href="/today" className={buttonVariants({ size: "xs", variant: "default" })}>
-              去 /today 采纳提案
+            <Link
+              href="/requirements?tab=proposals"
+              className={buttonVariants({ size: "xs", variant: "default" })}
+            >
+              {t("Review proposal")}
               <ArrowUpRight className="size-3" />
             </Link>
           )}
@@ -144,8 +149,8 @@ export function ForkExperimentBar({ conversationId, forkSourceId, busy }: ForkEx
             size="icon"
             variant="ghost"
             className="size-6 text-(--mute) hover:text-(--ink)"
-            title="收起实验对比条"
-            aria-label="收起实验对比条"
+            title={t("Dismiss experiment bar")}
+            aria-label={t("Dismiss experiment bar")}
             onClick={() => setDismissed(true)}
           >
             <X className="size-3.5" />

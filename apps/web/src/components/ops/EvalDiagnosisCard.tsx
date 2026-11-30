@@ -34,11 +34,11 @@ import { t } from "@/lib/i18n";
 
 type AutoTuneGoal = "balanced" | "pass_rate" | "cost" | "latency";
 
-const GOAL_LABELS: Record<AutoTuneGoal, string> = {
-  balanced: "综合优化",
-  pass_rate: "优先提通过率",
-  cost: "优先降成本",
-  latency: "优先降延迟",
+const GOAL_LABEL_KEYS: Record<AutoTuneGoal, string> = {
+  balanced: "Balanced",
+  pass_rate: "Prioritize pass rate",
+  cost: "Prioritize lower cost",
+  latency: "Prioritize lower latency",
 };
 
 const VERDICT_META: Record<
@@ -108,14 +108,16 @@ export function EvalDiagnosisCard({
       setAutoTuneState({ evalRunId: run.evalRunId, data });
       void queryClient.invalidateQueries({ queryKey: evalKeys.all });
       if (data.status === "proposed") {
-        toast.success("已验证胜出方案并生成待审提案，可在 /today 一键采纳");
+        toast.success(t("Verified winning candidate and created a pending proposal"));
       } else if (data.status === "winner_found") {
-        toast.success("已找到胜出调优方案");
+        toast.success(t("Found a winning tuning candidate"));
       } else {
-        toast.info("本轮候选方案未超越基线，已自动拦截避免退化");
+        toast.info(
+          t("No candidate beat the baseline — blocked automatically to prevent regression"),
+        );
       }
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "自动调优失败"),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t("Auto-Tune failed")),
   });
 
   const verdictMeta = diagnosis ? VERDICT_META[diagnosis.verdict] : null;
@@ -152,14 +154,18 @@ export function EvalDiagnosisCard({
               }
             }}
           >
-            <SelectTrigger size="sm" className="h-8 w-[124px] text-xs" aria-label="自动调优目标">
-              <SelectValue render={(v) => GOAL_LABELS[v as AutoTuneGoal] ?? "综合优化"} />
+            <SelectTrigger
+              size="sm"
+              className="h-8 w-[144px] text-xs"
+              aria-label={t("Auto-Tune goal")}
+            >
+              <SelectValue render={(v) => t(GOAL_LABEL_KEYS[v as AutoTuneGoal] ?? "Balanced")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="balanced">综合优化</SelectItem>
-              <SelectItem value="pass_rate">优先提通过率</SelectItem>
-              <SelectItem value="cost">优先降成本</SelectItem>
-              <SelectItem value="latency">优先降延迟</SelectItem>
+              <SelectItem value="balanced">{t("Balanced")}</SelectItem>
+              <SelectItem value="pass_rate">{t("Prioritize pass rate")}</SelectItem>
+              <SelectItem value="cost">{t("Prioritize lower cost")}</SelectItem>
+              <SelectItem value="latency">{t("Prioritize lower latency")}</SelectItem>
             </SelectContent>
           </Select>
           <Button
@@ -174,7 +180,7 @@ export function EvalDiagnosisCard({
             ) : (
               <Wand2 className="size-3.5" />
             )}
-            {autoTuneMutation.isPending ? "自动实验中…" : "AI 自动调优并出提案"}
+            {autoTuneMutation.isPending ? t("Auto-tuning…") : t("AI Auto-Tune & Propose")}
           </Button>
           <Button
             type="button"
@@ -305,7 +311,9 @@ export function EvalDiagnosisCard({
 
       {autoTuneMutation.isPending && (
         <p className="mt-3 text-xs text-(--mute)">
-          AI 正在沙箱中依次执行候选方案（预算上限 $0.30）、做基线 Diff 并验证零回归…
+          {t(
+            "AI is running candidate recipes in the sandbox (budget cap $0.30), diffing against baseline, and verifying zero regression…",
+          )}
         </p>
       )}
 
@@ -313,13 +321,18 @@ export function EvalDiagnosisCard({
         <div className="mt-3 space-y-2.5 rounded-xl border border-(--hairline) bg-(--panel) p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-(--ink-strong)">
-              Auto-Tune 结果（{GOAL_LABELS[autoTune.goal as AutoTuneGoal] ?? autoTune.goal} · 实耗 $
-              {autoTune.totalSpentUsd.toFixed(4)}）
+              {t("Auto-Tune result ({goal} · spent ${cost})", {
+                goal: t(GOAL_LABEL_KEYS[autoTune.goal as AutoTuneGoal] ?? autoTune.goal),
+                cost: autoTune.totalSpentUsd.toFixed(4),
+              })}
             </span>
             {autoTune.proposalId && (
               <div className="flex items-center gap-1.5">
-                <Link href="/today" className={buttonVariants({ size: "sm", variant: "default" })}>
-                  去 /today 采纳提案
+                <Link
+                  href="/requirements?tab=proposals"
+                  className={buttonVariants({ size: "sm", variant: "default" })}
+                >
+                  {t("Review proposal")}
                   <ArrowUpRight className="size-3.5" />
                 </Link>
                 {autoTune.targetAgentId && (
@@ -327,14 +340,18 @@ export function EvalDiagnosisCard({
                     href={`/team/${autoTune.targetAgentId}/edit`}
                     className={buttonVariants({ size: "sm", variant: "outline" })}
                   >
-                    查看成员配置
+                    {t("Inspect member config")}
                   </Link>
                 )}
               </div>
             )}
           </div>
           {autoTune.trials.length === 0 ? (
-            <p className="text-(--mute)">未发现更优候选旋钮：{autoTune.diagnosisSummary}</p>
+            <p className="text-(--mute)">
+              {t("No stronger candidate knobs found: {summary}", {
+                summary: autoTune.diagnosisSummary,
+              })}
+            </p>
           ) : (
             <div className="space-y-1.5">
               {autoTune.trials.map((tr) => (
@@ -346,15 +363,15 @@ export function EvalDiagnosisCard({
                     <span className="font-medium text-(--ink-strong)">{tr.recipe.title}</span>
                     {!tr.qualified && tr.rejectReason && (
                       <span className="ml-2 text-[11px] text-(--mute)">
-                        （未采纳：{tr.rejectReason}）
+                        {t("(Rejected: {reason})", { reason: tr.rejectReason })}
                       </span>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
                     <span className={tr.qualified ? "text-(--ok)" : "text-(--mute)"}>
-                      通过率 {Math.round(tr.passRate * 100)}%（
+                      {t("Pass rate")} {Math.round(tr.passRate * 100)}% (
                       {tr.deltaPassRate >= 0 ? "+" : ""}
-                      {Math.round(tr.deltaPassRate * 100)}%）
+                      {Math.round(tr.deltaPassRate * 100)}%)
                     </span>
                     {tr.deltaP95DurationMs !== null && (
                       <span className="text-(--mute)">
@@ -363,7 +380,7 @@ export function EvalDiagnosisCard({
                       </span>
                     )}
                     <span className="text-(--mute)">
-                      成本 {tr.deltaCostUsd >= 0 ? "+" : ""}${tr.deltaCostUsd.toFixed(4)}
+                      {t("Cost")} {tr.deltaCostUsd >= 0 ? "+" : ""}${tr.deltaCostUsd.toFixed(4)}
                     </span>
                   </div>
                 </div>

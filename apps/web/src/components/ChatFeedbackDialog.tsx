@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type SynthesizedEvalCaseResponse } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 interface ChatFeedbackDialogProps {
   runId: string;
@@ -49,13 +50,14 @@ export function ChatFeedbackDialog({
         note: feedback.trim() || null,
       }),
     onSuccess: () => {
-      toast.success("已记录差评反馈");
+      toast.success(t("Negative feedback recorded"));
       onRecorded?.();
       onOpenChange(false);
       setFeedback("");
       setDraft(null);
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "提交反馈失败"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to submit feedback")),
   });
 
   const synthesizeMutation = useMutation({
@@ -67,7 +69,8 @@ export function ChatFeedbackDialog({
         useAi: true,
       }),
     onSuccess: (data) => setDraft(data),
-    onError: (err) => toast.error(err instanceof Error ? err.message : "AI 生成用例失败"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to synthesize eval case")),
   });
 
   const promoteMutation = useMutation({
@@ -86,10 +89,11 @@ export function ChatFeedbackDialog({
       }),
     onSuccess: (res) => {
       setSavedSuiteId(res.suite.id);
-      toast.success(`已加入回归集 ${res.suite.name}`);
+      toast.success(t("Added to regression suite {name}", { name: res.suite.name }));
       onRecorded?.();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "保存回归用例失败"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : t("Failed to save regression case")),
   });
 
   function handleClose(nextOpen: boolean) {
@@ -106,12 +110,18 @@ export function ChatFeedbackDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm">
             <ThumbsDown className="size-4 text-(--err)" />
-            {goodRunId ? "对比原分支与重跑结果 → 沉淀回归用例" : "纠偏并沉淀为回归用例"}
+            {goodRunId
+              ? t("Compare original vs replay -> Save regression case")
+              : t("Correct & save as regression case")}
           </DialogTitle>
           <DialogDescription className="text-xs">
             {goodRunId
-              ? "AI 会同时对比原分支（负样本）与本次重跑（正样本）的真实回答差异，自动提炼更精准的语义评判 Rubric。"
-              : "用一句话说明这一轮哪里不好，AI 会自动提炼出可复现的回归用例和评分标准，后续改配置或自动调优时都会回归校验。"}
+              ? t(
+                  "AI compares the original branch (negative) against this replay (positive) to synthesize a sharper semantic grading rubric.",
+                )
+              : t(
+                  "Describe in one sentence what went wrong. AI synthesizes a reproducible regression case and rubric checked on future config edits and Auto-Tune runs.",
+                )}
           </DialogDescription>
         </DialogHeader>
 
@@ -119,11 +129,12 @@ export function ChatFeedbackDialog({
           <div className="space-y-3 rounded-xl border border-(--ok)/35 bg-(--ok)/10 p-3.5 text-xs">
             <div className="flex items-center gap-2 font-medium text-(--ok)">
               <CheckCircle2 className="size-4 shrink-0" />
-              已沉淀到回归评估集（{savedSuiteId}）
+              {t("Saved to regression suite ({suiteId})", { suiteId: savedSuiteId })}
             </div>
             <p className="text-(--mute)">
-              这条真实对话已变成永久回归题。以后给成员调模型、改 SOUL.md 或跑 Auto-Tune
-              时都会自动验证不再复发。
+              {t(
+                "This live conversation is now a permanent regression case. Future model changes, SOUL.md edits, and Auto-Tune runs will verify it does not regress.",
+              )}
             </p>
             <div className="flex items-center gap-2 pt-1">
               <Link
@@ -131,10 +142,10 @@ export function ChatFeedbackDialog({
                 className={buttonVariants({ size: "sm", variant: "default" })}
               >
                 <FlaskConical className="size-3.5" />
-                查看评估集
+                {t("View eval suite")}
               </Link>
               <Button size="sm" variant="ghost" onClick={() => handleClose(false)}>
-                回到对话
+                {t("Back to conversation")}
               </Button>
             </div>
           </div>
@@ -143,7 +154,9 @@ export function ChatFeedbackDialog({
             <Textarea
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
-              placeholder="例如：这题应该直接派给 coder，不要自己空谈；或：回答太啰嗦，没有给出具体文件路径（可留空）"
+              placeholder={t(
+                "e.g. Should dispatch directly to coder instead of guessing; or: reply was verbose without concrete file paths (optional)",
+              )}
               className="min-h-20 text-xs"
               autoFocus
             />
@@ -156,7 +169,7 @@ export function ChatFeedbackDialog({
                 onClick={() => feedbackOnlyMutation.mutate()}
               >
                 {feedbackOnlyMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
-                仅记差评
+                {t("Record feedback only")}
               </Button>
               <Button
                 type="button"
@@ -169,7 +182,9 @@ export function ChatFeedbackDialog({
                 ) : (
                   <Sparkles className="size-3.5" />
                 )}
-                {synthesizeMutation.isPending ? "AI 正在提炼用例…" : "AI 生成回归用例"}
+                {synthesizeMutation.isPending
+                  ? t("Synthesizing eval case…")
+                  : t("Synthesize regression case")}
               </Button>
             </DialogFooter>
           </div>
@@ -179,12 +194,15 @@ export function ChatFeedbackDialog({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-(--ink-strong)">{draft.case.name}</span>
                 <span className="rounded-full border border-(--hairline) bg-(--panel) px-2 py-0.5 font-mono text-[10px] text-(--mute)">
-                  {draft.suiteId} · {draft.source === "ai" ? "AI 提炼" : "规则提炼"}
+                  {draft.suiteId} ·{" "}
+                  {draft.source === "ai" ? t("AI synthesized") : t("Rule synthesized")}
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-(--mute)">{draft.rationale}</p>
               <div className="rounded-lg border border-(--hairline)/80 bg-(--panel) p-2.5">
-                <div className="font-mono text-[10px] uppercase text-(--faint)">原问题输入</div>
+                <div className="font-mono text-[10px] uppercase text-(--faint)">
+                  {t("Original prompt input")}
+                </div>
                 <p className="mt-1 line-clamp-3 text-[11px] text-(--ink)">
                   {typeof draft.case.input === "string"
                     ? draft.case.input
@@ -193,7 +211,7 @@ export function ChatFeedbackDialog({
               </div>
               <div className="space-y-1">
                 <div className="font-mono text-[10px] uppercase text-(--faint)">
-                  自动生成的判定条件（{draft.case.graders.length} 项）
+                  {t("Generated graders ({count})", { count: draft.case.graders.length })}
                 </div>
                 {draft.case.graders.map((g, idx) => (
                   <div
@@ -218,7 +236,7 @@ export function ChatFeedbackDialog({
                 disabled={promoteMutation.isPending}
                 onClick={() => setDraft(null)}
               >
-                返回修改描述
+                {t("Edit note")}
               </Button>
               <Button
                 type="button"
@@ -231,7 +249,7 @@ export function ChatFeedbackDialog({
                 ) : (
                   <FlaskConical className="size-3.5" />
                 )}
-                确认加入回归集
+                {t("Confirm & add to suite")}
               </Button>
             </DialogFooter>
           </div>

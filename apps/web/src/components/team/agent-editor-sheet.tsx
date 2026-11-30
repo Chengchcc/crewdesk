@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AgentForm } from "@/components/AgentForm";
 import type { AgentFormValues } from "@/components/agent-form-types";
+import { AgentProposalEvalGate } from "@/components/ops/AgentProposalEvalGate";
 import { PaSession, useDefaultPa } from "@/components/PaSession";
 import { ProposalCard, type ProposalField } from "@/components/ProposalCard";
 import { Button } from "@/components/ui/button";
@@ -170,6 +171,14 @@ export function AgentEditorSheet({
             onApply={applySuggestion}
             onDiscard={() => void discardSuggestion()}
           />
+          {agent !== null && proposalRow !== null && (
+            <AgentProposalEvalGate
+              proposalId={proposalRow.id}
+              agentId={agent.id}
+              agentName={agent.name}
+              payload={proposalRow.payload}
+            />
+          )}
         </div>
       )}
     </PaSession>

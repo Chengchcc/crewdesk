@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { createEvalHref, type EvalTargetKind } from "@/features/ops/eval-form";
 import { evalKeys, useEvalSuites } from "@/features/ops/eval-queries";
+import { extractAgentProposalKnobs, proposalGateLabel } from "@/features/proposals/eval-gate";
 import { pendingProposalsQuery } from "@/features/proposals/queries";
 import { workflowProposalQuery } from "@/features/workflow/queries";
 import { api } from "@/lib/api";
@@ -53,7 +54,7 @@ export function TargetEvalStrip({
       promptOverride?: string;
     }) =>
       api.startEvalRun(input.suiteId, {
-        label: input.proposalId ? "proposal-gate" : `${targetKind}-regression`,
+        label: input.proposalId ? proposalGateLabel(input.proposalId) : `${targetKind}-regression`,
         ...(input.proposalId ? { proposalId: input.proposalId } : {}),
         ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
         ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
@@ -122,41 +123,16 @@ export function TargetEvalStrip({
                 variant="default"
                 disabled={runMutation.isPending}
                 onClick={() => {
-                  const payload =
-                    pendingAgentProposal.payload && typeof pendingAgentProposal.payload === "object"
-                      ? (pendingAgentProposal.payload as Record<string, unknown>)
-                      : {};
-                  const runtime =
-                    payload.runtime_config && typeof payload.runtime_config === "object"
-                      ? (payload.runtime_config as Record<string, unknown>)
-                      : {};
-                  const modelOverride =
-                    typeof payload.model === "string"
-                      ? payload.model
-                      : typeof runtime.model === "string"
-                        ? runtime.model
-                        : undefined;
-                  const rawEffort = payload.reasoningEffort ?? runtime.reasoning_effort;
-                  const reasoningEffort =
-                    rawEffort === "none" ||
-                    rawEffort === "low" ||
-                    rawEffort === "high" ||
-                    rawEffort === "max"
-                      ? rawEffort
-                      : undefined;
-                  const promptOverride =
-                    typeof payload.soul === "string" ? payload.soul : undefined;
+                  const knobs = extractAgentProposalKnobs(pendingAgentProposal.payload);
                   runMutation.mutate({
                     suiteId: primary.id,
                     proposalId: pendingAgentProposal.id,
-                    modelOverride,
-                    reasoningEffort,
-                    promptOverride,
+                    ...knobs,
                   });
                 }}
               >
                 <Sparkles className="size-3.5" />
-                验证待审提案
+                {t("Test pending proposal")}
               </Button>
             )}
             <Button

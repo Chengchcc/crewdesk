@@ -3,6 +3,7 @@
 import { CheckCircle2, Code2, Inbox, Play, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { AgentProposalEvalGate } from "@/components/ops/AgentProposalEvalGate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -377,6 +378,14 @@ export function ProposalsView() {
               )}
               {proposal.kind === "workflow_definition" && (
                 <WorkflowProposalVerifier proposal={proposal} />
+              )}
+              {proposal.kind === "agent_config" && (
+                <AgentProposalEvalGate
+                  proposalId={proposal.id}
+                  agentId={proposal.targetId}
+                  agentName={targetLabel(proposal)}
+                  payload={proposal.payload}
+                />
               )}
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 {editorHref !== null && (

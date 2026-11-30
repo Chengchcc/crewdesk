@@ -425,4 +425,30 @@ export const observabilityZh: Record<string, string> = {
     "一键提炼工具报错、延迟瓶颈与下一步可执行动作，无需人工翻完所有事件。",
   "Analyzing run trace…": "正在分析运行追踪……",
   "Priority anomalies": "优先关注异常",
+  "AI Health Brief": "AI 健康简报",
+  "Ask PA to diagnose / tune": "在对话中让 PA 诊断 / 调优",
+  "Open Evals": "进入自评估",
+  "Hide raw telemetry charts": "收起原始遥测图表",
+  "Show raw telemetry charts (tokens / latency / breakdown)":
+    "展开原始遥测图表（Token / 耗时 / 分布）",
+  Balanced: "综合优化",
+  "Prioritize pass rate": "优先提通过率",
+  "Prioritize lower cost": "优先降成本",
+  "Prioritize lower latency": "优先降延迟",
+  "Verified winning candidate and created a pending proposal":
+    "已验证胜出方案并生成待审提案，可前往提案箱审核采纳",
+  "Found a winning tuning candidate": "已找到胜出调优方案",
+  "No candidate beat the baseline — blocked automatically to prevent regression":
+    "本轮候选方案未超越基线，已自动拦截避免退化",
+  "Auto-Tune failed": "自动调优失败",
+  "Auto-Tune goal": "自动调优目标",
+  "Auto-tuning…": "自动实验中…",
+  "AI Auto-Tune & Propose": "AI 自动调优并出提案",
+  "AI is running candidate recipes in the sandbox (budget cap $0.30), diffing against baseline, and verifying zero regression…":
+    "AI 正在沙箱中依次执行候选方案（预算上限 $0.30）、做基线 Diff 并验证零回归…",
+  "Auto-Tune result ({goal} · spent ${cost})": "Auto-Tune 结果（{goal} · 实耗 ${cost}）",
+  "Inspect member config": "查看成员配置",
+  "No stronger candidate knobs found: {summary}": "未发现更优候选旋钮：{summary}",
+  "(Rejected: {reason})": "（未采纳：{reason}）",
+  "Test pending proposal": "验证待审提案",
 };
