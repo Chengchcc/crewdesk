@@ -681,4 +681,88 @@ describe("approval late clicks (deadline already denied the child)", () => {
     await execution.dispose();
     await dispatched.catch(() => {});
   }, 20_000);
+
+  test("hydrates artifact-backed image blocks on dispatch and observes skill_activated events", async () => {
+    const seenInputs: Array<{ message: { blocks?: unknown[] } }> = [];
+    const observed: Array<{ runId: string; kind: string; payload: unknown }> = [];
+    const customBackend = {
+      async execute(input: { input: { message: { blocks?: unknown[] } } }) {
+        seenInputs.push(input.input);
+        return {
+          events: (async function* () {})(),
+          outcome: Promise.resolve({
+            status: "completed",
+            messages: [
+              {
+                role: "assistant",
+                text: "",
+                blocks: [
+                  {
+                    type: "tool_use",
+                    id: "tu-1",
+                    name: "read",
+                    input: { path: "/repo/skills/wiki-lint/SKILL.md" },
+                  },
+                ],
+              },
+              { role: "assistant", text: "Done." },
+            ],
+          }) as never,
+          stop: async () => {},
+        } as never;
+      },
+    };
+    const execution = makeExecution(
+      createFakeAcpDaemon({ dataDir }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        backends: {
+          acp: {
+            backend: customBackend as never,
+            catalog: { list: async () => ({ models: [{ id: "acp/oma", available: true }] }) },
+          },
+        },
+        hydrateImageUrl: async (url: string) =>
+          url === "artifacts://img/shot.png" ? "aW1n" : null,
+        observeRunEvent: (runId: string, kind: string, payload: unknown) => {
+          observed.push({ runId, kind, payload });
+        },
+      },
+    );
+
+    const acquired = await backend.enqueueAndAcquire({
+      conversationId,
+      agentId,
+      backendKind: "acp",
+      mode: "normal",
+      message: {
+        role: "user",
+        text: "Check screenshot",
+        blocks: [
+          { type: "text", text: "Check screenshot" },
+          { type: "image", mediaType: "image/png", base64: "", url: "artifacts://img/shot.png" },
+        ],
+      },
+      defaultModel: { backendKind: "acp", modelId: "acp/oma" },
+      configRevision: 1,
+      idempotencyKey: "ikey-hydrate-skill",
+    });
+    const runId = acquired.run!.runId;
+    await execution.dispatch(runId);
+
+    expect(seenInputs).toHaveLength(1);
+    expect(seenInputs[0]!.message.blocks).toEqual([
+      { type: "text", text: "Check screenshot" },
+      { type: "image", mediaType: "image/png", base64: "aW1n", url: "artifacts://img/shot.png" },
+    ]);
+    expect(observed).toContainEqual({
+      runId,
+      kind: "skill_activated",
+      payload: { skillName: "wiki-lint", path: "/repo/skills/wiki-lint/SKILL.md" },
+    });
+  }, 15_000);
 });

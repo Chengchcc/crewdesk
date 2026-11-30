@@ -128,6 +128,43 @@ describe("artifact routes", () => {
     expect(await res.json()).toEqual({ error: "artifact not found: artifacts://nope/missing.txt" });
   });
 
+  test("raw endpoint serves safe raster images inline and sandboxes non-raster files", async () => {
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const upPng = await api(harness, "POST", BASE, {
+      folder: "raw-test",
+      filename: "shot.png",
+      content: pngBytes.toString("base64"),
+      encoding: "base64",
+    });
+    expect(upPng.status).toBe(201);
+    const rawPng = await api(
+      harness,
+      "GET",
+      `${BASE}/raw?url=${encodeURIComponent("artifacts://raw-test/shot.png")}`,
+    );
+    expect(rawPng.status).toBe(200);
+    expect(rawPng.headers.get("content-type")).toBe("image/png");
+    expect(rawPng.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(rawPng.headers.get("content-security-policy")).toBeNull();
+    expect(Buffer.from(await rawPng.arrayBuffer())).toEqual(pngBytes);
+
+    const upHtml = await api(harness, "POST", BASE, {
+      folder: "raw-test",
+      filename: "page.html",
+      content: "<script>alert(1)</script>",
+    });
+    expect(upHtml.status).toBe(201);
+    const rawHtml = await api(
+      harness,
+      "GET",
+      `${BASE}/raw?url=${encodeURIComponent("artifacts://raw-test/page.html")}`,
+    );
+    expect(rawHtml.status).toBe(200);
+    expect(rawHtml.headers.get("content-security-policy")).toBe("sandbox");
+    expect(rawHtml.headers.get("content-disposition")).toBe("attachment");
+    expect(await rawHtml.text()).toBe("<script>alert(1)</script>");
+  });
+
   test("delete is idempotent via ?url= and via /:url", async () => {
     const viaQuery = await api(
       harness,

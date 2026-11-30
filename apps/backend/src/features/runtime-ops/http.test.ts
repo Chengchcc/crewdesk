@@ -106,6 +106,17 @@ describe("runtime-ops routes", () => {
 
     const missingTrace = await api(harness, "GET", "/api/agent-runs/no-such-run/trace");
     expect(missingTrace.status).toBe(404);
+
+    const digest = await api(harness, "GET", "/api/telemetry/digest?since=1000&scope=all");
+    expect(digest.status).toBe(200);
+    const d = (await digest.json()) as { healthy: boolean; items: unknown[] };
+    expect(typeof d.healthy).toBe("boolean");
+    expect(Array.isArray(d.items)).toBe(true);
+
+    const diag = await api(harness, "POST", "/api/agent-runs/no-such-run/diagnose", {
+      useAi: false,
+    });
+    expect(diag.status).toBe(404);
   });
 
   test("structured payload fields ride through (lark bound chats)", async () => {
