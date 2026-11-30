@@ -81,6 +81,9 @@ jobs:
             for (const dir of pkgs) {
               const p = `${dir}/package.json`;
               const j = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (!j.repository?.url || !String(j.repository.url).includes(process.env.GITHUB_REPOSITORY)) {
+                throw new Error(`${p} is missing repository.url matching ${process.env.GITHUB_REPOSITORY} (required for npm provenance)`);
+              }
               j.version = tag;
               for (const section of ["dependencies", "peerDependencies", "devDependencies"]) {
                 for (const [name, range] of Object.entries(j[section] ?? {})) {

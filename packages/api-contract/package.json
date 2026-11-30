@@ -22,6 +22,11 @@
     "elysia": "^1.0.0"
   },
   "devDependencies": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chengchcc/crewdesk.git",
+    "directory": "packages/api-contract"
+  },
   "exports": {
     ".": {
       "types": "./src/index.ts",
