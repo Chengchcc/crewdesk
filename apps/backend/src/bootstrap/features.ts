@@ -420,6 +420,28 @@ export async function installFeatures(services: BackendServices): Promise<Instal
       const sinceMs = Date.now() - hours * 3_600_000;
       return opsSvc.telemetryDigest({ sinceMs, scope: "production" });
     },
+    listModels: async ({ filter, visionOnly, availableOnly }) => {
+      const listing = await codingAgentCatalog.list();
+      const needle = filter?.toLowerCase();
+      const models = listing.models
+        .filter((m) => (availableOnly !== false ? m.available !== false : true))
+        .filter((m) => (visionOnly ? m.inputModalities.includes("image") : true))
+        .filter((m) =>
+          needle
+            ? m.id.toLowerCase().includes(needle) || m.displayName.toLowerCase().includes(needle)
+            : true,
+        )
+        .map((m) => ({
+          id: m.id,
+          displayName: m.displayName,
+          available: m.available !== false,
+          reasoning: m.reasoning,
+          inputModalities: m.inputModalities,
+          contextWindow: m.contextWindow,
+          cost: m.cost,
+        }));
+      return { total: models.length, models };
+    },
     resolveEvalAskAnswer: ({ conversationId, questions }) => {
       const session = evalMockAskSessions.get(conversationId);
       return session ? resolveEvalMockAsk(session, questions) : null;
@@ -500,6 +522,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     requirementSvc,
     workspaceSvc,
     proposalSvc,
+    reminderSvc,
     entityLabels,
   });
   workflowToolsRef = workflowProductTools;

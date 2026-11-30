@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import * as schema from "../../infra/db/schema.js";
 import type { ProposalRow } from "./domain.js";
@@ -68,6 +68,21 @@ export function sqliteProposalAdapter(db: Database): ProposalPort {
       const resolved = { status, resolvedAt };
       const applied = payload === undefined ? resolved : { ...resolved, payload };
       d.update(schema.proposal).set(applied).where(eq(schema.proposal.id, id)).run();
+      if (status === "adopted") {
+        // Supersede older pending proposals for the same (kind, targetId) so
+        // adopting the latest proposal never leaves stale duplicates in the inbox.
+        d.update(schema.proposal)
+          .set({ status: "discarded", resolvedAt })
+          .where(
+            and(
+              eq(schema.proposal.kind, pending.kind),
+              eq(schema.proposal.targetId, pending.targetId),
+              eq(schema.proposal.status, "pending"),
+              ne(schema.proposal.id, id),
+            ),
+          )
+          .run();
+      }
       return true;
     },
   };

@@ -80,6 +80,7 @@ export interface ProductToolsWiringDeps {
   getWorkflowTools: () => NonNullable<ProductToolsServiceDeps["workflows"]> | null;
   getEvalTools?: () => NonNullable<ProductToolsServiceDeps["evals"]> | null;
   runDiagnose?: ProductToolsServiceDeps["runDiagnose"];
+  listModels?: ProductToolsServiceDeps["listModels"];
   resolveEvalAskAnswer?: ProductToolsServiceDeps["resolveEvalAskAnswer"];
 }
 
@@ -210,6 +211,7 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
     getWorkflowTools,
     getEvalTools,
     runDiagnose,
+    listModels,
     resolveEvalAskAnswer,
   } = deps;
 
@@ -447,6 +449,8 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
         .query({ text, limit: 3, excludeSections: ["personal"] })
         .map((h) => ({ path: h.path, title: h.title })),
     wiki: {
+      list: () => wikiSvc.list(),
+      listRaw: () => wikiSvc.listRaw(),
       read: (path) => wikiSvc.read(path),
       query: (input) => wikiSvc.query(input),
       lint: () => wikiSvc.lint(),
@@ -812,6 +816,7 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
         }
       : {}),
     ...(runDiagnose ? { runDiagnose } : {}),
+    ...(listModels ? { listModels } : {}),
   });
 
   // Per-run bearer registry: tokens are minted at dispatch and revoked at settle.

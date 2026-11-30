@@ -14,6 +14,7 @@ import {
   rememberLesson,
   resolveDispatchProject,
 } from "./wiring-product-tools.js";
+import { hasPendingHumanDecision } from "./wiring-workflows.js";
 
 function seedAgent(db: ReturnType<typeof openDb>, id: string, config: unknown): void {
   const now = Date.now();
@@ -273,6 +274,83 @@ describe("observeCommittedTurn", () => {
     } finally {
       db.close();
     }
+  });
+
+  test("skips eval/workflow runs, result relays, decided asks, and pure explanations", async () => {
+    const db = openDb(":memory:");
+    try {
+      const events: Array<{ kind: string }> = [];
+      const baseDeps = {
+        db,
+        agentSvc: { getById: async () => ({ config: { role: "front" } }) as never },
+        agentRunPort: {
+          listPendingActions: async () => [],
+          listDecidedActions: async () => [{ kind: "ask" }] as never,
+        },
+        agentRunService: {
+          listInputs: async () =>
+            [
+              {
+                runId: "run-relay",
+                message: { role: "user", text: "（researcher 完成了你派给它的活）\n详细报告" },
+              },
+              {
+                runId: "run-qa",
+                message: { role: "user", text: "介绍一下这个项目的架构是什么？" },
+              },
+            ] as never,
+        },
+        opsStore: {
+          appendRunEvent: (_runId: string, kind: string) => {
+            events.push({ kind });
+          },
+        },
+      };
+
+      // Eval run is ignored completely.
+      await observeCommittedTurn(baseDeps, {
+        runId: "run-eval",
+        agentId: "pa",
+        branchId: "b",
+        conversationId: "eval:suite:case:0",
+        authorization: "eval:suite",
+        output: { role: "assistant", text: `${"a".repeat(900)}\n\n要不要继续？` } as Message,
+      });
+
+      // Worker result relay is not unrouted_work, and decided ask suppresses unasked_question.
+      await observeCommittedTurn(baseDeps, {
+        runId: "run-relay",
+        agentId: "pa",
+        branchId: "b",
+        conversationId: "conv-1",
+        authorization: "result:researcher",
+        output: {
+          role: "assistant",
+          text: `${"汇报内容。".repeat(300)}\n\n要不要继续？`,
+        } as Message,
+      });
+
+      // Pure Q&A explanation is not unrouted_work.
+      await observeCommittedTurn(baseDeps, {
+        runId: "run-qa",
+        agentId: "pa",
+        branchId: "b",
+        conversationId: "conv-1",
+        authorization: "user",
+        output: { role: "assistant", text: "架构说明。".repeat(300) } as Message,
+      });
+
+      expect(events).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("hasPendingHumanDecision flags real adjudication items and ignores explicit zero/none", () => {
+    expect(hasPendingHumanDecision("检查了 8 页，改了 2 处，有 1 处冲突留给人类裁决。")).toBe(true);
+    expect(hasPendingHumanDecision("发现两页说法不一致，待裁决：concepts/a.md")).toBe(true);
+    expect(hasPendingHumanDecision("检查了 8 页，改了 2 处，0 处留给人类裁决。")).toBe(false);
+    expect(hasPendingHumanDecision("检查了 8 页，无待裁决项。")).toBe(false);
   });
 
   test("skips front-desk-only observations for worker role", async () => {

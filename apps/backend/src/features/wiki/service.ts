@@ -81,6 +81,8 @@ export interface WikiBacklink {
 
 export interface WikiService {
   list(): Array<{ path: string; title: string; status: WikiPageStatus; maintainedBy: string }>;
+  /** Raw source files under `raw/` (read-only via `read(path)`). */
+  listRaw(): string[];
   /** ADR 0074: who points here. Both `[[Title]]` wikilinks and markdown
    *  `](path)` links count — two syntaxes, one graph. */
   backlinks(path: string): WikiBacklink[];
@@ -220,6 +222,30 @@ export function createWikiService(deps: { store: WikiStore; now?: () => string }
       path,
       frontmatter: parsed.frontmatter,
       body: parsed.body,
+      revision: revisionOfText(text),
+    };
+  }
+
+  function isReadableMetaOrRawPath(path: string): boolean {
+    if (path === INDEX_PATH || path === "schema.md" || path === LOG_PATH) return true;
+    if (path.includes("..") || path.includes("\\") || path.startsWith("/")) return false;
+    return path.startsWith("raw/") && path.endsWith(".md");
+  }
+
+  function readMetaOrRaw(path: string): WikiPage | null {
+    const text = deps.store.read(path);
+    if (text === null) return null;
+    return {
+      path,
+      frontmatter: {
+        title: path,
+        maintainedBy: "wiki",
+        status: "confirmed",
+        sources: [],
+        supersedes: [],
+        updated: "",
+      },
+      body: text,
       revision: revisionOfText(text),
     };
   }
@@ -389,6 +415,12 @@ export function createWikiService(deps: { store: WikiStore; now?: () => string }
         maintainedBy: p.frontmatter.maintainedBy,
       }));
     },
+    listRaw() {
+      return deps.store
+        .list("raw")
+        .filter((rel) => rel.endsWith(".md"))
+        .sort();
+    },
     backlinks(path) {
       const pages = allPages();
       const target = pages.find((p) => p.path === path);
@@ -434,8 +466,9 @@ export function createWikiService(deps: { store: WikiStore; now?: () => string }
       return { nodes, edges };
     },
     read(path) {
-      if (validatePagePath(path) !== null) return null;
-      return readPage(path);
+      if (validatePagePath(path) === null) return readPage(path);
+      if (isReadableMetaOrRawPath(path)) return readMetaOrRaw(path);
+      return null;
     },
     query(input) {
       const limit = input.limit ?? 20;
@@ -492,7 +525,7 @@ export function createWikiService(deps: { store: WikiStore; now?: () => string }
         return { path };
       }
       const conversationId = input.conversationId ?? "unknown";
-      if (!/^[A-Za-z0-9_-]+$/.test(conversationId)) {
+      if (!/^[A-Za-z0-9_:-]+$/.test(conversationId)) {
         throw new Error(`invalid conversationId for wiki source: ${conversationId}`);
       }
       const from =

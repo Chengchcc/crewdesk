@@ -44,7 +44,9 @@ export function producedByEvent(serialized: string): boolean {
   // `edit` or a push — NOT plain `write`: a verifier writes its own report file
   // (measured: the Reviewer used write + artifact_upload + report, never edit),
   // and counting that as production would erase every verification.
-  return /"toolName":"edit"/.test(serialized) || serialized.includes("project_push");
+  // Match ONLY the toolName JSON field so read-only runs reading files that
+  // mention "project_push" are never misclassified as producers.
+  return /"toolName":"(?:edit|mcp__product-tools__project_push|project_push)"/.test(serialized);
 }
 
 /** The line to append, or undefined when the delivery is verified (or when

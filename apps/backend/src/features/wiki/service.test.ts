@@ -198,10 +198,13 @@ describe("ADR 0074 S3: lint and raw", () => {
       toSeq: 11905,
     });
     expect(out.path).toBe("raw/conversations/c0b5fb98-11834-11905.md");
-    const page = svc.read(out.path);
-    // raw files are not pages; read() is page-scoped, so the store-level file
-    // is checked through query's space scan instead.
-    expect(page).toBeNull();
+    // raw files are never listed as compiled pages, but are readable read-only
+    // as ledger references (never a copied transcript).
+    expect(svc.list().map((p) => p.path)).not.toContain(out.path);
+    const raw = svc.read(out.path);
+    expect(raw).not.toBeNull();
+    expect(raw!.body).toContain("conversation: c0b5fb98");
+    expect(raw!.body).toContain("range: 11834-11905");
   });
 
   test("text sources are saved verbatim", () => {
@@ -375,5 +378,45 @@ describe("ADR 0074 S3: lint and raw", () => {
     });
     const listed = svc.list().map((p) => p.path);
     expect(listed).toContain("concepts/one.md");
+    const index = svc.read("index.md");
+    expect(index).not.toBeNull();
+    expect(index!.body).toContain("concepts/one.md");
+  });
+
+  test("read supports read-only meta and raw/ sources while writes remain blocked", async () => {
+    const svc = makeService();
+    const raw = svc.addSource({
+      agentId: "pa-1",
+      kind: "text",
+      title: "Conventions",
+      content: "Always cite sources.",
+    });
+    expect(svc.listRaw()).toContain(raw.path);
+    const readRaw = svc.read(raw.path);
+    expect(readRaw).not.toBeNull();
+    expect(readRaw!.body).toContain("Always cite sources.");
+    expect(svc.read("schema.md")?.body).toContain("# Wiki schema");
+    expect(svc.read("raw/../index.md")).toBeNull();
+
+    const blockedWrite = await svc.patch({
+      path: raw.path,
+      agentId: "pa-1",
+      content: "tampered",
+      expectedRevision: readRaw!.revision,
+    });
+    expect(blockedWrite.ok).toBe(false);
+  });
+
+  test("addSource accepts colon-delimited workflow conversation ids", () => {
+    const svc = makeService();
+    const out = svc.addSource({
+      agentId: "default",
+      kind: "conversation",
+      conversationId: "workflow:exec123:lint",
+      fromSeq: 1,
+      toSeq: 5,
+    });
+    expect(out.path).toBe("raw/conversations/workflow:exec123:lint-1-5.md");
+    expect(svc.read(out.path)?.body).toContain("conversation: workflow:exec123:lint");
   });
 });

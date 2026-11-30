@@ -50,6 +50,12 @@ const TOOL_MANIFEST = [
   { name: "eval_run", description: "er", inputSchema: {}, entrypoint: "sse:x" },
   { name: "eval_diff", description: "ed", inputSchema: {}, entrypoint: "sse:x" },
   { name: "run_diagnose", description: "rd", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "requirement_track", description: "rt", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "wiki_list", description: "wl", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "wiki_create", description: "wc", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "wiki_patch", description: "wp", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "wiki_source_add", description: "ws", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "model_list", description: "ml", inputSchema: {}, entrypoint: "sse:x" },
 ];
 
 /** Captures emitAsk calls so tests can assert the request surfaced.
@@ -2182,5 +2188,111 @@ describe("ADR 0084: workflow_* product tools", () => {
         args: { suiteId: "front-desk-routing" },
       }),
     ).rejects.toThrow(/recursively/);
+  });
+
+  test("eval sandbox dry-runs requirement_track and wiki mutations without touching live state", async () => {
+    let mutatorCalled = false;
+    const sandboxSvc = createProductToolsService({
+      runPort,
+      contextPort,
+      conversationPort: convPort,
+      callPort: sqliteProductToolCallAdapter(db),
+      artifactService: {
+        upload: async () => ({ url: "artifacts://a/b.txt" }),
+        download: async () => ({ content: "x", encoding: "utf8", mimeType: "text/plain" }),
+      } as never,
+      idGen: { ulid: () => `ev-${Math.random().toString(36).slice(2, 8)}` },
+      requirements: {
+        create: () => {
+          mutatorCalled = true;
+          return { requirementId: "real-req" };
+        },
+        update: () => {
+          mutatorCalled = true;
+          return { requirementId: "real-req" };
+        },
+        get: () => null,
+        list: () => [],
+        linkDispatchedRun: () => ({ requirementId: "real-req" }),
+      },
+      wiki: {
+        list: () => [{ path: "concepts/a.md", title: "A" }],
+        listRaw: () => ["raw/files/doc.md"],
+        read: () => null,
+        query: () => [],
+        lint: () => [],
+        create: async () => {
+          mutatorCalled = true;
+          return { ok: true };
+        },
+        patch: async () => {
+          mutatorCalled = true;
+          return { ok: true };
+        },
+        addSource: () => {
+          mutatorCalled = true;
+          return { path: "raw/files/x.md" };
+        },
+      },
+      listModels: async ({ filter, visionOnly }) => ({
+        total: 1,
+        models: [{ id: "anthropic/claude-sonnet-4-6", filter, visionOnly }],
+      }),
+    });
+
+    const evalRunId = await createRun("eval-dry", "eval:suite-1");
+
+    const reqRes = await sandboxSvc.call({
+      identity: identity(evalRunId),
+      callId: "ev1",
+      idempotencyKey: `${evalRunId}:ev1`,
+      tool: "requirement_track",
+      args: { title: "Eval Req", goal: "Do not persist" },
+    });
+    expect(JSON.parse(reqRes.content)).toMatchObject({
+      evalDryRun: true,
+      state: "eval_intercepted",
+    });
+
+    const wikiCreateRes = await sandboxSvc.call({
+      identity: identity(evalRunId),
+      callId: "ev2",
+      idempotencyKey: `${evalRunId}:ev2`,
+      tool: "wiki_create",
+      args: { path: "concepts/eval.md", title: "Eval", content: "Dry run" },
+    });
+    expect(JSON.parse(wikiCreateRes.content)).toMatchObject({ evalDryRun: true, ok: true });
+
+    const wikiSrcRes = await sandboxSvc.call({
+      identity: identity(evalRunId),
+      callId: "ev3",
+      idempotencyKey: `${evalRunId}:ev3`,
+      tool: "wiki_source_add",
+      args: { kind: "conversation", conversation_id: "workflow:x:lint" },
+    });
+    expect(JSON.parse(wikiSrcRes.content)).toMatchObject({ evalDryRun: true });
+
+    // Read-only wiki_list & model_list work normally.
+    const listRes = await sandboxSvc.call({
+      identity: identity(evalRunId),
+      callId: "ev4",
+      idempotencyKey: `${evalRunId}:ev4`,
+      tool: "wiki_list",
+      args: {},
+    });
+    expect(JSON.parse(listRes.content)).toEqual({
+      pages: [{ path: "concepts/a.md", title: "A" }],
+      rawFiles: ["raw/files/doc.md"],
+    });
+
+    const modelsRes = await sandboxSvc.call({
+      identity: identity(evalRunId),
+      callId: "ev5",
+      idempotencyKey: `${evalRunId}:ev5`,
+      tool: "model_list",
+      args: { filter: "claude", visionOnly: true },
+    });
+    expect(JSON.parse(modelsRes.content)).toMatchObject({ total: 1 });
+    expect(mutatorCalled).toBe(false);
   });
 });

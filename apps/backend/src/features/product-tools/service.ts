@@ -282,6 +282,8 @@ export interface ProductToolsServiceDeps {
    *  tools), never through native file tools — the PA keeps its no-write
    *  boundary and the knowledge base gets identity, CAS and ownership. */
   wiki?: {
+    list?(): unknown;
+    listRaw?(): readonly string[];
     read(path: string): unknown;
     query(input: { text?: string; limit?: number }): unknown;
     lint(): unknown;
@@ -497,6 +499,12 @@ export interface ProductToolsServiceDeps {
   };
   /** ADR 0085 P1: single-run root-cause diagnosis & recent anomaly digest. */
   readonly runDiagnose?: (input: { runId?: string; windowHours?: number }) => Promise<unknown>;
+  /** Read-only catalog of configured models so front-desk PA never guesses model ids. */
+  readonly listModels?: (input: {
+    filter?: string;
+    visionOnly?: boolean;
+    availableOnly?: boolean;
+  }) => Promise<unknown>;
 }
 
 export interface ProductToolsService {
@@ -859,12 +867,30 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     return { content: result };
   }
 
+  /** True when the run belongs to an isolated eval trial (never allowed to mutate
+   *  production conversations, requirements, or wiki). */
+  function isEvalRun(run: AgentRun): boolean {
+    return (
+      run.authorization?.startsWith("eval:") === true || run.conversationId.startsWith("eval:")
+    );
+  }
+
   /** ADR 0074 S3: wiki tools — the ONLY write path into the knowledge base. */
   function requireWiki() {
     if (!deps.wiki) {
       throw new ProductToolRejectedError("the wiki is not available in this deployment");
     }
     return deps.wiki;
+  }
+
+  function wikiList(): ProductToolCallResult {
+    const wiki = requireWiki();
+    return {
+      content: JSON.stringify({
+        pages: wiki.list ? wiki.list() : wiki.query({ limit: 200 }),
+        rawFiles: wiki.listRaw ? wiki.listRaw() : [],
+      }),
+    };
   }
 
   function wikiRead(args: Record<string, unknown>): ProductToolCallResult {
@@ -913,6 +939,18 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       common.supersedes = args.supersedes.filter((v) => typeof v === "string");
 
     if (tool === "wiki_create") {
+      if (isEvalRun(run)) {
+        return {
+          content: JSON.stringify({
+            ok: true,
+            state: "eval_intercepted",
+            evalDryRun: true,
+            tool,
+            path,
+            note: "Eval sandbox: wiki write captured (dry-run) without modifying live wiki.",
+          }),
+        };
+      }
       return { content: JSON.stringify(await wiki.create(common)) };
     }
     const expected = typeof args.expected_revision === "string" ? args.expected_revision : "";
@@ -920,6 +958,18 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       throw new ProductToolRejectedError(
         "wiki_patch needs expected_revision (read the page first; empty means it must not exist)",
       );
+    }
+    if (isEvalRun(run)) {
+      return {
+        content: JSON.stringify({
+          ok: true,
+          state: "eval_intercepted",
+          evalDryRun: true,
+          tool,
+          path,
+          note: "Eval sandbox: wiki patch captured (dry-run) without modifying live wiki.",
+        }),
+      };
     }
     return { content: JSON.stringify(await wiki.patch({ ...common, expectedRevision: expected })) };
   }
@@ -933,6 +983,17 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     if (args.kind === "text") {
       const content = typeof args.content === "string" ? args.content : "";
       if (content.trim() === "") throw new ProductToolRejectedError("text sources need content");
+      if (isEvalRun(run)) {
+        return {
+          content: JSON.stringify({
+            state: "eval_intercepted",
+            evalDryRun: true,
+            tool: "wiki_source_add",
+            kind: "text",
+            note: "Eval sandbox: wiki source captured (dry-run) without modifying live wiki.",
+          }),
+        };
+      }
       const out: { agentId: string; kind: "text"; title?: string; content: string } = {
         agentId: run.agentId,
         kind: "text",
@@ -942,10 +1003,22 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       return { content: JSON.stringify(wiki.addSource(out)) };
     }
     const conversationId = typeof args.conversation_id === "string" ? args.conversation_id : "";
-    if (!/^[A-Za-z0-9_-]+$/.test(conversationId)) {
+    if (!/^[A-Za-z0-9_:-]+$/.test(conversationId)) {
       throw new ProductToolRejectedError(
-        "conversation sources need a valid conversation_id (alphanumeric, _, -)",
+        "conversation sources need a valid conversation_id (alphanumeric, _, -, :)",
       );
+    }
+    if (isEvalRun(run)) {
+      return {
+        content: JSON.stringify({
+          state: "eval_intercepted",
+          evalDryRun: true,
+          tool: "wiki_source_add",
+          kind: "conversation",
+          conversationId,
+          note: "Eval sandbox: wiki source captured (dry-run) without modifying live wiki.",
+        }),
+      };
     }
     const out: {
       agentId: string;
@@ -1190,6 +1263,19 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
         throw new ProductToolRejectedError("creating a requirement needs title and goal");
       }
       const projectId = resolveProjectRef(args.project);
+      if (isEvalRun(run)) {
+        return {
+          content: JSON.stringify({
+            requirementId: "eval-dry-run",
+            state: "eval_intercepted",
+            evalDryRun: true,
+            title,
+            goal,
+            ...(projectId !== undefined ? { projectId } : {}),
+            note: "Eval sandbox: requirement creation captured (dry-run) without modifying production requirements.",
+          }),
+        };
+      }
       const row = deps.requirements.create({
         title,
         goal,
@@ -1210,6 +1296,16 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       return { content: JSON.stringify(row) };
     }
     const projectId = resolveProjectRef(args.project);
+    if (isEvalRun(run)) {
+      return {
+        content: JSON.stringify({
+          requirementId: id,
+          state: "eval_intercepted",
+          evalDryRun: true,
+          note: "Eval sandbox: requirement update captured (dry-run) without modifying production requirements.",
+        }),
+      };
+    }
     const row = deps.requirements.update(id, {
       ...(projectId !== undefined ? { projectId } : {}),
       ...(title !== undefined ? { title } : {}),
@@ -1397,7 +1493,7 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     // ADR 0085 eval sandbox: validate the dispatch brief & worker match identically
     // to production, then capture as dry-run without spawning real worker runs or
     // polluting production conversations/requirements.
-    if (run.authorization?.startsWith("eval:") === true || run.conversationId.startsWith("eval:")) {
+    if (isEvalRun(run)) {
       const result = JSON.stringify({
         state: "eval_intercepted",
         evalDryRun: true,
@@ -1501,7 +1597,7 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     // browser to click the ask card. Validate the question payload normally,
     // record the call for graders, and return immediately so the trial does not
     // hang 120s until MCP timeout and blow the case duration budget.
-    if (run.authorization?.startsWith("eval:") === true || run.conversationId.startsWith("eval:")) {
+    if (isEvalRun(run)) {
       const inputHash = JSON.stringify({ tool: input.tool, args: input.args });
       const existing = await callPort.getCall(run.runId, input.callId);
       if (existing) {
@@ -2022,6 +2118,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           return remindMe(run, input);
         case "dispatch":
           return dispatchWork(run, input);
+        case "wiki_list":
+          return wikiList();
         case "wiki_read":
           return wikiRead(input.args);
         case "wiki_query":
@@ -2247,10 +2345,7 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           if (!deps.evals) {
             throw new ProductToolRejectedError("eval_run is not enabled in this deployment");
           }
-          if (
-            run.authorization?.startsWith("eval:") === true ||
-            run.conversationId.startsWith("eval:")
-          ) {
+          if (isEvalRun(run)) {
             throw new ProductToolRejectedError(
               "eval_run cannot be invoked recursively from an eval trial",
             );
@@ -2329,6 +2424,24 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           const result = await deps.runDiagnose({
             ...(targetRunId ? { runId: targetRunId } : {}),
             ...(windowHours !== undefined ? { windowHours } : {}),
+          });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "model_list": {
+          if (!deps.listModels) {
+            throw new ProductToolRejectedError("model_list is not enabled in this deployment");
+          }
+          const filter =
+            typeof input.args.filter === "string" && input.args.filter.trim()
+              ? input.args.filter.trim()
+              : undefined;
+          const visionOnly = input.args.visionOnly === true;
+          const availableOnly = input.args.availableOnly !== false;
+          const result = await deps.listModels({
+            ...(filter ? { filter } : {}),
+            visionOnly,
+            availableOnly,
           });
           return { content: JSON.stringify(result) };
         }

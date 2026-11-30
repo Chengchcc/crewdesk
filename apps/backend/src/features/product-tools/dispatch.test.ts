@@ -41,6 +41,7 @@ describe("product-tools dispatch (the rail-neutral half)", () => {
       "steer_worker",
       "cancel_worker",
       "report",
+      "wiki_list",
       "wiki_read",
       "wiki_query",
       "wiki_create",
@@ -70,6 +71,12 @@ describe("product-tools dispatch (the rail-neutral half)", () => {
       "workflow_status",
       "workflow_cancel",
       "resource_read",
+      "eval_list",
+      "eval_inspect",
+      "eval_run",
+      "eval_diff",
+      "run_diagnose",
+      "model_list",
     ]);
     for (const tool of tools) {
       expect(typeof tool.description).toBe("string");

@@ -169,4 +169,69 @@ describe("agent-config MCP tools", () => {
       /unknown tool/,
     );
   });
+
+  test("agent_write strips unchanged security policy fields echoed from agent_read, but blocks changes", async () => {
+    const current = {
+      id: "researcher",
+      name: "Researcher",
+      model: "openai/gpt-4o",
+      runtime_config: {
+        permission_mode: "auto",
+        deny_write_paths: ["src/**"],
+        deny_commands: ["rm -rf"],
+      },
+    };
+    const proposals: Array<{ kind: string; targetId: string; payload: unknown }> = [];
+    const d = {
+      readConfig: async () => current,
+      agentExists: async () => true,
+      reserveCreate: () => {},
+      proposals: {
+        propose: (kind: string, targetId: string, payload: unknown) => {
+          proposals.push({ kind, targetId, payload });
+        },
+      },
+    };
+
+    // Verbatim round-trip with only model updated: succeeds and strips policy keys from proposal.
+    const ok = await callAgentConfigTool(d, "agent_write", {
+      agentId: "researcher",
+      config: {
+        ...current,
+        model: "anthropic/claude-sonnet-4-6",
+        runtime_config: { ...current.runtime_config },
+      },
+    });
+    expect(ok).toContain("proposed update for researcher");
+    expect(proposals).toHaveLength(1);
+    const saved = proposals[0]!.payload as {
+      model?: string;
+      runtime_config?: Record<string, unknown>;
+    };
+    expect(saved.model).toBe("anthropic/claude-sonnet-4-6");
+    expect(saved.runtime_config?.deny_write_paths).toBeUndefined();
+    expect(saved.runtime_config?.deny_commands).toBeUndefined();
+
+    // Modifying a security policy field still throws strictly.
+    await expect(
+      callAgentConfigTool(d, "agent_write", {
+        agentId: "researcher",
+        config: {
+          ...current,
+          runtime_config: { ...current.runtime_config, deny_write_paths: [] },
+        },
+      }),
+    ).rejects.toThrow(/security policy field "deny_write_paths"/);
+
+    // Proposing yolo still throws strictly.
+    await expect(
+      callAgentConfigTool(d, "agent_write", {
+        agentId: "researcher",
+        config: {
+          ...current,
+          runtime_config: { ...current.runtime_config, permission_mode: "yolo" },
+        },
+      }),
+    ).rejects.toThrow(/yolo/);
+  });
 });

@@ -73,6 +73,7 @@ export const FRONT_ONLY_PRODUCT_TOOLS: ReadonlySet<string> = new Set([
   "eval_run",
   "eval_diff",
   "run_diagnose",
+  "model_list",
 ]);
 
 /** Worker-only tools excluded from front-desk tool tables (front desk is never
@@ -148,6 +149,11 @@ export function frameResultInput(
           ...artifacts.map((url) => `- ${url}`),
           "</artifacts>",
           "下一步如果要用这份产物，把上面这些 URL 原样放进派单的 references，不要复述内容。",
+          ...(completed
+            ? [
+                "如果这份产物沉淀了可复用的项目结构、架构边界、模型选型或排障结论，用 wiki_create / wiki_patch 将稳定结论提炼入 Wiki（附来源引用），避免后续会话重复调研。",
+              ]
+            : []),
         ]
       : []),
     ...(plan.trim() === ""
@@ -436,9 +442,15 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
     },
   },
   {
+    name: "wiki_list",
+    description:
+      "List all compiled wiki pages (path, title, status, maintainedBy) and raw source files under raw/. Call this first to orient yourself in the wiki instead of running blind queries.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "wiki_read",
     description:
-      "Read one wiki page (frontmatter + body + revision). Paths are root-relative: projects/<p>/x.md, decisions/x.md, concepts/x.md, lessons/x.md, personal/<your agentId>/x.md.",
+      "Read one wiki page (frontmatter + body + revision) or read-only wiki metadata/raw source (index.md, schema.md, log.md, raw/files/<name>.md, raw/conversations/<name>.md). Paths are root-relative: projects/<p>/x.md, decisions/x.md, concepts/x.md, lessons/x.md, personal/<your agentId>/x.md.",
     inputSchema: {
       type: "object",
       properties: { path: { type: "string" } },
@@ -945,6 +957,29 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
         windowHours: {
           type: "number",
           description: "Lookback window in hours when runId is omitted (default 24)",
+        },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "model_list",
+    description:
+      "List models currently registered in this deployment's catalog (id, displayName, available, reasoning, inputModalities, contextWindow, cost). Call this before recommending a model or calling agent_write/agent_create/eval_run so you never guess unavailable model ids.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        filter: {
+          type: "string",
+          description: "Optional case-insensitive substring filter on model id or displayName",
+        },
+        visionOnly: {
+          type: "boolean",
+          description: "When true, return only models supporting image input",
+        },
+        availableOnly: {
+          type: "boolean",
+          description: "When true (default), return only currently configured/available models",
         },
       },
       required: [],

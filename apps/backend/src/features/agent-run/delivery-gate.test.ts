@@ -70,6 +70,7 @@ describe("what counts as producing a change", () => {
   test("edit and a push are production", () => {
     expect(producedByEvent('{"toolName":"edit"}')).toBe(true);
     expect(producedByEvent('{"toolName":"mcp__product-tools__project_push"}')).toBe(true);
+    expect(producedByEvent('{"toolName":"project_push"}')).toBe(true);
   });
 
   test("a verifier's own report file is not production", () => {
@@ -77,6 +78,12 @@ describe("what counts as producing a change", () => {
     expect(producedByEvent('{"toolName":"write"}')).toBe(false);
     expect(producedByEvent('{"toolName":"mcp__product-tools__artifact_upload"}')).toBe(false);
     expect(producedByEvent('{"toolName":"read"}')).toBe(false);
+    // Reading source code or reports that merely mention "project_push" is not a push.
+    expect(
+      producedByEvent(
+        '{"toolName":"read","output":"calls mcp__product-tools__project_push on handback"}',
+      ),
+    ).toBe(false);
   });
 });
 

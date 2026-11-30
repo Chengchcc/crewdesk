@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { openDb } from "../../infra/sqlite/db.js";
+import { sqliteProposalAdapter } from "./adapter-sqlite.js";
 import type { ProposalRow } from "./domain.js";
 import type { ProposalPort } from "./ports.js";
 import { createProposalService } from "./service.js";
@@ -98,5 +100,24 @@ describe("proposals", () => {
       resolvedAt: null,
     });
     expect(serviceOf(port).pending("agent_config", "agent-1")).toBeNull();
+  });
+
+  test("sqlite adapter supersedes older pending proposals for the same (kind, targetId) on adoption", () => {
+    const db = openDb(":memory:");
+    try {
+      const port = sqliteProposalAdapter(db);
+      let n = 0;
+      const service = createProposalService({ port, idGen: () => `sp${++n}`, now: () => 2000 + n });
+      const older = service.propose("agent_config", "researcher", { model: "old" });
+      const newer = service.propose("agent_config", "researcher", { model: "new" });
+      const otherTarget = service.propose("agent_config", "coder", { model: "stay" });
+
+      expect(service.resolve(newer.id, "adopted")).toBe(true);
+      expect(service.pending("agent_config", "researcher")).toBeNull();
+      expect(service.pendingAll("agent_config").map((p) => p.id)).toEqual([otherTarget.id]);
+      expect(service.resolve(older.id, "adopted")).toBe(false);
+    } finally {
+      db.close();
+    }
   });
 });

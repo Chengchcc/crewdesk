@@ -27,35 +27,80 @@ function authorizeBearer(req: IncomingMessage, registry: RunTokenRegistry): RunT
   return registry.validate(value);
 }
 
-const FORBIDDEN_AGENT_POLICY_KEYS = [
-  "deny_write_paths",
-  "allow_write_paths",
-  "deny_commands",
-  "denyWritePaths",
-  "allowWritePaths",
-  "denyCommands",
+const FORBIDDEN_POLICY_PAIRS = [
+  ["deny_write_paths", "denyWritePaths"],
+  ["allow_write_paths", "allowWritePaths"],
+  ["deny_commands", "denyCommands"],
 ] as const;
 
-/** Validate agent-proposed config updates: an agent must never propose `yolo`
- *  permission mode or modify security write/command policy boundaries. */
-function assertSafeAgentProposalConfig(config: Record<string, unknown>): void {
+function readPolicyValue(
+  obj: Record<string, unknown> | null,
+  pair: readonly [string, string],
+): unknown {
+  if (!obj) return undefined;
   const runtime =
-    typeof config.runtime_config === "object" && config.runtime_config !== null
-      ? (config.runtime_config as Record<string, unknown>)
+    typeof obj.runtime_config === "object" && obj.runtime_config !== null
+      ? (obj.runtime_config as Record<string, unknown>)
       : null;
+  for (const key of pair) {
+    if (runtime !== null && key in runtime && runtime[key] !== undefined) return runtime[key];
+    if (key in obj && obj[key] !== undefined) return obj[key];
+  }
+  return undefined;
+}
+
+function normalizePolicyValue(value: unknown): unknown {
+  if (value === undefined || value === null) return [];
+  return value;
+}
+
+/** Validate and sanitize agent-proposed config updates:
+ *  - An agent must NEVER propose `yolo` permission mode.
+ *  - An agent must NEVER modify security write/command policy boundaries.
+ *  - When updating an existing agent, security policy fields echoed verbatim
+ *    from `agent_read` (identical to the agent's current config) are stripped
+ *    so routine model/prompt/skill edits succeed without friction; any actual
+ *    modification (or any non-empty policy field on a new draft) still throws. */
+function sanitizeAndValidateAgentProposalConfig(
+  proposed: Record<string, unknown>,
+  currentConfig: Record<string, unknown> | null,
+): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = { ...proposed };
+  const runtime =
+    typeof proposed.runtime_config === "object" && proposed.runtime_config !== null
+      ? { ...(proposed.runtime_config as Record<string, unknown>) }
+      : null;
+  if (runtime !== null) cleaned.runtime_config = runtime;
+
   const perm =
-    config.permissionMode ??
-    config.permission_mode ??
+    cleaned.permissionMode ??
+    cleaned.permission_mode ??
     runtime?.permission_mode ??
     runtime?.permissionMode;
   if (perm === "yolo") {
     throw new Error('permissionMode "yolo" is admin-only and cannot be proposed by an agent');
   }
-  for (const key of FORBIDDEN_AGENT_POLICY_KEYS) {
-    if (key in config || (runtime !== null && key in runtime)) {
-      throw new Error(`security policy field "${key}" cannot be modified via agent_write`);
+
+  for (const pair of FORBIDDEN_POLICY_PAIRS) {
+    const currentNorm = JSON.stringify(normalizePolicyValue(readPolicyValue(currentConfig, pair)));
+    for (const key of pair) {
+      if (key in cleaned) {
+        const proposedNorm = JSON.stringify(normalizePolicyValue(cleaned[key]));
+        if (proposedNorm !== currentNorm) {
+          throw new Error(`security policy field "${key}" cannot be modified via agent_write`);
+        }
+        delete cleaned[key];
+      }
+      if (runtime !== null && key in runtime) {
+        const proposedNorm = JSON.stringify(normalizePolicyValue(runtime[key]));
+        if (proposedNorm !== currentNorm) {
+          throw new Error(`security policy field "${key}" cannot be modified via agent_write`);
+        }
+        delete runtime[key];
+      }
     }
   }
+  return cleaned;
 }
 
 /** Agent-config MCP server: lets a chat agent read/write/create agents
@@ -223,7 +268,6 @@ export async function callAgentConfigTool(
     if (typeof args.config !== "object" || args.config === null) {
       throw new Error("config (object) required");
     }
-    assertSafeAgentProposalConfig(args.config as Record<string, unknown>);
     // The create page binds its chat to AGENT_DRAFT_ID: no agent row exists
     // yet, only the form that adopts this proposal.
     const isDraft = agentId === AGENT_DRAFT_ID;
@@ -234,10 +278,19 @@ export async function callAgentConfigTool(
         `unknown agent: ${agentId} — this tool proposes changes to an EXISTING agent; create it with agent_create or on the Team page first`,
       );
     }
+    const existingRaw = isDraft ? null : await deps.readConfig(agentId).catch(() => null);
+    const currentConfig =
+      typeof existingRaw === "object" && existingRaw !== null
+        ? (existingRaw as Record<string, unknown>)
+        : null;
+    const sanitizedConfig = sanitizeAndValidateAgentProposalConfig(
+      args.config as Record<string, unknown>,
+      currentConfig,
+    );
     // NO file write. The proposed config is pushed to the edit page (or the
     // create page's form for the draft id) over the agent-config SSE; the
     // form shows it as an unsaved edit and the user commits it with Save.
-    deps.proposals?.propose("agent_config", agentId, args.config);
+    deps.proposals?.propose("agent_config", agentId, sanitizedConfig);
     const id8 = randomUUID().slice(0, 8);
     return isDraft
       ? `proposed a new-agent config (${id8}) — NOT created: the create page (/team/new/edit) filled its form, and the user commits it with Create`

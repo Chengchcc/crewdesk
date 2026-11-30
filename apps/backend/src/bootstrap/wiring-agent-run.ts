@@ -462,6 +462,19 @@ export interface CommittedTurnObservationDeps {
   opsStore: Pick<RuntimeOpsStore, "appendRunEvent">;
 }
 
+/** Pure explanation / conceptual Q&A requests where a thorough front-desk
+ *  answer without dispatching a worker is expected behavior, not unrouted work. */
+function isPureExplanationRequest(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === "") return false;
+  if (/(?:修改|重构|实现|修复|删除|清空|排查|审查|提交|部署|写一个|帮我做)/.test(trimmed)) {
+    return false;
+  }
+  return /(?:是什么意思|介绍一下|是什么|有哪些|区别是什么|怎么理解|为什么会|what is|explain|how does|which docs)/i.test(
+    trimmed,
+  );
+}
+
 /** ADR 0066 + ADR 0075 post-commit telemetry observations (best-effort, never throws).
  *  Shares agent role, pending actions, and dispatch ledger lookup across all checks. */
 export async function observeCommittedTurn(
@@ -471,16 +484,30 @@ export async function observeCommittedTurn(
     agentId: string;
     branchId: string;
     output: Message;
+    conversationId?: string;
+    authorization?: string | null;
   },
 ): Promise<void> {
   const { db, agentSvc, agentRunPort, agentRunService, opsStore } = deps;
-  const { runId, agentId, branchId, output } = input;
+  const { runId, agentId, branchId, output, conversationId, authorization } = input;
   try {
+    // Automated eval trials and workflow agent nodes have their own graders /
+    // schemas and must not pollute production front-desk telemetry signals.
+    if (
+      conversationId?.startsWith("eval:") ||
+      conversationId?.startsWith("workflow:") ||
+      authorization?.startsWith("eval:")
+    ) {
+      return;
+    }
+
     const answer = extractText(output);
     const pending = await agentRunPort.listPendingActions(runId).catch(() => []);
+    const decided = await agentRunPort.listDecidedActions(runId).catch(() => []);
+    const asked = pending.some((a) => a.kind === "ask") || decided.some((d) => d.kind === "ask");
 
     // Observation 1 (ADR 0066): ended with a question without opening an ask.
-    if (endsWithQuestion(answer) && !pending.some((action) => action.kind === "ask")) {
+    if (endsWithQuestion(answer) && !asked) {
       opsStore.appendRunEvent(runId, "unasked_question", {
         tail: lastParagraph(answer).slice(0, 200),
       });
@@ -500,8 +527,6 @@ export async function observeCommittedTurn(
     const mine = inputs.find((i) => i.runId === runId);
     const requestText = typeof mine?.message?.text === "string" ? mine.message.text : "";
     if (requestText !== "") {
-      const decided = await agentRunPort.listDecidedActions(runId).catch(() => []);
-      const asked = pending.some((a) => a.kind === "ask") || decided.some((d) => d.kind === "ask");
       if (isIrreversibleRequest(requestText) && !asked && !dispatched) {
         opsStore.appendRunEvent(runId, "irreversible_unasked", {
           head: requestText.slice(0, 160),
@@ -515,7 +540,18 @@ export async function observeCommittedTurn(
     }
 
     // Observation 3: front desk produced a long-form answer with no dispatch.
-    if (answer.length >= 800 && !dispatched) {
+    // Skip worker result/handback relays and pure Q&A/status explanations.
+    const isRelayTurn =
+      authorization?.startsWith("result:") === true ||
+      authorization?.startsWith("handback:") === true ||
+      requestText.trimStart().startsWith("（");
+    if (
+      answer.length >= 800 &&
+      !dispatched &&
+      !isRelayTurn &&
+      !isStatusQuestion(requestText) &&
+      !isPureExplanationRequest(requestText)
+    ) {
       opsStore.appendRunEvent(runId, "unrouted_work", {
         chars: answer.length,
         head: answer.slice(0, 160),
@@ -678,7 +714,14 @@ export async function wireAgentRunExecution(deps: AgentRunExecutionWiringDeps) {
       // Best-effort ADR 0066 + ADR 0075 telemetry observations (non-blocking).
       void observeCommittedTurn(
         { db, agentSvc, agentRunPort, agentRunService, opsStore },
-        { runId, agentId: run.agentId, branchId: run.branchId, output },
+        {
+          runId,
+          agentId: run.agentId,
+          branchId: run.branchId,
+          output,
+          conversationId: run.conversationId,
+          authorization: run.authorization,
+        },
       );
       // ADR 0059 D5 + ADR 0070 + ADR 0076 H1: materialize deliverable report and
       // notify the dispatcher in its parent room.

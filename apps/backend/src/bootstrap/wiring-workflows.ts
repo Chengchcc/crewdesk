@@ -16,6 +16,7 @@ import type { ConversationService } from "../features/conversation/service.js";
 import type { ProductToolsServiceDeps } from "../features/product-tools/index.js";
 import type { ProposalService } from "../features/proposal/index.js";
 import { recall } from "../features/recall/recall.js";
+import type { ReminderService } from "../features/reminder/index.js";
 import type { RequirementService } from "../features/requirement/index.js";
 import type { SettingsService } from "../features/settings/index.js";
 import {
@@ -48,7 +49,43 @@ export interface WorkflowWiringDeps {
   requirementSvc: RequirementService;
   workspaceSvc: ReturnType<typeof createWorkspaceService>;
   proposalSvc: ProposalService;
+  reminderSvc?: ReminderService;
   entityLabels: EntityLabelResolver;
+}
+
+/** Detect whether a workflow completion summary flags unresolved decisions
+ *  waiting for human adjudication (ignoring explicit "none / 0" negations). */
+export function hasPendingHumanDecision(summary: string): boolean {
+  const text = summary.trim();
+  if (text === "") return false;
+  const withoutNegations = text.replace(
+    /(?:无|没有|暂无|无需|0\s*处|零处)[^，。；\n]{0,16}(?:待裁决|人类裁决|人工裁决|待人工确认)/g,
+    "",
+  );
+  return /(?:待裁决|留给人类裁决|需(?:要)?人类裁决|待人工裁决|待人工确认)/.test(withoutNegations);
+}
+
+/** Extract a concise human-readable summary from the last completed node run. */
+function extractWorkflowSummary(
+  nodeRuns: ReadonlyArray<{ status: string; output?: unknown }>,
+): string {
+  for (let i = nodeRuns.length - 1; i >= 0; i--) {
+    const nr = nodeRuns[i];
+    if (nr?.status !== "completed" || nr.output === null || nr.output === undefined) continue;
+    if (typeof nr.output === "string") {
+      const s = nr.output.trim();
+      if (s !== "") return s;
+      continue;
+    }
+    if (typeof nr.output === "object" && !Array.isArray(nr.output)) {
+      const obj = nr.output as Record<string, unknown>;
+      for (const key of ["summary", "conclusion", "report", "message", "text"]) {
+        const val = obj[key];
+        if (typeof val === "string" && val.trim() !== "") return val.trim();
+      }
+    }
+  }
+  return "";
 }
 
 /** Wire Agentic Workflow storage (git-backed store), node runners, execution
@@ -70,6 +107,7 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
     requirementSvc,
     workspaceSvc,
     proposalSvc,
+    reminderSvc,
     entityLabels,
   } = deps;
 
@@ -104,9 +142,12 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
     return row?.conversation_id ?? null;
   };
 
+  const workflowPort = sqliteWorkflowExecutionAdapter(db);
+
   /** ADR 0084 D6: post workflow waiting/terminal notices back to the initiating
    *  room (or default PA room). Ledger-only on success/cancel unless PA started
-   *  it; wakes PA on failure or human-gate waiting so nothing dies silently. */
+   *  it; surfaces pending human adjudication summaries into `/today` reminders
+   *  so nightly maintenance findings never die silently inside workflow JSON. */
   const onExecutionStateChange = async (event: WorkflowLifecycleNotification): Promise<void> => {
     const targetRoom = resolveNotificationRoom(event.conversationId);
     if (!targetRoom) return;
@@ -117,7 +158,42 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       content = `【Workflow 等待人工确认】${event.workflowId}（执行 ${event.executionId}，节点 ${event.nodeId ?? "?"}）${q}\n请在收件箱 / Workflow 页面或卡片中处理。`;
       trigger = false;
     } else if (event.kind === "completed") {
-      content = `【Workflow 完成】${event.workflowId}（执行 ${event.executionId}）已结束（exit=${event.exit ?? "success"}）。`;
+      const nodeRuns = await workflowPort.listNodeRuns(event.executionId).catch(() => []);
+      const summary = extractWorkflowSummary(nodeRuns);
+      const excerpt = summary.length > 400 ? `${summary.slice(0, 400)}…` : summary;
+      const needsHuman = hasPendingHumanDecision(summary);
+      if (needsHuman) {
+        content = [
+          `【Workflow 完成 · 需要你裁决】${event.workflowId}（执行 ${event.executionId}）`,
+          excerpt,
+          `详情：workflow://${event.workflowId}/runs/${event.executionId}`,
+        ].join("\n");
+        if (reminderSvc) {
+          const tag = `[workflow:${event.workflowId}]`;
+          try {
+            // Deduplicate older unfired adjudication nudges for the same workflow.
+            for (const existing of reminderSvc.listPending(targetRoom)) {
+              if (existing.text.startsWith(tag)) {
+                reminderSvc.cancelReminder(existing.id);
+              }
+            }
+            const reminderExcerpt = summary.length > 180 ? `${summary.slice(0, 180)}…` : summary;
+            reminderSvc.create({
+              conversationId: targetRoom,
+              createdBy: `workflow:${event.workflowId}`,
+              text: `${tag} 需要你裁决：${reminderExcerpt}（workflow://${event.workflowId}/runs/${event.executionId}）`,
+              fireAt: Date.now() + 4 * 3_600_000,
+            });
+          } catch {
+            // Best-effort reminder creation must never break workflow settlement.
+          }
+        }
+      } else {
+        content =
+          excerpt !== ""
+            ? `【Workflow 完成】${event.workflowId}（执行 ${event.executionId}）已结束（exit=${event.exit ?? "success"}）：\n${excerpt}`
+            : `【Workflow 完成】${event.workflowId}（执行 ${event.executionId}）已结束（exit=${event.exit ?? "success"}）。`;
+      }
       trigger = Boolean(event.triggeredBy?.startsWith("agent:"));
     } else if (event.kind === "cancelled") {
       content = `【Workflow 已取消】${event.workflowId}（执行 ${event.executionId}）。`;
@@ -137,7 +213,6 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       .catch(() => {});
   };
 
-  const workflowPort = sqliteWorkflowExecutionAdapter(db);
   const workflowNodeRunners = createNodeRunners({
     dataDir: config.dataDir,
     scriptsEnabled: config.workflowScriptsEnabled,

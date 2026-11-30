@@ -24,4 +24,12 @@ describe("the closing-question observation", () => {
     expect(endsWithQuestion("你问为什么不生效？因为顺序。\n\n结论：已修。")).toBe(false);
     expect(lastParagraph("a\n\nb\n\nc")).toBe("c");
   });
+
+  test("polite open-ended closing offers are not flagged as unasked decisions", () => {
+    expect(endsWithQuestion("你好！\n\n有什么我可以帮你的？")).toBe(false);
+    expect(endsWithQuestion("介绍完了。\n\n你现在想做什么？")).toBe(false);
+    expect(endsWithQuestion("已说明架构。\n\n需要我再具体展开哪一块吗？")).toBe(false);
+    // Concrete decision questions still fire.
+    expect(endsWithQuestion("分析完了。\n\n要不要我继续修改？")).toBe(true);
+  });
 });
