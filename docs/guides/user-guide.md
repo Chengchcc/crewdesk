@@ -1,62 +1,49 @@
 ---
-title: Getting Started & Feature Guides
-description: Install CrewDesk in two minutes, configure your model providers, and explore detailed feature-by-feature guides for your self-hosted AI engineering team.
+title: Documentation Overview
+description: Complete CrewDesk documentation — start fast, explore every capability, configure harnesses and models, customize skills and MCP, and inspect security references.
 ---
 
-# Getting Started with CrewDesk
+# CrewDesk Documentation
 
 > **Language:** **English** · [简体中文](./user-guide.zh-CN.md)
 
-**CrewDesk** turns isolated coding agents (`oma`, Claude Code, `pi`, `omp`) into a coordinated, auditable AI engineering team running on a single **Bun + SQLite** stack — with zero external database or queue infrastructure.
+**CrewDesk** is a self-hosted AI engineering team console built on a single **Bun + SQLite** stack. One **Personal Assistant (PA)** guards your attention at the front desk while specialist **Workers** execute in isolated git copies across **four coding harnesses** (`oma`, Claude Code, `pi`, `omp`) — synced across Web, Lark/Feishu, and `oma` TUI.
 
-## 1. Install & First Launch
+> **New here?** Jump straight to [Quickstart](./quickstart.md) to launch CrewDesk locally in two minutes.
 
-### Option A — Prebuilt CLI + Gateway (Recommended)
+## Start
 
-Install `oma` together with the prebuilt backend + web bundle (requires `tar` and `zstd`; Bun is installed automatically if missing):
+- **[Quickstart](./quickstart.md)** — Install the prebuilt `oma` CLI + Gateway bundle or run from source, sign in, and configure your first LLM provider.
+- **[Today & Chat Console](./chat.md)** — Daily workflow in `/today` and `/chat`: collapsible reasoning traces, dispatch trees, inspector drawer, fork/undo, and regenerate.
+- **[Slash Commands](./slash-commands.md)** — Built-in session commands (`/clear`, `/compact`, `/stop`, `/title`, `/export`, `/help`) and all 10 role-scoped slash skills.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
-oma gateway up        # foreground; use `oma gateway up -d` for background
-```
+## Capabilities
 
-1. Open `http://127.0.0.1:3001/login`.
-2. Sign in with the password printed in your terminal (stored with `0600` permissions in `~/.oma/gateway-secrets.json`).
-3. Run `oma gateway status` anytime to inspect health or view the password, and `oma update` to upgrade code without touching your `~/.oma/gateway-data/` state.
+- **[PA + Worker Team Model](./team-model.md)** — Code-enforced boundary between the front desk and isolated workshops, `Propose ≠ Save`, `/agent_doctor`, and `/agent_fanout`.
+- **[Requirements & Delivery Gate](./requirements.md)** — Track durable goals and acceptance criteria across sessions, and enforce independent verification via the Two-Agent Delivery Gate.
+- **[Artifacts & Live Previews](./artifacts.md)** — Inline `artifacts://` chips, capped sandboxed HTML/SVG/image previews right inside chat, and the `/artifacts` Evidence Gallery.
+- **[Git-Backed Wiki](./wiki.md)** — Source-cited Markdown knowledge base committed in git, CAS-safe patching, and periodic `/wiki_lint`.
+- **[Projects & Coding Terminals](./coding.md)** — Register Git repositories, enforce `agent/<runId>` push-only branches, and attach interactive in-browser PTY terminals to live worktrees.
 
-### Option B — Run from Source
+## Models & Harnesses
 
-For local development or source customization, see the [Development Guide](./development.md) or run:
+- **[Four Harnesses (ACP)](./harnesses.md)** — Mix `oma`, Claude Code, `pi`, and `omp` on the same team behind one unified Agent Client Protocol child-process boundary.
+- **[Providers & `models.yml`](./providers.md)** — Configure built-in providers, custom OpenAI/Anthropic-compatible gateways, and per-turn model switching.
 
-```bash
-git clone https://github.com/Chengchcc/crewdesk.git
-cd crewdesk
-bun install
-export ANTHROPIC_API_KEY=sk-ant-...
-bun run dev
-```
+## Customization
 
-## 2. Configure Your First Model Provider
+- **[Skills & `SOUL.md`](./skills.md)** — Workspace-as-config personas, two-stage progressive skills, role scoping (`front` vs `worker`), and custom Git/ZIP skill packs.
+- **[MCP Servers](./mcp.md)** — Per-Run Product MCP servers (`product-tools`, `agent-config`, `workflow`) and mounting external MCP tools per teammate.
+- **[Workflows & Reminders](./workflows.md)** — Visual DAG orchestrator (`agent`, bubblewrap `script`, `human` nodes), JSON-Logic routing, cron triggers, and conversational `/reminder_manage`.
 
-1. Open **System → Settings** (`/system/settings`) and enter at least one provider API key (**Anthropic**, **OpenAI**, **DeepSeek**, **Groq**, or **OpenRouter**). All keys stay server-side and are masked on every HTTP read.
-2. For custom OpenAI/Anthropic-compatible gateways or model overrides, edit `~/.oma/models.yml`.
+## Surfaces & CLI
 
-## 3. Feature-by-Feature Guides
+- **[Lark / Feishu Bot](./lark.md)** — Real-time Web ↔ Lark ledger sync, bot setup wizard, and `open_id` sender allowlists.
+- **[`oma` CLI, TUI & Gateway](./cli.md)** — Standalone terminal agent with native Mermaid rendering plus full `oma gateway` lifecycle management.
 
-Explore each CrewDesk feature in detail:
+## Reference
 
-| Feature Guide | Routes | What You Will Learn |
-|---|---|---|
-| **[Chat Console, HITL & Artifacts](./chat-and-artifacts.md)** | `/today`, `/chat`, `/artifacts` | Today Inbox, slash commands, per-turn model switching, persistent Ask Q&A cards, fail-closed approvals, inline chips, and live sandboxed HTML/SVG previews. |
-| **[Team, Projects, Skills & Coding](./team-and-coding.md)** | `/team`, `/team/projects`, `/team/skills`, `/team/mcp`, `/coding` | Mixing `oma`, Claude Code, `pi`, and `omp` on one team, `SOUL.md` personas, `Propose ≠ Save`, isolated `agent/<runId>` branches, in-browser PTY terminals, `/agent_doctor`, and `/agent_fanout`. |
-| **[Requirements, Delivery Gate & Git Wiki](./requirements-and-wiki.md)** | `/requirements`, `/wiki` | Tracking durable goals & acceptance criteria, how the Two-Agent Delivery Gate prevents unverified code merges, and compounding lessons in the Git-backed Wiki. |
-| **[Agentic Workflows & Reminders](./workflows-and-reminders.md)** | `/workflows` | Visual DAG orchestration (`agent`, sandboxed `script`, `human` nodes), JSON-Logic routing, cron triggers, `/workflow_design` side-panel drafting, and `/reminder_manage`. |
-| **[Lark/Feishu Channels & `oma` CLI/TUI](./channels-and-cli.md)** | `/channels` | Real-time Web ↔ Lark sync with `open_id` allowlists, standalone `oma` TUI with native Mermaid rendering, and full `oma gateway` lifecycle commands. |
-| **[Observability, Evals & Security](./observability-and-security.md)** | `/system`, `/system/evals`, `/system/authority`, `/system/settings` | Run trace trees, token & cache breakdown, regression eval suites, single-operator security boundaries, and troubleshooting FAQ. |
-
-## 4. Recommended First 10 Minutes
-
-1. **Register a Git repository** in **Team & Projects → Projects** (or ask your PA via `/project_manage`) and bind it to your Coder worker.
-2. **Send a real goal in `/chat`** — e.g. ask your PA to investigate a module and draft a plan before touching code.
-3. **Inspect the result**: expand the collapsed tool trace, click inline Requirement/Artifact chips to open the right Inspector drawer, and try `/help` or the **Model** switcher in the composer.
-4. **Explore architecture internals**: read [System Overview](../architecture/system-overview.md) and [Design Philosophy](../architecture/design-philosophy.md) when you want to see how the ledger, ACP rail, and single-truth invariants fit together.
+- **[Approvals & Ask HITL](./approvals.md)** — Persistent Ask Q&A cards, fail-closed tool approvals, path fences (`deny_write_paths`), and command fences (`deny_commands`).
+- **[Observability & Evals](./observability.md)** — Run trace trees, token/cache breakdowns, regression eval suites (`/system/evals`), and authority audits.
+- **[Security, Env & Troubleshooting](./security-env.md)** — Single-operator threat model, environment variables, password rotation, and FAQ.
+- **[Development Guide (ZH)](./development.md)** & **[Design Philosophy](../architecture/design-philosophy.md)** — Local contributor workflow and the 8 architectural principles.

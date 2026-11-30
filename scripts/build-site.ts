@@ -2,8 +2,9 @@
  * Static site & Markdown-to-HTML docs builder for GitHub Pages.
  *
  * Uses Bun's built-in `Bun.markdown.html()` (zero npm dependencies, runs in
- * <100ms in CI without `bun install`). Copies `site/` + `docs/screenshots/`
- * and compiles feature-by-feature Markdown guides from `docs/` into `_site/docs/`.
+ * <150ms in CI without `bun install`). Copies `site/` + `docs/screenshots/`
+ * and compiles the 6-group single-topic documentation tree from `docs/` into
+ * `_site/docs/` (plus lightweight per-language JSON search indexes).
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
@@ -13,9 +14,9 @@ const OUT = join(ROOT, "_site");
 const REPO_BLOB = "https://github.com/Chengchcc/crewdesk/blob/master";
 
 interface DocSpec {
-  /** Repo-relative path to the source Markdown file (e.g. `docs/guides/user-guide.md`). */
+  /** Repo-relative path to the source Markdown file (e.g. `docs/guides/quickstart.md`). */
   readonly source: string;
-  /** Output route relative to `_site/` (e.g. `docs/` -> `_site/docs/index.html`). */
+  /** Output route relative to `_site/` (e.g. `docs/quickstart/`). */
   readonly route: string;
   readonly lang: "en" | "zh";
   readonly navLabel: string;
@@ -25,143 +26,357 @@ interface DocSpec {
 }
 
 const DOCS: readonly DocSpec[] = [
-  // ── English Documentation ──
+  // ── English Documentation (6 groups, 21 pages — omp.sh/docs structure) ──
+  // Start
   {
     source: "docs/guides/user-guide.md",
     route: "docs/",
     lang: "en",
-    navLabel: "Overview & Quick Start",
-    group: "Getting Started",
+    navLabel: "Overview",
+    group: "Start",
     counterpart: "docs/zh/",
   },
   {
-    source: "docs/guides/chat-and-artifacts.md",
+    source: "docs/guides/quickstart.md",
+    route: "docs/quickstart/",
+    lang: "en",
+    navLabel: "Quickstart",
+    group: "Start",
+    counterpart: "docs/zh/quickstart/",
+  },
+  {
+    source: "docs/guides/chat.md",
     route: "docs/chat/",
     lang: "en",
-    navLabel: "Chat, HITL & Artifacts",
-    group: "Feature Guides",
+    navLabel: "Today & Chat",
+    group: "Start",
     counterpart: "docs/zh/chat/",
   },
   {
-    source: "docs/guides/team-and-coding.md",
+    source: "docs/guides/slash-commands.md",
+    route: "docs/slash/",
+    lang: "en",
+    navLabel: "Slash commands",
+    group: "Start",
+    counterpart: "docs/zh/slash/",
+  },
+
+  // Capabilities
+  {
+    source: "docs/guides/team-model.md",
     route: "docs/team/",
     lang: "en",
-    navLabel: "Team, Projects & Coding",
-    group: "Feature Guides",
+    navLabel: "PA + Worker team",
+    group: "Capabilities",
     counterpart: "docs/zh/team/",
   },
   {
-    source: "docs/guides/requirements-and-wiki.md",
-    route: "docs/requirements-wiki/",
+    source: "docs/guides/requirements.md",
+    route: "docs/requirements/",
     lang: "en",
-    navLabel: "Requirements & Git Wiki",
-    group: "Feature Guides",
-    counterpart: "docs/zh/requirements-wiki/",
+    navLabel: "Requirements & gate",
+    group: "Capabilities",
+    counterpart: "docs/zh/requirements/",
   },
   {
-    source: "docs/guides/workflows-and-reminders.md",
+    source: "docs/guides/artifacts.md",
+    route: "docs/artifacts/",
+    lang: "en",
+    navLabel: "Artifacts & previews",
+    group: "Capabilities",
+    counterpart: "docs/zh/artifacts/",
+  },
+  {
+    source: "docs/guides/wiki.md",
+    route: "docs/wiki/",
+    lang: "en",
+    navLabel: "Git Wiki",
+    group: "Capabilities",
+    counterpart: "docs/zh/wiki/",
+  },
+  {
+    source: "docs/guides/coding.md",
+    route: "docs/coding/",
+    lang: "en",
+    navLabel: "Projects & coding",
+    group: "Capabilities",
+    counterpart: "docs/zh/coding/",
+  },
+
+  // Models
+  {
+    source: "docs/guides/harnesses.md",
+    route: "docs/harnesses/",
+    lang: "en",
+    navLabel: "Harnesses (ACP)",
+    group: "Models",
+    counterpart: "docs/zh/harnesses/",
+  },
+  {
+    source: "docs/guides/providers.md",
+    route: "docs/providers/",
+    lang: "en",
+    navLabel: "Providers & models.yml",
+    group: "Models",
+    counterpart: "docs/zh/providers/",
+  },
+
+  // Customization
+  {
+    source: "docs/guides/skills.md",
+    route: "docs/skills/",
+    lang: "en",
+    navLabel: "Skills & SOUL.md",
+    group: "Customization",
+    counterpart: "docs/zh/skills/",
+  },
+  {
+    source: "docs/guides/mcp.md",
+    route: "docs/mcp/",
+    lang: "en",
+    navLabel: "MCP servers",
+    group: "Customization",
+    counterpart: "docs/zh/mcp/",
+  },
+  {
+    source: "docs/guides/workflows.md",
     route: "docs/workflows/",
     lang: "en",
-    navLabel: "Workflows & Reminders",
-    group: "Feature Guides",
+    navLabel: "Workflows & reminders",
+    group: "Customization",
     counterpart: "docs/zh/workflows/",
   },
+
+  // Surfaces
   {
-    source: "docs/guides/channels-and-cli.md",
-    route: "docs/channels-cli/",
+    source: "docs/guides/lark.md",
+    route: "docs/lark/",
     lang: "en",
-    navLabel: "Lark Channels & oma CLI",
-    group: "Feature Guides",
-    counterpart: "docs/zh/channels-cli/",
+    navLabel: "Lark / Feishu bot",
+    group: "Surfaces",
+    counterpart: "docs/zh/lark/",
   },
   {
-    source: "docs/guides/observability-and-security.md",
-    route: "docs/observability-security/",
+    source: "docs/guides/cli.md",
+    route: "docs/cli/",
     lang: "en",
-    navLabel: "Observability & Security",
-    group: "Feature Guides",
-    counterpart: "docs/zh/observability-security/",
+    navLabel: "oma CLI & Gateway",
+    group: "Surfaces",
+    counterpart: "docs/zh/cli/",
+  },
+
+  // Reference
+  {
+    source: "docs/guides/approvals.md",
+    route: "docs/approvals/",
+    lang: "en",
+    navLabel: "Approvals & Ask HITL",
+    group: "Reference",
+    counterpart: "docs/zh/approvals/",
+  },
+  {
+    source: "docs/guides/observability.md",
+    route: "docs/observability/",
+    lang: "en",
+    navLabel: "Observability & evals",
+    group: "Reference",
+    counterpart: "docs/zh/observability/",
+  },
+  {
+    source: "docs/guides/security-env.md",
+    route: "docs/security/",
+    lang: "en",
+    navLabel: "Security & env",
+    group: "Reference",
+    counterpart: "docs/zh/security/",
   },
   {
     source: "docs/guides/development.md",
     route: "docs/development/",
     lang: "en",
-    navLabel: "Development Guide (ZH)",
-    group: "Engineering",
+    navLabel: "Development guide (ZH)",
+    group: "Reference",
     counterpart: "docs/zh/development/",
   },
   {
     source: "docs/architecture/design-philosophy.md",
     route: "docs/philosophy/",
     lang: "en",
-    navLabel: "Design Philosophy",
-    group: "Engineering",
+    navLabel: "Design philosophy",
+    group: "Reference",
     counterpart: "docs/zh/philosophy/",
   },
 
-  // ── 简体中文文档 ──
+  // ── 简体中文文档（6 组 21 页，与英文一一对应） ──
+  // 快速开始
   {
     source: "docs/guides/user-guide.zh-CN.md",
     route: "docs/zh/",
     lang: "zh",
-    navLabel: "快速开始与导览",
+    navLabel: "文档总览",
     group: "快速开始",
     counterpart: "docs/",
   },
   {
-    source: "docs/guides/chat-and-artifacts.zh-CN.md",
+    source: "docs/guides/quickstart.zh-CN.md",
+    route: "docs/zh/quickstart/",
+    lang: "zh",
+    navLabel: "快速安装与启动",
+    group: "快速开始",
+    counterpart: "docs/quickstart/",
+  },
+  {
+    source: "docs/guides/chat.zh-CN.md",
     route: "docs/zh/chat/",
     lang: "zh",
-    navLabel: "对话、人在环与产物",
-    group: "功能详解",
+    navLabel: "Today 与对话控制台",
+    group: "快速开始",
     counterpart: "docs/chat/",
   },
   {
-    source: "docs/guides/team-and-coding.zh-CN.md",
+    source: "docs/guides/slash-commands.zh-CN.md",
+    route: "docs/zh/slash/",
+    lang: "zh",
+    navLabel: "斜杠命令与技能",
+    group: "快速开始",
+    counterpart: "docs/slash/",
+  },
+
+  // 核心能力
+  {
+    source: "docs/guides/team-model.zh-CN.md",
     route: "docs/zh/team/",
     lang: "zh",
-    navLabel: "团队、项目与 Coding 终端",
-    group: "功能详解",
+    navLabel: "PA + Worker 协作",
+    group: "核心能力",
     counterpart: "docs/team/",
   },
   {
-    source: "docs/guides/requirements-and-wiki.zh-CN.md",
-    route: "docs/zh/requirements-wiki/",
+    source: "docs/guides/requirements.zh-CN.md",
+    route: "docs/zh/requirements/",
     lang: "zh",
-    navLabel: "事项、交付门与 Git Wiki",
-    group: "功能详解",
-    counterpart: "docs/requirements-wiki/",
+    navLabel: "事项与交付门",
+    group: "核心能力",
+    counterpart: "docs/requirements/",
   },
   {
-    source: "docs/guides/workflows-and-reminders.zh-CN.md",
+    source: "docs/guides/artifacts.zh-CN.md",
+    route: "docs/zh/artifacts/",
+    lang: "zh",
+    navLabel: "产物与实时预览",
+    group: "核心能力",
+    counterpart: "docs/artifacts/",
+  },
+  {
+    source: "docs/guides/wiki.zh-CN.md",
+    route: "docs/zh/wiki/",
+    lang: "zh",
+    navLabel: "Git 共享 Wiki",
+    group: "核心能力",
+    counterpart: "docs/wiki/",
+  },
+  {
+    source: "docs/guides/coding.zh-CN.md",
+    route: "docs/zh/coding/",
+    lang: "zh",
+    navLabel: "项目与 Coding 终端",
+    group: "核心能力",
+    counterpart: "docs/coding/",
+  },
+
+  // 引擎与模型
+  {
+    source: "docs/guides/harnesses.zh-CN.md",
+    route: "docs/zh/harnesses/",
+    lang: "zh",
+    navLabel: "四引擎接入（ACP）",
+    group: "引擎与模型",
+    counterpart: "docs/harnesses/",
+  },
+  {
+    source: "docs/guides/providers.zh-CN.md",
+    route: "docs/zh/providers/",
+    lang: "zh",
+    navLabel: "厂商与 models.yml",
+    group: "引擎与模型",
+    counterpart: "docs/providers/",
+  },
+
+  // 定制与扩展
+  {
+    source: "docs/guides/skills.zh-CN.md",
+    route: "docs/zh/skills/",
+    lang: "zh",
+    navLabel: "技能包与 SOUL.md",
+    group: "定制与扩展",
+    counterpart: "docs/skills/",
+  },
+  {
+    source: "docs/guides/mcp.zh-CN.md",
+    route: "docs/zh/mcp/",
+    lang: "zh",
+    navLabel: "MCP 服务集成",
+    group: "定制与扩展",
+    counterpart: "docs/mcp/",
+  },
+  {
+    source: "docs/guides/workflows.zh-CN.md",
     route: "docs/zh/workflows/",
     lang: "zh",
-    navLabel: "Workflow 与定时提醒",
-    group: "功能详解",
+    navLabel: "Workflow 与提醒",
+    group: "定制与扩展",
     counterpart: "docs/workflows/",
   },
+
+  // 多端与命令行
   {
-    source: "docs/guides/channels-and-cli.zh-CN.md",
-    route: "docs/zh/channels-cli/",
+    source: "docs/guides/lark.zh-CN.md",
+    route: "docs/zh/lark/",
     lang: "zh",
-    navLabel: "飞书同步与 oma CLI",
-    group: "功能详解",
-    counterpart: "docs/channels-cli/",
+    navLabel: "飞书 / Lark 机器人",
+    group: "多端与命令行",
+    counterpart: "docs/lark/",
   },
   {
-    source: "docs/guides/observability-and-security.zh-CN.md",
-    route: "docs/zh/observability-security/",
+    source: "docs/guides/cli.zh-CN.md",
+    route: "docs/zh/cli/",
     lang: "zh",
-    navLabel: "可观测、评测与安全",
-    group: "功能详解",
-    counterpart: "docs/observability-security/",
+    navLabel: "oma CLI 与 Gateway",
+    group: "多端与命令行",
+    counterpart: "docs/cli/",
+  },
+
+  // 参考与安全
+  {
+    source: "docs/guides/approvals.zh-CN.md",
+    route: "docs/zh/approvals/",
+    lang: "zh",
+    navLabel: "审批与 Ask 问答",
+    group: "参考与安全",
+    counterpart: "docs/approvals/",
+  },
+  {
+    source: "docs/guides/observability.zh-CN.md",
+    route: "docs/zh/observability/",
+    lang: "zh",
+    navLabel: "可观测与评测套件",
+    group: "参考与安全",
+    counterpart: "docs/observability/",
+  },
+  {
+    source: "docs/guides/security-env.zh-CN.md",
+    route: "docs/zh/security/",
+    lang: "zh",
+    navLabel: "安全、环境变量与排障",
+    group: "参考与安全",
+    counterpart: "docs/security/",
   },
   {
     source: "docs/guides/development.md",
     route: "docs/zh/development/",
     lang: "zh",
     navLabel: "开发环境指南",
-    group: "开发与架构",
+    group: "参考与安全",
     counterpart: "docs/development/",
   },
   {
@@ -169,7 +384,7 @@ const DOCS: readonly DocSpec[] = [
     route: "docs/zh/philosophy/",
     lang: "zh",
     navLabel: "设计哲学",
-    group: "开发与架构",
+    group: "参考与安全",
     counterpart: "docs/philosophy/",
   },
 ];
@@ -178,6 +393,14 @@ interface Frontmatter {
   title?: string;
   description?: string;
   body: string;
+}
+
+interface SearchEntry {
+  readonly route: string;
+  readonly group: string;
+  readonly title: string;
+  readonly description: string;
+  readonly headings: readonly string[];
 }
 
 function parseFrontmatter(raw: string): Frontmatter {
@@ -214,13 +437,12 @@ function stripTags(s: string): string {
     .trim();
 }
 
-/** Relative prefix from a route like `docs/zh/philosophy/` back to `_site/`. */
+/** Relative prefix from a route like `docs/zh/quickstart/` back to `_site/`. */
 function rootPrefixOf(route: string): string {
   const depth = route.split("/").filter(Boolean).length;
   return depth === 0 ? "./" : "../".repeat(depth);
 }
 
-/** Map repo-relative source path -> compiled route for the active language (fallback any lang). */
 function compiledRouteFor(repoPath: string, preferredLang: "en" | "zh"): string | undefined {
   const exact = DOCS.find((d) => d.source === repoPath && d.lang === preferredLang);
   if (exact) return exact.route;
@@ -271,6 +493,7 @@ function extractToc(html: string): Array<{ id: string; text: string }> {
 }
 
 function renderSidebar(doc: DocSpec, rootPrefix: string): string {
+  const isZh = doc.lang === "zh";
   const siblings = DOCS.filter((d) => d.lang === doc.lang);
   const groups = new Map<string, DocSpec[]>();
   for (const item of siblings) {
@@ -278,7 +501,21 @@ function renderSidebar(doc: DocSpec, rootPrefix: string): string {
     list.push(item);
     groups.set(item.group, list);
   }
-  const sections: string[] = [];
+
+  const sections: string[] = [
+    `<div class="docs-sidebar-kicker">${isZh ? "文档目录" : "DOCUMENTATION"}</div>`,
+    `<div class="docs-search-box">
+      <input
+        type="search"
+        id="docs-search-input"
+        placeholder="${isZh ? "搜索文档… (/)" : "Search docs… (/)"}"
+        aria-label="${isZh ? "搜索文档" : "Search documentation"}"
+        autocomplete="off"
+      />
+      <div class="docs-search-results" id="docs-search-results" hidden></div>
+    </div>`,
+  ];
+
   for (const [group, items] of groups) {
     const links = items
       .map((item) => {
@@ -288,27 +525,27 @@ function renderSidebar(doc: DocSpec, rootPrefix: string): string {
       .join("");
     sections.push(`<div class="docs-nav-group">
       <div class="docs-nav-title">${escapeHtml(group)}</div>
-      <ul>${links}</ul>
+      <ul class="docs-rail-list">${links}</ul>
     </div>`);
   }
-  const extraTitle = doc.lang === "zh" ? "仓库完整 Wiki" : "Repository Wiki";
-  const extraLinks =
-    doc.lang === "zh"
-      ? [
-          { label: "系统总览", href: `${REPO_BLOB}/docs/architecture/system-overview.zh-CN.md` },
-          { label: "安全模型", href: `${REPO_BLOB}/docs/architecture/security-model.md` },
-          { label: "架构索引", href: `${REPO_BLOB}/docs/architecture/README.zh-CN.md` },
-          { label: "ADR 决策记录", href: `${REPO_BLOB}/docs/adr/README.md` },
-        ]
-      : [
-          { label: "System Overview", href: `${REPO_BLOB}/docs/architecture/system-overview.md` },
-          { label: "Security Model", href: `${REPO_BLOB}/docs/architecture/security-model.md` },
-          { label: "Architecture Index", href: `${REPO_BLOB}/docs/architecture/README.md` },
-          { label: "ADR Archive", href: `${REPO_BLOB}/docs/adr/README.md` },
-        ];
+
+  const extraTitle = isZh ? "仓库完整 Wiki" : "Repository Wiki";
+  const extraLinks = isZh
+    ? [
+        { label: "系统总览", href: `${REPO_BLOB}/docs/architecture/system-overview.zh-CN.md` },
+        { label: "安全模型", href: `${REPO_BLOB}/docs/architecture/security-model.md` },
+        { label: "架构索引", href: `${REPO_BLOB}/docs/architecture/README.zh-CN.md` },
+        { label: "ADR 决策记录", href: `${REPO_BLOB}/docs/adr/README.md` },
+      ]
+    : [
+        { label: "System Overview", href: `${REPO_BLOB}/docs/architecture/system-overview.md` },
+        { label: "Security Model", href: `${REPO_BLOB}/docs/architecture/security-model.md` },
+        { label: "Architecture Index", href: `${REPO_BLOB}/docs/architecture/README.md` },
+        { label: "ADR Archive", href: `${REPO_BLOB}/docs/adr/README.md` },
+      ];
   sections.push(`<div class="docs-nav-group">
-    <div class="docs-nav-title">${extraTitle}</div>
-    <ul>${extraLinks.map((l) => `<li><a href="${l.href}" target="_blank" rel="noreferrer">${escapeHtml(l.label)} ↗</a></li>`).join("")}</ul>
+    <div class="docs-nav-title docs-nav-title-muted">${extraTitle}</div>
+    <ul class="docs-rail-list">${extraLinks.map((l) => `<li><a href="${l.href}" target="_blank" rel="noreferrer">${escapeHtml(l.label)} ↗</a></li>`).join("")}</ul>
   </div>`);
   return sections.join("\n");
 }
@@ -335,7 +572,7 @@ function renderPager(doc: DocSpec, rootPrefix: string): string {
   return `<nav class="docs-pager" aria-label="${isZh ? "翻页导航" : "Pagination"}">${prevHtml}${nextHtml}</nav>`;
 }
 
-function renderDocPage(doc: DocSpec): string {
+function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
   const raw = readFileSync(join(ROOT, doc.source), "utf8");
   const { title: fmTitle, description: fmDesc, body } = parseFrontmatter(raw);
   const h1Match = body.match(/^#\s+(.+)$/m);
@@ -365,16 +602,17 @@ function renderDocPage(doc: DocSpec): string {
       ? `${rootPrefix}${doc.route}`
       : `${rootPrefix}${doc.counterpart ?? "docs/zh/"}`;
   const editUrl = `${REPO_BLOB}/${doc.source}`;
+  const searchIndexPath = `${rootPrefix}docs/search-${doc.lang}.json`;
 
   const tocHtml =
     toc.length > 0
       ? `<aside class="docs-toc" aria-label="${isZh ? "本页目录" : "On this page"}">
           <div class="docs-toc-title">${isZh ? "本页目录" : "ON THIS PAGE"}</div>
-          <ul>${toc.map((h) => `<li><a href="#${escapeHtml(h.id)}">${escapeHtml(h.text)}</a></li>`).join("")}</ul>
+          <ul class="docs-toc-list">${toc.map((h) => `<li><a href="#${escapeHtml(h.id)}" data-toc-id="${escapeHtml(h.id)}">${escapeHtml(h.text)}</a></li>`).join("")}</ul>
         </aside>`
       : "";
 
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="${isZh ? "zh-CN" : "en"}">
   <head>
     <meta charset="utf-8" />
@@ -391,17 +629,29 @@ function renderDocPage(doc: DocSpec): string {
 
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand" href="${homeHref}">
-          <img src="${rootPrefix}icon.svg" alt="" width="24" height="24" />
-          <span class="brand-name">CrewDesk</span>
-          <span class="brand-tag">DOCS</span>
-        </a>
+        <div class="header-left">
+          <button
+            type="button"
+            class="mobile-nav-btn"
+            id="mobile-nav-toggle"
+            aria-expanded="false"
+            aria-controls="docs-sidebar"
+            aria-label="${isZh ? "打开文档目录" : "Toggle documentation menu"}"
+          >
+            ☰
+          </button>
+          <a class="brand" href="${homeHref}">
+            <img src="${rootPrefix}icon.svg" alt="" width="24" height="24" />
+            <span class="brand-name">CrewDesk</span>
+            <span class="brand-tag">DOCS</span>
+          </a>
+        </div>
 
         <nav class="nav-links" aria-label="Primary">
           <a href="${homeHref}">${isZh ? "首页" : "Home"}</a>
-          <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}" class="nav-active">${isZh ? "使用指南" : "User Guide"}</a>
-          <a href="${rootPrefix}${isZh ? "docs/zh/philosophy/" : "docs/philosophy/"}">${isZh ? "设计哲学" : "Philosophy"}</a>
-          <a href="${homeHref}#quickstart">${isZh ? "快速开始" : "Quick Start"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}" class="nav-active">${isZh ? "文档" : "Docs"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/quickstart/" : "docs/quickstart/"}">${isZh ? "快速开始" : "Quickstart"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/cli/" : "docs/cli/"}">CLI</a>
         </nav>
 
         <div class="header-actions">
@@ -417,11 +667,12 @@ function renderDocPage(doc: DocSpec): string {
     </header>
 
     <div class="container docs-shell">
-      <aside class="docs-sidebar" aria-label="${isZh ? "文档导航" : "Documentation navigation"}">
+      <aside class="docs-sidebar" id="docs-sidebar" aria-label="${isZh ? "文档导航" : "Documentation navigation"}">
         ${renderSidebar(doc, rootPrefix)}
       </aside>
 
       <main class="docs-main">
+        <div class="docs-crumb">${escapeHtml(doc.group)} <span aria-hidden="true">/</span> ${escapeHtml(doc.navLabel)}</div>
         <article class="docs-prose">
           ${htmlBody}
         </article>
@@ -452,42 +703,178 @@ function renderDocPage(doc: DocSpec): string {
     </footer>
 
     <script>
-      for (const pre of document.querySelectorAll(".docs-prose pre")) {
-        const code = pre.querySelector("code");
-        if (!code) continue;
-        const wrap = document.createElement("div");
-        wrap.className = "prose-code-block";
-        const bar = document.createElement("div");
-        bar.className = "prose-code-bar";
-        const langMatch = (code.className || "").match(/language-([a-z0-9_-]+)/i);
-        const label = document.createElement("span");
-        label.className = "prose-code-lang";
-        label.textContent = langMatch ? langMatch[1] : "text";
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "copy-btn";
-        btn.textContent = ${JSON.stringify(isZh ? "复制" : "Copy")};
-        btn.addEventListener("click", async () => {
+      (() => {
+        const ROOT_PREFIX = ${JSON.stringify(rootPrefix)};
+        const SEARCH_INDEX_URL = ${JSON.stringify(searchIndexPath)};
+        const COPY_LABEL = ${JSON.stringify(isZh ? "复制" : "Copy")};
+        const COPIED_LABEL = ${JSON.stringify(isZh ? "已复制 ✓" : "Copied ✓")};
+        const EMPTY_LABEL = ${JSON.stringify(isZh ? "未找到匹配文档" : "No matching pages")};
+
+        // 1. Code block language bar + Copy button
+        for (const pre of document.querySelectorAll(".docs-prose pre")) {
+          const code = pre.querySelector("code");
+          if (!code) continue;
+          const wrap = document.createElement("div");
+          wrap.className = "prose-code-block";
+          const bar = document.createElement("div");
+          bar.className = "prose-code-bar";
+          const langMatch = (code.className || "").match(/language-([a-z0-9_-]+)/i);
+          const label = document.createElement("span");
+          label.className = "prose-code-lang";
+          label.textContent = langMatch ? langMatch[1] : "text";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "copy-btn";
+          btn.textContent = COPY_LABEL;
+          btn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(code.textContent || "");
+              btn.classList.add("copied");
+              btn.textContent = COPIED_LABEL;
+              setTimeout(() => {
+                btn.classList.remove("copied");
+                btn.textContent = COPY_LABEL;
+              }, 1500);
+            } catch {}
+          });
+          bar.appendChild(label);
+          bar.appendChild(btn);
+          pre.parentNode?.insertBefore(wrap, pre);
+          wrap.appendChild(bar);
+          wrap.appendChild(pre);
+        }
+
+        // 2. Mobile sidebar toggle
+        const toggleBtn = document.getElementById("mobile-nav-toggle");
+        const sidebar = document.getElementById("docs-sidebar");
+        if (toggleBtn && sidebar) {
+          toggleBtn.addEventListener("click", () => {
+            const open = sidebar.classList.toggle("open");
+            toggleBtn.setAttribute("aria-expanded", String(open));
+          });
+        }
+
+        // 3. Instant client-side doc search (press "/" or Cmd/Ctrl+K)
+        const input = document.getElementById("docs-search-input");
+        const results = document.getElementById("docs-search-results");
+        let indexCache = null;
+
+        async function loadIndex() {
+          if (indexCache) return indexCache;
           try {
-            await navigator.clipboard.writeText(code.textContent || "");
-            btn.classList.add("copied");
-            btn.textContent = ${JSON.stringify(isZh ? "已复制 ✓" : "Copied ✓")};
-            setTimeout(() => {
-              btn.classList.remove("copied");
-              btn.textContent = ${JSON.stringify(isZh ? "复制" : "Copy")};
-            }, 1500);
-          } catch {}
-        });
-        bar.appendChild(label);
-        bar.appendChild(btn);
-        pre.parentNode?.insertBefore(wrap, pre);
-        wrap.appendChild(bar);
-        wrap.appendChild(pre);
-      }
+            const res = await fetch(SEARCH_INDEX_URL);
+            indexCache = await res.json();
+          } catch {
+            indexCache = [];
+          }
+          return indexCache;
+        }
+
+        if (input && results) {
+          input.addEventListener("input", async () => {
+            const q = input.value.trim().toLowerCase();
+            if (!q) {
+              results.hidden = true;
+              results.innerHTML = "";
+              return;
+            }
+            const items = await loadIndex();
+            const terms = q.split(/\\s+/).filter(Boolean);
+            const hits = items
+              .map((it) => {
+                const t = it.title.toLowerCase();
+                const g = it.group.toLowerCase();
+                const d = it.description.toLowerCase();
+                const h = it.headings.join(" ").toLowerCase();
+                const hay = t + " " + g + " " + d + " " + h;
+                if (!terms.every((w) => hay.includes(w))) return null;
+                let score = 0;
+                for (const w of terms) {
+                  if (t.includes(w)) score += 100;
+                  if (h.includes(w)) score += 30;
+                  if (g.includes(w)) score += 15;
+                  if (d.includes(w)) score += 5;
+                }
+                return { it, score };
+              })
+              .filter(Boolean)
+              .sort((a, b) => b.score - a.score)
+              .slice(0, 8)
+              .map((x) => x.it);
+            results.hidden = false;
+            if (hits.length === 0) {
+              results.innerHTML = '<div class="docs-search-empty">' + EMPTY_LABEL + "</div>";
+              return;
+            }
+            results.innerHTML = hits
+              .map(
+                (h) =>
+                  '<a class="docs-search-hit" href="' +
+                  ROOT_PREFIX +
+                  h.route +
+                  '"><strong>' +
+                  h.title +
+                  "</strong><span>" +
+                  h.group +
+                  "</span></a>",
+              )
+              .join("");
+          });
+
+          window.addEventListener("keydown", (e) => {
+            if (
+              (e.key === "/" && document.activeElement?.tagName !== "INPUT") ||
+              ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")
+            ) {
+              e.preventDefault();
+              if (sidebar && !sidebar.classList.contains("open")) {
+                sidebar.classList.add("open");
+              }
+              input.focus();
+            } else if (e.key === "Escape" && document.activeElement === input) {
+              input.value = "";
+              results.hidden = true;
+              input.blur();
+            }
+          });
+        }
+
+        // 4. Right TOC active heading highlight
+        const tocLinks = [...document.querySelectorAll("[data-toc-id]")];
+        if (tocLinks.length > 0 && "IntersectionObserver" in window) {
+          const byId = new Map(tocLinks.map((a) => [a.getAttribute("data-toc-id"), a]));
+          const observer = new IntersectionObserver(
+            (entries) => {
+              for (const entry of entries) {
+                if (entry.isIntersecting) {
+                  for (const a of tocLinks) a.classList.remove("active");
+                  byId.get(entry.target.id)?.classList.add("active");
+                }
+              }
+            },
+            { rootMargin: "-76px 0px -70% 0px" },
+          );
+          for (const id of byId.keys()) {
+            const el = id ? document.getElementById(id) : null;
+            if (el) observer.observe(el);
+          }
+        }
+      })();
     </script>
   </body>
 </html>
 `;
+
+  return {
+    html,
+    searchEntry: {
+      route: doc.route,
+      group: doc.group,
+      title,
+      description,
+      headings: toc.map((h) => h.text),
+    },
+  };
 }
 
 function build() {
@@ -497,14 +884,26 @@ function build() {
   cpSync(join(ROOT, "docs/screenshots"), join(OUT, "screenshots"), { recursive: true });
   writeFileSync(join(OUT, ".nojekyll"), "");
 
+  const searchByLang: Record<"en" | "zh", SearchEntry[]> = { en: [], zh: [] };
+
   for (const doc of DOCS) {
+    const { html, searchEntry } = compileDoc(doc);
+    searchByLang[doc.lang].push(searchEntry);
     const outFile = join(OUT, doc.route, "index.html");
     mkdirSync(dirname(outFile), { recursive: true });
-    writeFileSync(outFile, renderDocPage(doc), "utf8");
+    writeFileSync(outFile, html, "utf8");
+  }
+
+  for (const lang of ["en", "zh"] as const) {
+    writeFileSync(
+      join(OUT, "docs", `search-${lang}.json`),
+      JSON.stringify(searchByLang[lang]),
+      "utf8",
+    );
   }
 
   console.log(
-    `Built static site into _site/ (${DOCS.length} Markdown docs compiled via Bun.markdown.html)`,
+    `Built static site into _site/ (${DOCS.length} Markdown docs + 2 search indexes compiled via Bun.markdown.html)`,
   );
 }
 

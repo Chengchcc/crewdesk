@@ -1,62 +1,49 @@
 ---
-title: 快速开始与功能导览
-description: 两分钟本地安装 CrewDesk、配置模型厂商，并按功能模块深入掌握每个产品工作台的用法。
+title: 文档总览
+description: CrewDesk 完整使用文档——两分钟启动、核心能力详解、四引擎与模型配置、技能与 MCP 定制、多端同步以及安全参考。
 ---
 
-# 快速开始与功能导览
+# CrewDesk 使用文档
 
 > **语言：** [English](./user-guide.md) · **简体中文**
 
-**CrewDesk** 用单机 **Bun + SQLite** 技术栈，把分散在终端里的多个 Coding Agent（`oma`、Claude Code、`pi`、`omp`）组织成一支可协作、可审计、可自托管的 AI 工程团队——无需外部数据库与消息队列。
+**CrewDesk** 是基于单机 **Bun + SQLite** 的自托管 AI 工程团队工作台：一位**超级助理（PA）**守在前台管理你的注意力，多位专职 **Worker** 在隔离 Git 副本中跨**四个 Coding 引擎**（`oma`、Claude Code、`pi`、`omp`）协作执行，Web、飞书与 `oma` TUI 实时同步同一份账本。
 
-## 1. 安装与首次启动
+> **初次使用？** 直接进入 [快速安装与启动](./quickstart.zh-CN.md)，两分钟跑通本地工作台。
 
-### 方式一：预编译 CLI + Gateway（推荐）
+## 快速开始
 
-一条命令安装 `oma` 与预编译的 backend + web 产物（系统需有 `tar` 与 `zstd`，缺 Bun 会自动安装）：
+- **[快速安装与启动](./quickstart.zh-CN.md)** — 一条命令安装预编译 `oma` CLI + Gateway 产物或从源码启动，首次登录并配置模型厂商。
+- **[Today 与对话控制台](./chat.zh-CN.md)** — `/today` 与 `/chat` 日常工作流：折叠执行轨迹、派单树、右侧 Inspector、分叉、撤销与重新生成。
+- **[斜杠命令与技能速查](./slash-commands.zh-CN.md)** — 全部内置会话命令（`/clear`、`/compact`、`/stop`、`/title`、`/export`、`/help`）与 10 个按角色分流的斜杠技能。
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
-oma gateway up        # 前台运行；加 -d 放后台，健康检查通过后返回
-```
+## 核心能力
 
-1. 打开 `http://127.0.0.1:3001/login`。
-2. 使用终端打印的登录口令登录（口令以 `0600` 权限保存在 `~/.oma/gateway-secrets.json`）。
-3. 随时执行 `oma gateway status` 查看运行状态或找回口令；执行 `oma update` 同步升级代码而不影响 `~/.oma/gateway-data/` 中的数据。
+- **[PA + Worker 协作模型](./team-model.zh-CN.md)** — 代码级强制的前台/车间硬隔离、`提议 ≠ 保存`、`/agent_doctor` 与 `/agent_fanout`。
+- **[事项追踪与二号成员交付门](./requirements.zh-CN.md)** — 跨会话追踪目标与验收标准，通过独立评审员解除「未经核验」交付门。
+- **[产物与实时预览](./artifacts.zh-CN.md)** — 行内 `artifacts://` 胶囊、对话内沙箱 HTML/SVG/图片实时预览与 `/artifacts` 产物画廊。
+- **[Git 共享 Wiki](./wiki.zh-CN.md)** — 带 `raw/` 来源引用、CAS 并发安全更新与自动巡检的 Git 知识库。
+- **[项目绑定与 Coding 终端](./coding.zh-CN.md)** — 登记 Git 仓库、强制 `agent/<runId>` 推送隔离与浏览器内 PTY worktree 终端。
 
-### 方式二：从源码运行
+## 引擎与模型
 
-如需参与开发或本地定制，请阅读 [开发环境指南](./development.md)，或直接运行：
+- **[四引擎接入（ACP）](./harnesses.zh-CN.md)** — 同一支团队混用 `oma`、Claude Code、`pi`、`omp`，统一走 ACP 子进程边界。
+- **[模型厂商与 `models.yml`](./providers.zh-CN.md)** — 内置厂商配置、自建代理网关配置及对话内按轮临时切换模型。
 
-```bash
-git clone https://github.com/Chengchcc/crewdesk.git
-cd crewdesk
-bun install
-export ANTHROPIC_API_KEY=sk-ant-...
-bun run dev
-```
+## 定制与扩展
 
-## 2. 配置第一个模型厂商
+- **[技能包与 `SOUL.md`](./skills.zh-CN.md)** — 工作区纯文件配置、两段式渐进技能加载、角色权限分流与 Git/ZIP 自定义技能包。
+- **[MCP 服务集成](./mcp.zh-CN.md)** — 按次注入的 Product MCP（`product-tools` / `agent-config` / `workflow`）与外部 MCP Server 挂载。
+- **[Workflow 编排与定时提醒](./workflows.zh-CN.md)** — 可视化 DAG（`agent` / 沙箱 `script` / `human` 节点）、JSON-Logic 路由、cron 定时与 `/reminder_manage`。
 
-1. 进入 **System → Settings**（`/system/settings`），配置至少一家厂商的 API Key（支持 **Anthropic**、**OpenAI**、**DeepSeek**、**Groq**、**OpenRouter**）。所有密钥仅存在后端并在读取时脱敏。
-2. 如需接入自建兼容网关或覆盖模型参数，编辑 `~/.oma/models.yml`。
+## 多端与命令行
 
-## 3. 按功能模块深入阅读
+- **[飞书 / Lark 机器人](./lark.zh-CN.md)** — Web ↔ 飞书实时账本同步、接入向导与 `open_id` 白名单防护。
+- **[`oma` CLI、TUI 与 Gateway](./cli.zh-CN.md)** — 独立终端 Agent（含原生 Mermaid 渲染）与 `oma gateway` 完整生命周期命令。
 
-以下是 CrewDesk 六大核心功能模块的完整使用手册：
+## 参考与安全
 
-| 功能手册 | 对应页面 | 核心内容 |
-|---|---|---|
-| **[对话控制台、人在环交互与产物预览](./chat-and-artifacts.zh-CN.md)** | `/today`、`/chat`、`/artifacts` | Today 收件箱、斜杠命令、按轮切换模型、持久化 Ask 问答卡片、Fail-Closed 审批、行内胶囊、HTML/SVG 内嵌实时预览与产物画廊。 |
-| **[团队成员、项目仓库、技能与 Coding 终端](./team-and-coding.zh-CN.md)** | `/team`、`/team/projects`、`/team/skills`、`/team/mcp`、`/coding` | 四引擎混用（`oma` / Claude Code / `pi` / `omp`）、`SOUL.md` 人设、`提议 ≠ 保存`、`agent/<runId>` 隔离分支、浏览器 PTY 终端、`/agent_doctor` 与 `/agent_fanout`。 |
-| **[事项追踪、二号成员交付门与 Git Wiki](./requirements-and-wiki.zh-CN.md)** | `/requirements`、`/wiki` | 跨会话目标与验收标准追踪、二号成员独立核验交付门如何防止自证、Git 驱动的来源引用共享 Wiki 与 CAS 更新。 |
-| **[Agentic Workflow 编排与定时提醒](./workflows-and-reminders.zh-CN.md)** | `/workflows` | 可视化 DAG（`agent` / 沙箱 `script` / `human` 节点）、JSON-Logic 条件路由、cron 定时触发、`/workflow_design` 侧边对话起草与 `/reminder_manage`。 |
-| **[飞书频道同步与 `oma` CLI / TUI](./channels-and-cli.zh-CN.md)** | `/channels` | Web ↔ 飞书/Lark 实时同步与 `open_id` 白名单、独立 `oma` TUI（含终端原生 Mermaid 渲染）与 `oma gateway` 完整运维命令。 |
-| **[可观测性、评测套件、安全与排障](./observability-and-security.zh-CN.md)** | `/system`、`/system/evals`、`/system/authority`、`/system/settings` | Run 追踪树、Token 与缓存统计、评测回归套件、单人自托管安全边界与常见问题排查。 |
-
-## 4. 推荐上手 10 分钟路径
-
-1. **绑定一个 Git 仓库**：在 **Team & Projects → Projects** 中登记仓库（或直接对 PA 输入 `/project_manage`）并授权给开发 Worker。
-2. **在 `/chat` 发一个真实目标**：例如让 PA 先只读调研某个模块并输出方案，再决定是否派发改代码。
-3. **体验核心交互**：展开折叠的工具执行轨迹、点击正文里的事项与产物胶囊在右侧 Inspector 抽屉查看详情，再试试 `/help` 和左下角 **Model** 临时切换模型。
-4. **了解底层架构**：想深入理解单一账本、ACP 执行轨与工程不变量，可继续阅读 [系统总览](../architecture/system-overview.zh-CN.md) 与 [设计哲学](../architecture/design-philosophy.zh-CN.md)。
+- **[审批、Ask 问答与权限围栏](./approvals.zh-CN.md)** — 持久化 Ask 问答卡片、Fail-Closed 审批、路径围栏与命令黑名单。
+- **[可观测性与评测套件](./observability.zh-CN.md)** — Run 追踪树、Token/缓存统计、回归评测套件（`/system/evals`）与权限审计。
+- **[安全模型、环境变量与排障](./security-env.zh-CN.md)** — 单人自托管威胁模型、常用环境变量、口令重置与 FAQ。
+- **[开发环境指南](./development.md)** · **[设计哲学](../architecture/design-philosophy.zh-CN.md)** — 本地贡献者流程与八条架构原则。
