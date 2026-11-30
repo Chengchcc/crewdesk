@@ -490,7 +490,7 @@ export function ExecutionTraceView({
                 .map((n) => (
                   <Link
                     key={n.id}
-                    href={`/chat/workflow:${execution.executionId}:${n.id}`}
+                    href={`/chat/${encodeURIComponent(`workflow:${execution.executionId}:${n.id}`)}`}
                     className="flex items-center justify-between border-b py-1 text-(--info) hover:text-(--primary)"
                   >
                     <span>{n.label}</span>

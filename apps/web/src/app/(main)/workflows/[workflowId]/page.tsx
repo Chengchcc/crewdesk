@@ -1,3 +1,4 @@
+import { decodeRouteParam } from "@/lib/route-param";
 import { WorkflowDetail } from "../_components/workflow-detail";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,8 @@ export default async function AgenticWorkflowDetailPage({
   params: Promise<{ workflowId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { workflowId } = await params;
+  const { workflowId: rawWorkflowId } = await params;
+  const workflowId = decodeRouteParam(rawWorkflowId);
   const query = await searchParams;
   return (
     <WorkflowDetail

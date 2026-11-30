@@ -1,3 +1,4 @@
+import { decodeRouteParam } from "@/lib/route-param";
 import { WorkflowDetail } from "../../_components/workflow-detail";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,7 @@ export default async function ExecutionsPage({
 }: {
   params: Promise<{ workflowId: string }>;
 }) {
-  const { workflowId } = await params;
+  const { workflowId: rawWorkflowId } = await params;
+  const workflowId = decodeRouteParam(rawWorkflowId);
   return <WorkflowDetail workflowId={workflowId} tab="executions" edit={false} />;
 }
