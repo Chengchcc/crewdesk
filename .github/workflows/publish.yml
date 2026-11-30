@@ -42,6 +42,14 @@ jobs:
         with:
           bun-version: "1.4.4"
 
+      - name: Setup Node & npm (OIDC trusted publishing requires npm >= 11.5.1)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Upgrade npm for OIDC trusted publishing
+        run: npm install -g npm@latest && npm --version
+
       - name: Install system deps
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep zstd
 
@@ -133,14 +141,13 @@ jobs:
               { echo "STRAY FILE IN TARBALL"; exit 1; } || true)
           done
 
-      - name: Publish (topological order, provenance on)
+      - name: Publish (topological order, OIDC trusted publishing + provenance)
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run == false }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
         run: |
-          # npm reads auth from .npmrc, not from the env var directly
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > "${HOME}/.npmrc"
+          # Uses GitHub Actions OIDC trusted publishing (id-token: write, npm >= 11.5.1)
+          # with zero static NPM_TOKEN secrets.
           # prerelease versions (rc/beta/alpha) go to a matching dist-tag so
           # `npm i oma` never resolves to a prerelease
           DIST_TAG=latest
@@ -153,7 +160,7 @@ jobs:
                    packages/source-fetch packages/sandbox packages/embedding packages/api-contract \
                    packages/adapter-mcp apps/oh-my-agent; do
             echo ">>> publishing $p"
-            (cd "$p" && npm publish --access public --tag "$DIST_TAG")
+            (cd "$p" && npm publish --provenance --access public --tag "$DIST_TAG")
           done
       - name: Pack the gateway artifact
         run: bash scripts/pack-gateway.sh --version "${{ steps.version.outputs.version }}" --out dist-gateway
