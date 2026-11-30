@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CrewDesk — Self-Hosted AI Engineering Team</title>
+    <meta
+      name="description"
+      content="Run a self-hosted AI engineering team on Bun + SQLite: one Personal Assistant, specialist coding agents across 4 harnesses (oma, Claude Code, pi, omp), git-backed Wiki, and Web + Lark sync."
+    />
+    <meta property="og:title" content="CrewDesk — Self-Hosted AI Engineering Team" />
+    <meta
+      property="og:description"
+      content="One Super Assistant at the front desk, specialist coding agents in isolated git workshops across 4 harnesses — zero external database infrastructure."
+    />
+    <meta
+      property="og:image"
+      content="https://chengchcc.github.io/crewdesk/screenshots/chat.png"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://chengchcc.github.io/crewdesk/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#101214" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="top-accent" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="CrewDesk Home">
+          <img src="./icon.svg" alt="" width="24" height="24" />
+          <span class="brand-name">CrewDesk</span>
+          <span class="brand-tag">MIT</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#team-model" data-i18n="nav.model">Team Model</a>
+          <a href="#showcase" data-i18n="nav.showcase">Showcase</a>
+          <a href="#skills" data-i18n="nav.skills">Skills &amp; MCP</a>
+          <a href="#architecture" data-i18n="nav.architecture">Architecture</a>
+          <a href="#quickstart" data-i18n="nav.quickstart">Quick Start</a>
+        </nav>
+
+        <div class="header-actions">
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button type="button" data-lang-btn="en" aria-pressed="true">EN</button>
+            <button type="button" data-lang-btn="zh" aria-pressed="false">中文</button>
+          </div>
+          <a
+            class="btn btn-ghost"
+            href="https://github.com/Chengchcc/crewdesk"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <path
+                d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+              />
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- ── Hero ── -->
+      <section class="hero">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="container hero-inner">
+          <div class="hero-copy">
+            <div class="kicker-pill">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span data-i18n="hero.kicker">SELF-HOSTED AI ENGINEERING TEAM · BUN + SQLITE</span>
+            </div>
+
+            <h1 class="hero-title" data-i18n="hero.title">
+              One Assistant at the Front Desk.<br />Specialist Agents in the Workshop.
+            </h1>
+
+            <p class="hero-lead" data-i18n="hero.lead">
+              Most coding agents live in an isolated terminal tab. CrewDesk turns them into a
+              coordinated, auditable team on a single Bun + SQLite stack — mixing
+              <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP
+              rail, with tracked Requirements, a git-backed Wiki, and real-time Web + Lark sync.
+            </p>
+
+            <div class="install-bar" role="region" aria-label="Install command">
+              <span class="install-prompt" aria-hidden="true">$</span>
+              <code id="hero-install-cmd"
+                >curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh</code
+              >
+              <button
+                type="button"
+                class="copy-btn"
+                data-copy-target="hero-install-cmd"
+                data-i18n="btn.copy"
+              >
+                Copy
+              </button>
+            </div>
+
+            <div class="hero-ctas">
+              <a class="btn btn-primary" href="#quickstart" data-i18n="hero.ctaStart"
+                >Quick Start</a
+              >
+              <button type="button" class="btn btn-secondary" id="open-demo-video">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <path d="M4 3.2v9.6a.6.6 0 0 0 .92.51l7.6-4.8a.6.6 0 0 0 0-1.02l-7.6-4.8A.6.6 0 0 0 4 3.2Z" />
+                </svg>
+                <span data-i18n="hero.ctaDemo">Watch HD Walkthrough</span>
+              </button>
+              <a
+                class="btn btn-ghost"
+                href="https://github.com/Chengchcc/crewdesk/blob/master/docs/README.md"
+                target="_blank"
+                rel="noreferrer"
+                data-i18n="hero.ctaDocs"
+              >
+                Architecture Wiki ↗
+              </a>
+            </div>
+          </div>
+
+          <div class="hero-media">
+            <div class="window-frame">
+              <div class="window-bar">
+                <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="win-title" data-i18n="hero.windowTitle"
+                  >crewdesk — Today · Chat · Requirements · 4-Harness Team · Workflow DAG · Git Wiki</span
+                >
+                <button
+                  type="button"
+                  class="win-play-pill"
+                  id="hero-play-pill"
+                  data-i18n="hero.playMp4"
+                >
+                  ▶ HD MP4
+                </button>
+              </div>
+              <button
+                type="button"
+                class="hero-preview-btn"
+                id="hero-preview-trigger"
+                aria-label="Play full HD walkthrough video"
+              >
+                <img
+                  src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp"
+                  alt="CrewDesk end-to-end walkthrough preview"
+                  loading="eager"
+                />
+                <span class="preview-play-overlay" aria-hidden="true">
+                  <span class="play-badge">▶</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="metrics-strip">
+              <div class="metric">
+                <span class="metric-num">4</span>
+                <span class="metric-label" data-i18n="metric.harnesses"
+                  >Coding Harnesses (oma · Claude · pi · omp)</span
+                >
+              </div>
+              <div class="metric">
+                <span class="metric-num">1</span>
+                <span class="metric-label" data-i18n="metric.sqlite"
+                  >SQLite Ledger · Zero Postgres or Redis</span
+                >
+              </div>
+              <div class="metric">
+                <span class="metric-num">10</span>
+                <span class="metric-label" data-i18n="metric.skills"
+                  >Role-Scoped Slash Skills over Product MCP</span
+                >
+              </div>
+              <div class="metric">
+                <span class="metric-num">0</span>
+                <span class="metric-label" data-i18n="metric.silent"
+                  >Silent Config Writes (Propose ≠ Save)</span
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Section 1: PA + Worker Team Model ── -->
+      <section class="section" id="team-model">
+        <div class="container">
+          <div class="section-head">
+            <p class="kicker" data-i18n="model.kicker">ORGANIZATIONAL BOUNDARY IN CODE</p>
+            <h2 data-i18n="model.title">The PA + Worker Team Model</h2>
+            <p class="section-desc" data-i18n="model.desc">
+              Putting chat, planning, shell execution, and git writes inside one omnipotent loop
+              lets one misunderstanding silently mutate your repository. CrewDesk enforces a hard
+              tool-layer boundary between the front desk and isolated workshops.
+            </p>
+          </div>
+
+          <div class="flow-panel">
+            <div class="flow-diagram" aria-label="PA and Worker architecture flow">
+              <div class="flow-node" data-flow-node="human">
+                <span class="node-badge badge-mint" data-i18n="flow.nodeHumanTag">OPERATOR</span>
+                <strong data-i18n="flow.nodeHumanTitle">You (Web / Lark)</strong>
+                <span data-i18n="flow.nodeHumanSub">Goals · Approvals · Merge</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true">⇄</div>
+              <div class="flow-node" data-flow-node="pa">
+                <span class="node-badge badge-violet" data-i18n="flow.nodePaTag">FRONT DESK</span>
+                <strong data-i18n="flow.nodePaTitle">Personal Assistant (PA)</strong>
+                <span data-i18n="flow.nodePaSub">No bash · No repo writes</span>
+              </div>
+              <div class="flow-arrow" aria-hidden="true">→</div>
+              <div class="flow-workers">
+                <div class="flow-node flow-node-compact" data-flow-node="coder">
+                  <span class="node-badge badge-mint">CODER</span>
+                  <strong data-i18n="flow.nodeCoderTitle">Isolated Git Copy</strong>
+                  <span><code>agent/&lt;runId&gt;</code> · Claude / oma</span>
+                </div>
+                <div class="flow-node flow-node-compact" data-flow-node="reviewer">
+                  <span class="node-badge badge-amber">REVIEWER</span>
+                  <strong data-i18n="flow.nodeReviewerTitle">Two-Agent Delivery Gate</strong>
+                  <span data-i18n="flow.nodeReviewerSub">Independent audit · pi / oma</span>
+                </div>
+                <div class="flow-node flow-node-compact" data-flow-node="wiki">
+                  <span class="node-badge badge-violet">GIT WIKI</span>
+                  <strong data-i18n="flow.nodeWikiTitle">Compiled Knowledge</strong>
+                  <span data-i18n="flow.nodeWikiSub">Source-cited pages in git</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flow-steps" role="tablist" aria-label="Request lifecycle steps">
+              <button type="button" class="flow-step active" data-step="0" role="tab" aria-selected="true">
+                <span class="step-idx">01</span>
+                <span class="step-name" data-i18n="step.1.title">Talk to PA</span>
+              </button>
+              <button type="button" class="flow-step" data-step="1" role="tab" aria-selected="false">
+                <span class="step-idx">02</span>
+                <span class="step-name" data-i18n="step.2.title">Track &amp; Dispatch</span>
+              </button>
+              <button type="button" class="flow-step" data-step="2" role="tab" aria-selected="false">
+                <span class="step-idx">03</span>
+                <span class="step-name" data-i18n="step.3.title">Fail-Closed Gates</span>
+              </button>
+              <button type="button" class="flow-step" data-step="3" role="tab" aria-selected="false">
+                <span class="step-idx">04</span>
+                <span class="step-name" data-i18n="step.4.title">Two-Agent Gate</span>
+              </button>
+              <button type="button" class="flow-step" data-step="4" role="tab" aria-selected="false">
+                <span class="step-idx">05</span>
+                <span class="step-name" data-i18n="step.5.title">Compound in Wiki</span>
+              </button>
+            </div>
+            <div class="flow-detail" id="flow-detail-text"></div>
+          </div>
+
+          <div class="role-grid">
+            <article class="card">
+              <div class="card-kicker" data-i18n="role.human.kicker">ROLE 01 · OPERATOR</div>
+              <h3 data-i18n="role.human.title">You (Human)</h3>
+              <p class="card-body" data-i18n="role.human.owns">
+                Own the team roster, permissions, irreversible approvals, and final merge &amp;
+                acceptance decisions across Web and Lark.
+              </p>
+              <div class="boundary-box">
+                <span class="boundary-label" data-i18n="role.boundaryLabel">HARD BOUNDARY</span>
+                <p data-i18n="role.human.boundary">
+                  Agents can propose new projects, workflows, or member configs — nothing is saved
+                  or merged without your explicit confirmation.
+                </p>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-kicker kicker-violet" data-i18n="role.pa.kicker">
+                ROLE 02 · FRONT DESK
+              </div>
+              <h3 data-i18n="role.pa.title">Personal Assistant (PA)</h3>
+              <p class="card-body" data-i18n="role.pa.owns">
+                Protects your attention: clarifies intent, tracks real goals as Requirements,
+                dispatches workers, answers worker blockers from Wiki, and compiles lessons.
+              </p>
+              <div class="boundary-box">
+                <span class="boundary-label" data-i18n="role.boundaryLabel">HARD BOUNDARY</span>
+                <p data-i18n="role.pa.boundary">
+                  Physically has zero execution tools (<code>bash</code>, <code>read</code>,
+                  <code>write</code>, <code>edit</code>, <code>eval</code>). Cannot silently hack
+                  your codebase — any repo work must be dispatched.
+                </p>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-kicker kicker-amber" data-i18n="role.worker.kicker">
+                ROLE 03 · ISOLATED WORKSHOPS
+              </div>
+              <h3 data-i18n="role.worker.title">Specialist Workers</h3>
+              <p class="card-body" data-i18n="role.worker.owns">
+                Coder, Reviewer, and Researcher execute inside isolated child sessions and git
+                copies using any harness (<code>oma</code>, Claude Code, <code>pi</code>,
+                <code>omp</code>) with per-agent <code>SOUL.md</code> &amp; MCPs.
+              </p>
+              <div class="boundary-box">
+                <span class="boundary-label" data-i18n="role.boundaryLabel">HARD BOUNDARY</span>
+                <p data-i18n="role.worker.boundary">
+                  <code>project_push</code> only pushes <code>agent/&lt;runId&gt;</code> branches
+                  (pushing <code>main</code>/<code>master</code> is rejected);
+                  <code>deny_write_paths</code> &amp; <code>deny_commands</code> block escape.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Section 2: Interactive Showcase ── -->
+      <section class="section section-alt" id="showcase">
+        <div class="container">
+          <div class="section-head">
+            <p class="kicker" data-i18n="showcase.kicker">LIVE PRODUCT SURFACES</p>
+            <h2 data-i18n="showcase.title">One Ledger, Every Surface in Sync</h2>
+            <p class="section-desc" data-i18n="showcase.desc">
+              Web Console, Lark/Feishu IM bot, Oma TUI, and in-browser Coding worktree terminals
+              all project the same canonical SQLite ledger.
+            </p>
+          </div>
+
+          <div class="showcase-tabs" role="tablist" aria-label="Product screenshots">
+            <button type="button" class="tab-pill active" data-shot="today" role="tab" aria-selected="true" data-i18n="shot.today.tab">
+              Today Inbox
+            </button>
+            <button type="button" class="tab-pill" data-shot="chat" role="tab" aria-selected="false" data-i18n="shot.chat.tab">
+              Chat Console
+            </button>
+            <button type="button" class="tab-pill" data-shot="workflow" role="tab" aria-selected="false" data-i18n="shot.workflow.tab">
+              Workflow DAG
+            </button>
+            <button type="button" class="tab-pill" data-shot="requirements" role="tab" aria-selected="false" data-i18n="shot.requirements.tab">
+              Requirements
+            </button>
+            <button type="button" class="tab-pill" data-shot="team" role="tab" aria-selected="false" data-i18n="shot.team.tab">
+              4-Harness Team
+            </button>
+            <button type="button" class="tab-pill" data-shot="wiki" role="tab" aria-selected="false" data-i18n="shot.wiki.tab">
+              Git Wiki
+            </button>
+            <button type="button" class="tab-pill" data-shot="tui" role="tab" aria-selected="false" data-i18n="shot.tui.tab">
+              Oma TUI
+            </button>
+          </div>
+
+          <div class="window-frame showcase-frame">
+            <div class="window-bar">
+              <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="win-title" id="showcase-title">Today Inbox</span>
+              <button type="button" class="win-zoom-btn" id="showcase-zoom" data-i18n="btn.expand">
+                Expand ↗
+              </button>
+            </div>
+            <div class="showcase-stage">
+              <img
+                id="showcase-img"
+                src="./screenshots/today.png"
+                alt="Today Inbox"
+                loading="lazy"
+              />
+            </div>
+            <div class="showcase-caption">
+              <p id="showcase-desc"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Section 3: Skills + Product MCP ── -->
+      <section class="section" id="skills">
+        <div class="container">
+          <div class="section-head">
+            <p class="kicker" data-i18n="skills.kicker">CONTROL PLANE VIA CHAT</p>
+            <h2 data-i18n="skills.title">Operate the Console with Skills + Product MCP</h2>
+            <p class="section-desc" data-i18n="skills.desc">
+              Every resource editor embeds a live PA side-panel. Type <code>/</code> to invoke
+              role-scoped progressive skills backed by per-Run Product MCP servers with single-Run
+              bearer tokens revoked on settle.
+            </p>
+          </div>
+
+          <div class="callout-strip">
+            <span class="callout-badge" data-i18n="skills.proposeBadge">PROPOSE ≠ SAVE</span>
+            <p data-i18n="skills.proposeText">
+              Agents never silently overwrite team configs, project bindings, or workflow DAGs.
+              Every mutation returns a field-by-field Proposal Card: Adopt to form → Review diff →
+              Explicit Save.
+            </p>
+          </div>
+
+          <div class="filter-row" role="group" aria-label="Filter skills by role">
+            <button type="button" class="tab-pill active" data-skill-filter="all" data-i18n="skills.filterAll">
+              All (10)
+            </button>
+            <button type="button" class="tab-pill" data-skill-filter="pa" data-i18n="skills.filterPa">
+              PA Control Plane (7)
+            </button>
+            <button type="button" class="tab-pill" data-skill-filter="worker" data-i18n="skills.filterWorker">
+              Worker Execution (4)
+            </button>
+          </div>
+
+          <div class="skills-grid" id="skills-grid"></div>
+        </div>
+      </section>
+
+      <!-- ── Section 4: Architecture & Security ── -->
+      <section class="section section-alt" id="architecture">
+        <div class="container">
+          <div class="section-head">
+            <p class="kicker" data-i18n="arch.kicker">SYSTEM INVARIANTS &amp; GUARDRAILS</p>
+            <h2 data-i18n="arch.title">Built for Long-Term Integrity, Not Demo Magic</h2>
+            <p class="section-desc" data-i18n="arch.desc">
+              Single-operator self-hosted architecture: minimal domain ontology, atomic commits,
+              isolated one-shot child processes, and fail-closed security boundaries.
+            </p>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-kicker" data-i18n="arch.invKicker">6 ENGINEERING INVARIANTS</div>
+              <h3 data-i18n="arch.invTitle">How Reliability Holds Under Concurrency</h3>
+              <ul class="check-list" id="invariants-list"></ul>
+            </div>
+
+            <div class="card">
+              <div class="card-kicker kicker-amber" data-i18n="arch.secKicker">
+                SINGLE-OPERATOR SECURITY MODEL
+              </div>
+              <h3 data-i18n="arch.secTitle">Enforced Runtime Guardrails</h3>
+              <ul class="check-list" id="security-list"></ul>
+            </div>
+          </div>
+
+          <div class="stack-strip">
+            <span class="stack-label" data-i18n="arch.stackLabel">STACK</span>
+            <span class="stack-pill">Bun 1.4</span>
+            <span class="stack-pill">TypeScript 6</span>
+            <span class="stack-pill">Elysia HTTP + WS</span>
+            <span class="stack-pill">SQLite + Drizzle ORM</span>
+            <span class="stack-pill">Next.js 15 App Router</span>
+            <span class="stack-pill">Agent Client Protocol (ACP)</span>
+            <span class="stack-pill">Agent Host Protocol (AHP)</span>
+            <span class="stack-pill">bubblewrap Sandbox</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Section 5: Quick Start ── -->
+      <section class="section" id="quickstart">
+        <div class="container">
+          <div class="section-head">
+            <p class="kicker" data-i18n="qs.kicker">ZERO-INFRA SELF-HOSTING</p>
+            <h2 data-i18n="qs.title">Up and Running in Two Minutes</h2>
+            <p class="section-desc" data-i18n="qs.desc">
+              No Docker Compose sprawl, no Postgres, no Redis. Code and state live in separate
+              directories so upgrades never touch your data.
+            </p>
+          </div>
+
+          <div class="qs-tabs" role="tablist" aria-label="Installation method">
+            <button type="button" class="tab-pill active" data-qs-tab="gateway" role="tab" aria-selected="true" data-i18n="qs.tabGateway">
+              Prebuilt CLI + Gateway (Fastest)
+            </button>
+            <button type="button" class="tab-pill" data-qs-tab="source" role="tab" aria-selected="false" data-i18n="qs.tabSource">
+              Run from Source
+            </button>
+          </div>
+
+          <div class="qs-panel active" data-qs-panel="gateway">
+            <div class="code-card">
+              <div class="code-head">
+                <span data-i18n="qs.gatewayStep">Install oma + prebuilt backend &amp; web bundle</span>
+                <button type="button" class="copy-btn" data-copy-target="qs-cmd-gateway" data-i18n="btn.copy">
+                  Copy
+                </button>
+              </div>
+              <pre><code id="qs-cmd-gateway">curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+oma gateway up        # foreground; use `oma gateway up -d` for background</code></pre>
+            </div>
+
+            <p class="qs-note" data-i18n="qs.gatewayNote">
+              Open <code>http://127.0.0.1:3001/login</code> and sign in with the password printed
+              by <code>oma gateway up</code> (stored <code>0600</code> in
+              <code>~/.oma/gateway-secrets.json</code>).
+            </p>
+
+            <div class="cmd-table">
+              <div class="cmd-row">
+                <code>oma gateway up -d</code>
+                <span data-i18n="qs.cmdUp">Start backend + web in background, returns once healthy</span>
+              </div>
+              <div class="cmd-row">
+                <code>oma gateway status</code>
+                <span data-i18n="qs.cmdStatus">Show installed version, process health, and login password</span>
+              </div>
+              <div class="cmd-row">
+                <code>oma gateway down</code>
+                <span data-i18n="qs.cmdDown">Stop background gateway</span>
+              </div>
+              <div class="cmd-row">
+                <code>oma update</code>
+                <span data-i18n="qs.cmdUpdate">Upgrade CLI and gateway bundle together (--check to inspect)</span>
+              </div>
+              <div class="cmd-row">
+                <code>oma -p "Summarize docs/architecture/README.md"</code>
+                <span data-i18n="qs.cmdPrompt">Run a standalone one-shot CLI prompt with oma</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="qs-panel" data-qs-panel="source">
+            <div class="code-card">
+              <div class="code-head">
+                <span data-i18n="qs.sourceStep">Clone, install, and start backend (:3000) + web (:3001)</span>
+                <button type="button" class="copy-btn" data-copy-target="qs-cmd-source" data-i18n="btn.copy">
+                  Copy
+                </button>
+              </div>
+              <pre><code id="qs-cmd-source">git clone https://github.com/Chengchcc/crewdesk.git
+cd crewdesk
+bun install
+export ANTHROPIC_API_KEY=sk-ant-...   # or OpenAI / DeepSeek / Groq / OpenRouter
+bun run dev</code></pre>
+            </div>
+
+            <p class="qs-note" data-i18n="qs.sourceNote">
+              Requires Bun ≥ 1.3.14, <code>ripgrep</code>, <code>bubblewrap</code>, and
+              <code>openssl</code>. Built-in providers: Anthropic, OpenAI, DeepSeek, Groq,
+              OpenRouter, plus custom endpoints in <code>~/.oma/models.yml</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="./icon.svg" alt="" width="20" height="20" />
+          <span>CrewDesk</span>
+          <span class="footer-sep">·</span>
+          <span data-i18n="footer.license">MIT License</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
+          <a
+            href="https://github.com/Chengchcc/crewdesk/blob/master/docs/README.md"
+            target="_blank"
+            rel="noreferrer"
+            data-i18n="footer.wiki"
+            >Project Wiki</a
+          >
+          <a
+            href="https://github.com/Chengchcc/crewdesk/blob/master/docs/architecture/design-philosophy.md"
+            target="_blank"
+            rel="noreferrer"
+            data-i18n="footer.philosophy"
+            >Design Philosophy</a
+          >
+          <a
+            href="https://www.npmjs.com/package/@chengchenccc/oh-my-agent?activeTab=versions"
+            target="_blank"
+            rel="noreferrer"
+            >npm (oma)</a
+          >
+          <a href="https://github.com/Chengchcc/crewdesk/issues" target="_blank" rel="noreferrer"
+            >Issues</a
+          >
+        </div>
+      </div>
+    </footer>
+
+    <!-- Lightbox modal (used for both screenshots and HD MP4 demo) -->
+    <div class="modal-backdrop" id="media-modal" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-head">
+          <span id="modal-title"></span>
+          <button type="button" class="modal-close" id="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+      </div>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
