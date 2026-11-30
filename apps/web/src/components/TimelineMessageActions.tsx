@@ -8,12 +8,14 @@ import {
   GitFork,
   Pencil,
   RotateCcw,
+  ThumbsDown,
   Undo2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { ChatFeedbackDialog } from "@/components/ChatFeedbackDialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -92,6 +94,8 @@ export function TimelineMessageActions({
   const [editing, setEditing] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackSent, setFeedbackSent] = useState(false);
   const [draft, setDraft] = useState("");
   const isUser = item.sender.kind === "human";
 
@@ -240,14 +244,26 @@ export function TimelineMessageActions({
                 <Undo2 className="size-3.5" />
               </Button>
               {resolvedRunId && (
-                <Link
-                  href={`/system/runs/${resolvedRunId}?from=${encodeURIComponent(`/chat/${conversationId}`)}`}
-                  className={cn("inline-flex items-center justify-center", ICON_BTN)}
-                  title={t("Open run detail")}
-                  aria-label={t("Open run detail")}
-                >
-                  <ExternalLink className="size-3.5" />
-                </Link>
+                <>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className={cn(ICON_BTN, feedbackSent && "text-(--err)")}
+                    title="纠偏并沉淀为回归用例"
+                    aria-label="纠偏并沉淀为回归用例"
+                    onClick={() => setFeedbackOpen(true)}
+                  >
+                    <ThumbsDown className="size-3.5" />
+                  </Button>
+                  <Link
+                    href={`/system/runs/${resolvedRunId}?from=${encodeURIComponent(`/chat/${conversationId}`)}`}
+                    className={cn("inline-flex items-center justify-center", ICON_BTN)}
+                    title={t("Open run detail")}
+                    aria-label={t("Open run detail")}
+                  >
+                    <ExternalLink className="size-3.5" />
+                  </Link>
+                </>
               )}
             </>
           )}
@@ -299,6 +315,14 @@ export function TimelineMessageActions({
             </Button>
           )}
         </div>
+      )}
+      {resolvedRunId && (
+        <ChatFeedbackDialog
+          runId={resolvedRunId}
+          open={feedbackOpen}
+          onOpenChange={setFeedbackOpen}
+          onRecorded={() => setFeedbackSent(true)}
+        />
       )}
     </div>
   );

@@ -6,7 +6,7 @@ import type { AiJsonAdvisor } from "../../infra/ai-advisor.js";
 import { NotFoundError, ValidationError } from "../../infra/domain-errors.js";
 import { GOLDEN_INTENT_CASES } from "../product-tools/golden-intent.cases.js";
 import type { EvalSqliteStore } from "./adapter-sqlite.js";
-import { diagnoseEvalRun, type EvalDiagnosis } from "./diagnose.js";
+import { diagnoseEvalRun, type EvalDiagnosis, type EvalKnobRecipe } from "./diagnose.js";
 import {
   diffEvalRuns,
   type EvalCase,
@@ -16,11 +16,44 @@ import {
   type EvalRunStatus,
   type EvalSuite,
   type GraderSpec,
+  graderSpecSchema,
   type RunFeedbackRow,
   summarizeEvalResults,
 } from "./domain.js";
 import { type GraderRuntimeDeps, gradeEvalTrial, type TrialObservation } from "./graders.js";
 import type { EvalSuiteCommitInfo, EvalSuiteStore } from "./suite-store.js";
+import { type SynthesizedEvalCase, synthesizeEvalCase } from "./synthesize.js";
+
+export type AutoTuneGoal = "pass_rate" | "cost" | "latency" | "balanced";
+
+export interface AutoTuneCandidateOutcome {
+  readonly recipe: EvalKnobRecipe;
+  readonly evalRunId: string;
+  readonly status: EvalRunStatus;
+  readonly passRate: number;
+  readonly p95DurationMs: number;
+  readonly totalCostUsd: number;
+  readonly deltaPassRate: number;
+  readonly deltaP95DurationMs: number | null;
+  readonly deltaCostUsd: number;
+  readonly regressions: number;
+  readonly improvements: number;
+  readonly qualified: boolean;
+  readonly rejectReason?: string;
+}
+
+export interface AutoTuneResult {
+  readonly baselineRunId: string;
+  readonly suiteId: string;
+  readonly goal: AutoTuneGoal;
+  readonly status: "proposed" | "winner_found" | "no_improvement" | "no_candidates";
+  readonly diagnosisSummary: string;
+  readonly totalSpentUsd: number;
+  readonly trials: AutoTuneCandidateOutcome[];
+  readonly winner: AutoTuneCandidateOutcome | null;
+  readonly proposalId: string | null;
+  readonly targetAgentId: string | null;
+}
 
 export interface EvalCaseExecutionResult {
   readonly runId?: string | null;
@@ -75,6 +108,26 @@ export interface EvalServiceDeps {
     readonly listAvailableModels?: () => Promise<readonly string[]>;
     readonly advisor?: AiJsonAdvisor | null;
   };
+  readonly autoTuneHooks?: {
+    /** File a durable `agent_config` proposal for a verified winning Auto-Tune candidate. */
+    readonly proposeWinningAgentConfig?: (input: {
+      agentId: string;
+      modelOverride?: string;
+      reasoningEffort?: "none" | "low" | "high" | "max";
+      promptOverride?: string;
+      summary: string;
+      comparison: {
+        baselineRunId: string;
+        candidateRunId: string;
+        suiteId: string;
+        goal: AutoTuneGoal;
+        passRateBefore: number;
+        passRateAfter: number;
+        p95DeltaMs: number;
+        costDeltaUsd: number;
+      };
+    }) => Promise<{ proposalId: string } | null>;
+  };
 }
 
 /** Built-in showcase suite derived from ADR 0057's `GOLDEN_INTENT_CASES` so
@@ -115,6 +168,183 @@ export function createEvalService(deps: EvalServiceDeps) {
   const { db, suiteStore, sqliteStore, ulid, execution } = deps;
   const cancelledRuns = new Set<string>();
   const inflightRuns = new Map<string, Promise<EvalRunRow>>();
+
+  /** Extract real user prompt, assistant reply, and tool facts from a persisted
+   *  production Agent Run (`branch_input_queue` + `conversation_ledger` + `terminal_result`). */
+  function extractRunContext(runId: string): {
+    runId: string;
+    agentId: string;
+    conversationId: string;
+    userInput: string;
+    assistantOutput: string;
+    toolNames: string[];
+    toolErrors: string[];
+    error: string | null;
+  } {
+    const runRow = db
+      .query(
+        `SELECT run_id AS runId, agent_id AS agentId, conversation_id AS conversationId,
+                created_at AS createdAt, terminal_result AS terminalResult
+           FROM agent_run
+          WHERE run_id = ?`,
+      )
+      .get(runId) as {
+      runId: string;
+      agentId: string;
+      conversationId: string;
+      createdAt: number;
+      terminalResult: string | null;
+    } | null;
+    if (!runRow) throw new NotFoundError("AgentRun", runId);
+
+    let userInput = "";
+    // 1. Exact triggering input queued for this run.
+    const queued = db
+      .query(
+        `SELECT message FROM branch_input_queue
+          WHERE run_id = ?
+          ORDER BY created_at ASC LIMIT 1`,
+      )
+      .get(runId) as { message: string } | null;
+    if (queued?.message) {
+      try {
+        const parsed = JSON.parse(queued.message) as { text?: string };
+        userInput = parsed.text?.trim() ?? "";
+      } catch {
+        userInput = queued.message.trim();
+      }
+    }
+    // 2. Fallback: latest user message in conversation_ledger (production stores kind='message'
+    //    with role='user'; legacy fixtures may store kind='user').
+    if (!userInput) {
+      const msgRow = db
+        .query(
+          `SELECT content FROM conversation_ledger
+            WHERE conversation_id = ?
+              AND ((kind = 'message' AND json_extract(content, '$.role') = 'user') OR kind = 'user')
+              AND ts <= ?
+            ORDER BY seq DESC LIMIT 1`,
+        )
+        .get(runRow.conversationId, runRow.createdAt + 2000) as { content: string } | null;
+      if (msgRow?.content) {
+        try {
+          const parsed = JSON.parse(msgRow.content) as { text?: string };
+          userInput = parsed.text?.trim() || "";
+        } catch {
+          userInput = msgRow.content.trim();
+        }
+      }
+    }
+
+    let assistantOutput = "";
+    let runError: string | null = null;
+    const toolNames: string[] = [];
+    const toolErrors: string[] = [];
+    if (runRow.terminalResult) {
+      try {
+        const outcome = JSON.parse(runRow.terminalResult) as {
+          error?: string;
+          messages?: Array<{
+            role?: string;
+            text?: string;
+            blocks?: Array<{
+              type?: string;
+              name?: string;
+              is_error?: boolean;
+              content?: string;
+            }>;
+          }>;
+        };
+        if (typeof outcome.error === "string" && outcome.error.trim()) {
+          runError = outcome.error.trim();
+        }
+        const msgs = outcome.messages ?? [];
+        for (const m of msgs) {
+          if (m.role === "assistant" && typeof m.text === "string" && m.text.trim()) {
+            assistantOutput = m.text.trim();
+          }
+          for (const b of m.blocks ?? []) {
+            if (b.type === "tool_use" && typeof b.name === "string") {
+              toolNames.push(b.name);
+            } else if (b.type === "tool_result" && b.is_error && typeof b.content === "string") {
+              toolErrors.push(b.content.slice(0, 140));
+            }
+          }
+        }
+      } catch {
+        /* malformed terminalResult is non-fatal */
+      }
+    }
+
+    return {
+      runId: runRow.runId,
+      agentId: runRow.agentId,
+      conversationId: runRow.conversationId,
+      userInput: userInput || `Replay run ${runId}`,
+      assistantOutput,
+      toolNames,
+      toolErrors,
+      error: runError,
+    };
+  }
+
+  function qualifiesForGoal(
+    goal: AutoTuneGoal,
+    diff: EvalRunDiff,
+  ): {
+    qualified: boolean;
+    score: number;
+    rejectReason?: string;
+  } {
+    const p95Delta = diff.deltaP95DurationMs ?? 0;
+    // Hard safety guardrail: never regress pass rate or break previously passing cases.
+    if (diff.deltaPassRate < -0.001 || diff.regressions > 0) {
+      return {
+        qualified: false,
+        score: -1,
+        rejectReason: `通过率退化或引入 ${diff.regressions} 条回归失败`,
+      };
+    }
+    if (goal === "pass_rate") {
+      if (diff.deltaPassRate <= 0.001) {
+        return { qualified: false, score: 0, rejectReason: "通过率未提升" };
+      }
+      return {
+        qualified: true,
+        score: diff.deltaPassRate * 100 - diff.deltaCostUsd * 10,
+      };
+    }
+    if (goal === "cost") {
+      if (diff.deltaCostUsd >= -0.0001) {
+        return { qualified: false, score: 0, rejectReason: "成本未下降" };
+      }
+      return {
+        qualified: true,
+        score: -diff.deltaCostUsd * 1000 + diff.deltaPassRate * 50,
+      };
+    }
+    if (goal === "latency") {
+      if (p95Delta >= -200) {
+        return { qualified: false, score: 0, rejectReason: "P95 延迟未显著下降" };
+      }
+      return {
+        qualified: true,
+        score: -p95Delta / 1000 + diff.deltaPassRate * 50,
+      };
+    }
+    // balanced
+    const improved = diff.deltaPassRate > 0.001 || p95Delta <= -500 || diff.deltaCostUsd <= -0.0005;
+    if (!improved) {
+      return { qualified: false, score: 0, rejectReason: "相对基线无显著改善" };
+    }
+    return {
+      qualified: true,
+      score:
+        diff.deltaPassRate * 100 +
+        Math.max(0, -p95Delta) / 2000 +
+        Math.max(0, -diff.deltaCostUsd) * 200,
+    };
+  }
 
   async function prepareWorkDir(
     evalRunId: string,
@@ -548,6 +778,202 @@ export function createEvalService(deps: EvalServiceDeps) {
       );
     },
 
+    /** P1 AI-native Auto-Tune: given a baseline eval run, goal, and budget cap,
+     *  generate candidate knob recipes, execute them in isolated sandboxes, diff
+     *  every candidate against the baseline, and (when a strictly winning variant
+     *  exists) file a durable `agent_config` Proposal surfaced in `/today`. */
+    async autoTuneEvalRun(
+      evalRunId: string,
+      opts?: {
+        goal?: AutoTuneGoal;
+        maxCandidates?: number;
+        maxTotalCostUsd?: number;
+        autoPropose?: boolean;
+        useAi?: boolean;
+      },
+    ): Promise<AutoTuneResult> {
+      const goal: AutoTuneGoal = opts?.goal ?? "balanced";
+      const maxCandidates = Math.max(1, Math.min(3, Math.floor(opts?.maxCandidates ?? 2)));
+      const budgetCap =
+        typeof opts?.maxTotalCostUsd === "number" &&
+        Number.isFinite(opts.maxTotalCostUsd) &&
+        opts.maxTotalCostUsd > 0
+          ? opts.maxTotalCostUsd
+          : 0.3;
+
+      const baseline = sqliteStore.getEvalRun(evalRunId);
+      if (!baseline) throw new NotFoundError("EvalRun", evalRunId);
+      const suite = suiteStore.readParsed(baseline.suiteId);
+      if (!suite) throw new NotFoundError("EvalSuite", baseline.suiteId);
+
+      const diagnosis = await this.diagnoseEvalRun(evalRunId, { useAi: opts?.useAi });
+      const candidates: EvalKnobRecipe[] = [...diagnosis.recipes];
+
+      // Even on a healthy baseline, cost/latency goals can still test a faster model or lower effort.
+      if (
+        candidates.length === 0 &&
+        (goal === "cost" || goal === "latency" || goal === "balanced")
+      ) {
+        const availableModels = deps.diagnoseHooks?.listAvailableModels
+          ? await deps.diagnoseHooks.listAvailableModels().catch(() => [] as readonly string[])
+          : [];
+        const currentModel = baseline.modelRef ?? null;
+        const fastModel = availableModels.find(
+          (m) => m !== currentModel && /flash|haiku|mini|fast|lite/i.test(m),
+        );
+        if (fastModel) {
+          candidates.push({
+            id: "auto-fast-model",
+            title: `切换更轻快模型 ${fastModel}`,
+            rationale: "基线已通过，尝试更低延迟与成本的候选模型并验证零回归。",
+            expectedImpact: "降低 P95 延迟与单轮成本",
+            scope: "all",
+            label: `auto-tune: ${fastModel.split("/").pop() ?? fastModel}`,
+            modelOverride: fastModel,
+            reasoningEffort: "low",
+          });
+        } else if (baseline.reasoningEffort === "high" || baseline.reasoningEffort === "max") {
+          candidates.push({
+            id: "auto-lower-effort",
+            title: "将思考强度降为 low",
+            rationale: "基线已通过，尝试降低推理档位以缩短首字与总耗时。",
+            expectedImpact: "降低延迟与推理 token 消耗",
+            scope: "all",
+            label: "auto-tune: reasoning=low",
+            reasoningEffort: "low",
+          });
+        }
+      }
+
+      const selected = candidates.slice(0, maxCandidates);
+      if (selected.length === 0) {
+        return {
+          baselineRunId: evalRunId,
+          suiteId: baseline.suiteId,
+          goal,
+          status: "no_candidates",
+          diagnosisSummary: diagnosis.summary,
+          totalSpentUsd: 0,
+          trials: [],
+          winner: null,
+          proposalId: null,
+          targetAgentId:
+            baseline.targetKind === "agent" ? baseline.targetRef : (suite.target.agentId ?? null),
+        };
+      }
+
+      let spentUsd = 0;
+      const trials: AutoTuneCandidateOutcome[] = [];
+      let best: { outcome: AutoTuneCandidateOutcome; score: number } | null = null;
+
+      for (const recipe of selected) {
+        const remaining = Math.max(0.01, budgetCap - spentUsd);
+        if (spentUsd >= budgetCap) break;
+
+        const candidateRun = await this.startEvalRun(baseline.suiteId, {
+          label: `[auto-tune] ${recipe.label}`,
+          modelOverride: recipe.modelOverride,
+          reasoningEffort: recipe.reasoningEffort,
+          promptOverride: recipe.promptOverride,
+          maxTotalCostUsd: remaining,
+          wait: true,
+        });
+        const runCost = candidateRun.summary?.totalCostUsd ?? 0;
+        spentUsd += runCost;
+
+        const diff = this.diffRuns(evalRunId, candidateRun.evalRunId);
+        const evalScore = qualifiesForGoal(goal, diff);
+        const outcome: AutoTuneCandidateOutcome = {
+          recipe,
+          evalRunId: candidateRun.evalRunId,
+          status: candidateRun.status,
+          passRate: candidateRun.summary?.passRate ?? 0,
+          p95DurationMs: candidateRun.summary?.p95DurationMs ?? 0,
+          totalCostUsd: runCost,
+          deltaPassRate: diff.deltaPassRate,
+          deltaP95DurationMs: diff.deltaP95DurationMs,
+          deltaCostUsd: diff.deltaCostUsd,
+          regressions: diff.regressions,
+          improvements: diff.improvements,
+          qualified: evalScore.qualified,
+          ...(evalScore.rejectReason ? { rejectReason: evalScore.rejectReason } : {}),
+        };
+        trials.push(outcome);
+        if (evalScore.qualified && (!best || evalScore.score > best.score)) {
+          best = { outcome, score: evalScore.score };
+        }
+      }
+
+      const targetAgentId =
+        baseline.targetKind === "agent" ? baseline.targetRef : (suite.target.agentId ?? null);
+
+      if (!best) {
+        return {
+          baselineRunId: evalRunId,
+          suiteId: baseline.suiteId,
+          goal,
+          status: "no_improvement",
+          diagnosisSummary: diagnosis.summary,
+          totalSpentUsd: spentUsd,
+          trials,
+          winner: null,
+          proposalId: null,
+          targetAgentId,
+        };
+      }
+
+      let proposalId: string | null = null;
+      if (
+        opts?.autoPropose !== false &&
+        targetAgentId &&
+        deps.autoTuneHooks?.proposeWinningAgentConfig
+      ) {
+        const passBefore = baseline.summary?.passRate ?? 0;
+        const passAfter = best.outcome.passRate;
+        const p95Delta = best.outcome.deltaP95DurationMs ?? 0;
+        const summary = [
+          `Auto-Tune（${goal}）在 ${baseline.suiteId} 验证胜出：`,
+          `通过率 ${Math.round(passBefore * 100)}% → ${Math.round(passAfter * 100)}%`,
+          `P95 ${p95Delta >= 0 ? "+" : ""}${Math.round(p95Delta)}ms`,
+          `成本 ${best.outcome.deltaCostUsd >= 0 ? "+" : ""}$${best.outcome.deltaCostUsd.toFixed(4)}`,
+          `（方案：${best.outcome.recipe.title}）`,
+        ].join("，");
+        const created = await deps.autoTuneHooks
+          .proposeWinningAgentConfig({
+            agentId: targetAgentId,
+            modelOverride: best.outcome.recipe.modelOverride,
+            reasoningEffort: best.outcome.recipe.reasoningEffort,
+            promptOverride: best.outcome.recipe.promptOverride,
+            summary,
+            comparison: {
+              baselineRunId: evalRunId,
+              candidateRunId: best.outcome.evalRunId,
+              suiteId: baseline.suiteId,
+              goal,
+              passRateBefore: passBefore,
+              passRateAfter: passAfter,
+              p95DeltaMs: p95Delta,
+              costDeltaUsd: best.outcome.deltaCostUsd,
+            },
+          })
+          .catch(() => null);
+        proposalId = created?.proposalId ?? null;
+      }
+
+      return {
+        baselineRunId: evalRunId,
+        suiteId: baseline.suiteId,
+        goal,
+        status: proposalId ? "proposed" : "winner_found",
+        diagnosisSummary: diagnosis.summary,
+        totalSpentUsd: spentUsd,
+        trials,
+        winner: best.outcome,
+        proposalId,
+        targetAgentId,
+      };
+    },
+
     /** Wait for any in-flight eval runs (useful for graceful shutdown & tests). */
     async drainInflight() {
       await Promise.allSettled([...inflightRuns.values()]);
@@ -583,6 +1009,36 @@ export function createEvalService(deps: EvalServiceDeps) {
       return sqliteStore.listFeedback(filter);
     },
 
+    /** P0 AI-native synthesis: turn any production Agent Run + 1-sentence human
+     *  correction into a ready-to-save EvalCase draft (with `llm_judge` rubric
+     *  and optional routing assertions) without filling JSON forms. */
+    async synthesizeCaseFromRun(input: {
+      runId: string;
+      feedback?: string;
+      suiteId?: string;
+      useAi?: boolean;
+    }): Promise<SynthesizedEvalCase> {
+      const ctx = extractRunContext(input.runId);
+      const existingSuites = suiteStore.listSuites().map((s) => ({
+        id: s.id,
+        name: s.name,
+        targetKind: s.target.kind,
+        targetRef: s.target.ref,
+      }));
+      return synthesizeEvalCase(
+        {
+          ...ctx,
+          feedback: input.feedback,
+          preferredSuiteId: input.suiteId,
+          existingSuites,
+        },
+        {
+          advisor: deps.diagnoseHooks?.advisor ?? null,
+          useAi: input.useAi,
+        },
+      );
+    },
+
     /** ADR 0085 D7: Promote a production Agent Run or Workflow Execution into a
      *  versioned `<dataDir>/evals/<suiteId>.eval.json` regression case. */
     promoteToEvalCase(input: {
@@ -595,15 +1051,26 @@ export function createEvalService(deps: EvalServiceDeps) {
       tags?: readonly string[];
       note?: string;
       expectedContains?: string;
+      input?: string | Record<string, unknown>;
+      rubric?: string;
+      graders?: readonly GraderSpec[];
+      targetAgentId?: string;
     }) {
-      if (!input.runId && !input.workflowExecutionId) {
-        throw new ValidationError("Either runId or workflowExecutionId is required");
+      if (!input.runId && !input.workflowExecutionId && !input.input) {
+        throw new ValidationError("Either runId, workflowExecutionId, or input is required");
       }
 
       let targetKind: "skill" | "workflow" | "agent" = "agent";
-      let targetRef = "front";
-      let caseInput: string | Record<string, unknown> = "";
+      let targetRef = input.targetAgentId?.trim() || "default";
+      let caseInput: string | Record<string, unknown> = input.input ?? "";
       const graders: GraderSpec[] = [];
+
+      if (input.graders && input.graders.length > 0) {
+        for (const raw of input.graders) {
+          const parsed = graderSpecSchema.safeParse(raw);
+          if (parsed.success) graders.push(parsed.data);
+        }
+      }
 
       if (input.workflowExecutionId) {
         const wfRow = db
@@ -621,80 +1088,66 @@ export function createEvalService(deps: EvalServiceDeps) {
         if (!wfRow) throw new NotFoundError("WorkflowExecution", input.workflowExecutionId);
         targetKind = "workflow";
         targetRef = wfRow.workflowId;
-        try {
-          caseInput = JSON.parse(wfRow.input) as Record<string, unknown>;
-        } catch {
-          caseInput = {};
-        }
-        graders.push({
-          type: "workflow_outcome",
-          expectedStatus: "success",
-          ...(wfRow.exit ? { expectedExit: wfRow.exit } : {}),
-          forbidBudgetExhausted: true,
-        });
-      } else if (input.runId) {
-        const runRow = db
-          .query(
-            `SELECT run_id AS runId, agent_id AS agentId, conversation_id AS conversationId
-               FROM agent_run
-              WHERE run_id = ?`,
-          )
-          .get(input.runId) as {
-          runId: string;
-          agentId: string;
-          conversationId: string;
-        } | null;
-        if (!runRow) throw new NotFoundError("AgentRun", input.runId);
-        targetRef = runRow.agentId;
-
-        // Pull the most recent user message from the run's conversation ledger.
-        const msgRow = db
-          .query(
-            `SELECT content FROM conversation_ledger
-              WHERE conversation_id = ? AND kind = 'user'
-              ORDER BY seq DESC LIMIT 1`,
-          )
-          .get(runRow.conversationId) as { content: string } | null;
-        if (msgRow?.content) {
+        if (!caseInput) {
           try {
-            const parsed = JSON.parse(msgRow.content) as { text?: string };
-            caseInput = parsed.text?.trim() || msgRow.content;
+            caseInput = JSON.parse(wfRow.input) as Record<string, unknown>;
           } catch {
-            caseInput = msgRow.content;
+            caseInput = {};
           }
-        }
-        if (!caseInput) caseInput = `Replay run ${input.runId}`;
-
-        // Check if any skill was activated in this run.
-        const skillRow = db
-          .query(
-            `SELECT json_extract(data, '$.skillName') AS skillName
-               FROM agent_run_event
-              WHERE run_id = ? AND type = 'skill_activated'
-              LIMIT 1`,
-          )
-          .get(input.runId) as { skillName: string | null } | null;
-        if (skillRow?.skillName) {
-          targetKind = "skill";
-          targetRef = skillRow.skillName;
-          graders.push({
-            type: "skill_activated",
-            skillName: skillRow.skillName,
-            expected: true,
-          });
-        }
-        if (input.expectedContains?.trim()) {
-          graders.push({
-            type: "output_match",
-            contains: [input.expectedContains.trim()],
-          });
         }
         if (graders.length === 0) {
           graders.push({
-            type: "output_match",
-            notContains: ["Internal server error"],
+            type: "workflow_outcome",
+            expectedStatus: "success",
+            ...(wfRow.exit ? { expectedExit: wfRow.exit } : {}),
+            forbidBudgetExhausted: true,
           });
         }
+      } else if (input.runId) {
+        const runCtx = extractRunContext(input.runId);
+        targetRef = input.targetAgentId?.trim() || runCtx.agentId;
+        if (!caseInput) caseInput = runCtx.userInput;
+
+        if (graders.length === 0) {
+          // Check if any skill was activated in this run.
+          const skillRow = db
+            .query(
+              `SELECT json_extract(data, '$.skillName') AS skillName
+                 FROM agent_run_event
+                WHERE run_id = ? AND type = 'skill_activated'
+                LIMIT 1`,
+            )
+            .get(input.runId) as { skillName: string | null } | null;
+          if (skillRow?.skillName) {
+            targetKind = "skill";
+            targetRef = skillRow.skillName;
+            graders.push({
+              type: "skill_activated",
+              skillName: skillRow.skillName,
+              expected: true,
+            });
+          }
+        }
+      }
+
+      if (input.expectedContains?.trim()) {
+        graders.push({
+          type: "output_match",
+          contains: [input.expectedContains.trim()],
+        });
+      }
+      if (input.rubric?.trim() && !graders.some((g) => g.type === "llm_judge")) {
+        graders.push({
+          type: "llm_judge",
+          rubric: input.rubric.trim(),
+          minScore: 4,
+        });
+      }
+      if (graders.length === 0) {
+        graders.push({
+          type: "output_match",
+          notContains: ["Internal server error"],
+        });
       }
 
       const existing = suiteStore.readParsed(input.suiteId);
@@ -705,8 +1158,10 @@ export function createEvalService(deps: EvalServiceDeps) {
         id: caseId,
         name:
           input.caseName?.trim() ||
-          `Promoted from ${(input.runId ?? input.workflowExecutionId ?? "").slice(0, 10)}`,
-        tags: [...(input.tags ?? []), "promoted"],
+          (typeof caseInput === "string" && caseInput.trim()
+            ? caseInput.trim().slice(0, 56)
+            : `Promoted from ${(input.runId ?? input.workflowExecutionId ?? caseId).slice(0, 10)}`),
+        tags: [...new Set([...(input.tags ?? []), "promoted"])],
         input: caseInput,
         graders,
         budget: { maxDurationMs: 120_000, maxToolCalls: 20 },
@@ -729,19 +1184,22 @@ export function createEvalService(deps: EvalServiceDeps) {
 
       const saved = suiteStore.write(input.suiteId, nextSuite, {
         author: "user",
-        summary: `Promote ${input.runId ?? input.workflowExecutionId} to ${input.suiteId}/${caseId}`,
+        summary: `Promote ${input.runId ?? input.workflowExecutionId ?? caseId} to ${input.suiteId}/${caseId}`,
       });
 
-      const feedback = sqliteStore.saveFeedback({
-        feedbackId: ulid(),
-        runId: input.runId ?? null,
-        workflowExecutionId: input.workflowExecutionId ?? null,
-        rating: "down",
-        tags: input.tags ?? ["regression"],
-        note: input.note ?? null,
-        promotedSuiteId: input.suiteId,
-        promotedCaseId: caseId,
-      });
+      const feedback =
+        input.runId || input.workflowExecutionId
+          ? sqliteStore.saveFeedback({
+              feedbackId: ulid(),
+              runId: input.runId ?? null,
+              workflowExecutionId: input.workflowExecutionId ?? null,
+              rating: "down",
+              tags: input.tags ?? ["regression"],
+              note: input.note ?? null,
+              promotedSuiteId: input.suiteId,
+              promotedCaseId: caseId,
+            })
+          : null;
 
       return { suite: saved.suite, commit: saved.commit, case: newCase, feedback };
     },

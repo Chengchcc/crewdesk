@@ -72,6 +72,8 @@ export const FRONT_ONLY_PRODUCT_TOOLS: ReadonlySet<string> = new Set([
   "eval_inspect",
   "eval_run",
   "eval_diff",
+  "eval_case_add",
+  "eval_auto_tune",
   "run_diagnose",
   "model_list",
 ]);
@@ -941,6 +943,70 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
         candidateRunId: { type: "string", description: "Candidate eval run id" },
       },
       required: ["baselineRunId", "candidateRunId"],
+    },
+  },
+  {
+    name: "eval_case_add",
+    description:
+      "Add a regression case to an eval suite from either a real production runId (auto-synthesizes rubric & routing assertions from the run + user's feedback) or an explicit input + rubric. Creates the suite automatically if it does not exist yet.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        runId: {
+          type: "string",
+          description: "Optional production Agent Run id to synthesize the regression case from",
+        },
+        suiteId: {
+          type: "string",
+          description: "Optional target eval suite id (defaults to the agent's suite)",
+        },
+        feedback: {
+          type: "string",
+          description: "User's 1-sentence correction or expected behavior",
+        },
+        input: {
+          type: "string",
+          description: "Explicit prompt input when not synthesizing from a runId",
+        },
+        rubric: {
+          type: "string",
+          description: "Optional LLM-as-a-Judge scoring rubric (pass >= 4/5)",
+        },
+        caseName: {
+          type: "string",
+          description: "Optional short title for the regression case",
+        },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "eval_auto_tune",
+    description:
+      "Run an autonomous goal-driven tuning loop on a baseline evalRunId: diagnoses failures/bottlenecks, runs up to 3 candidate knob variants in isolated sandboxes under a strict USD budget, compares against baseline with zero-regression guardrails, and files a durable agent_config Proposal to /today when a strict winner is verified.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        evalRunId: { type: "string", description: "Baseline eval run id to optimize from" },
+        goal: {
+          type: "string",
+          enum: ["pass_rate", "cost", "latency", "balanced"],
+          description: "Optimization objective (default balanced)",
+        },
+        maxCandidates: {
+          type: "number",
+          description: "Max candidate variants to test (1-3, default 2)",
+        },
+        maxTotalCostUsd: {
+          type: "number",
+          description: "Total budget cap in USD across all trials (default 0.30)",
+        },
+        autoPropose: {
+          type: "boolean",
+          description: "File a durable agent_config Proposal when a winner is found (default true)",
+        },
+      },
+      required: ["evalRunId"],
     },
   },
   {

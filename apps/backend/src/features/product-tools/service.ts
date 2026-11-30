@@ -496,6 +496,21 @@ export interface ProductToolsServiceDeps {
       wait?: boolean;
     }): Promise<unknown>;
     diff(input: { baselineRunId: string; candidateRunId: string }): Promise<unknown>;
+    addCase?(input: {
+      runId?: string;
+      suiteId?: string;
+      feedback?: string;
+      input?: string;
+      rubric?: string;
+      caseName?: string;
+    }): Promise<unknown>;
+    autoTune?(input: {
+      evalRunId: string;
+      goal?: "pass_rate" | "cost" | "latency" | "balanced";
+      maxCandidates?: number;
+      maxTotalCostUsd?: number;
+      autoPropose?: boolean;
+    }): Promise<unknown>;
   };
   /** ADR 0085 P1: single-run root-cause diagnosis & recent anomaly digest. */
   readonly runDiagnose?: (input: { runId?: string; windowHours?: number }) => Promise<unknown>;
@@ -2404,6 +2419,99 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
             );
           }
           const result = await deps.evals.diff({ baselineRunId, candidateRunId });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "eval_case_add": {
+          if (!deps.evals?.addCase) {
+            throw new ProductToolRejectedError("eval_case_add is not enabled in this deployment");
+          }
+          const targetRunId =
+            typeof input.args.runId === "string" && input.args.runId.trim()
+              ? input.args.runId.trim()
+              : undefined;
+          const suiteId =
+            typeof input.args.suiteId === "string" && input.args.suiteId.trim()
+              ? input.args.suiteId.trim()
+              : undefined;
+          const feedback =
+            typeof input.args.feedback === "string" && input.args.feedback.trim()
+              ? input.args.feedback.trim()
+              : undefined;
+          const caseInput =
+            typeof input.args.input === "string" && input.args.input.trim()
+              ? input.args.input.trim()
+              : undefined;
+          const rubric =
+            typeof input.args.rubric === "string" && input.args.rubric.trim()
+              ? input.args.rubric.trim()
+              : undefined;
+          const caseName =
+            typeof input.args.caseName === "string" && input.args.caseName.trim()
+              ? input.args.caseName.trim()
+              : undefined;
+          if (!targetRunId && !caseInput) {
+            throw new ProductToolRejectedError("eval_case_add requires either runId or input");
+          }
+          if (isEvalRun(run)) {
+            return {
+              content: JSON.stringify({
+                state: "eval_intercepted",
+                evalDryRun: true,
+                tool: "eval_case_add",
+                note: "Eval sandbox: regression case addition captured (dry-run) without modifying eval suites.",
+              }),
+            };
+          }
+          const result = await deps.evals.addCase({
+            ...(targetRunId ? { runId: targetRunId } : {}),
+            ...(suiteId ? { suiteId } : {}),
+            ...(feedback ? { feedback } : {}),
+            ...(caseInput ? { input: caseInput } : {}),
+            ...(rubric ? { rubric } : {}),
+            ...(caseName ? { caseName } : {}),
+          });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "eval_auto_tune": {
+          if (!deps.evals?.autoTune) {
+            throw new ProductToolRejectedError("eval_auto_tune is not enabled in this deployment");
+          }
+          if (isEvalRun(run)) {
+            throw new ProductToolRejectedError(
+              "eval_auto_tune cannot be invoked recursively from an eval trial",
+            );
+          }
+          const evalRunId =
+            typeof input.args.evalRunId === "string" ? input.args.evalRunId.trim() : "";
+          if (!evalRunId) throw new ProductToolRejectedError("eval_auto_tune requires evalRunId");
+          const rawGoal = input.args.goal;
+          const goal =
+            rawGoal === "pass_rate" ||
+            rawGoal === "cost" ||
+            rawGoal === "latency" ||
+            rawGoal === "balanced"
+              ? rawGoal
+              : "balanced";
+          const maxCandidates =
+            typeof input.args.maxCandidates === "number" &&
+            Number.isFinite(input.args.maxCandidates)
+              ? Math.max(1, Math.min(3, Math.floor(input.args.maxCandidates)))
+              : 2;
+          const maxTotalCostUsd =
+            typeof input.args.maxTotalCostUsd === "number" &&
+            Number.isFinite(input.args.maxTotalCostUsd) &&
+            input.args.maxTotalCostUsd > 0
+              ? Math.min(input.args.maxTotalCostUsd, 2)
+              : 0.3;
+          const result = await deps.evals.autoTune({
+            evalRunId,
+            goal,
+            maxCandidates,
+            maxTotalCostUsd,
+            autoPropose: input.args.autoPropose !== false,
+          });
           return { content: JSON.stringify(result) };
         }
 

@@ -188,7 +188,7 @@ export async function seedDefaultTeamAndWorkflows(deps: SeedTeamDeps): Promise<v
               prompt: [
                 "你是这个知识库的维护者。目标不是把 findings 清零，而是让库里的知识保持可信、可查、不互相打架。",
                 "",
-                '第一步：先用 wiki_read("index.md") 读目录概览，再运行 wiki_lint 取回全部 findings。',
+                "第一步：用 wiki_list 浏览全部编译页和 raw/ 原始材料（必要时用 wiki_read 读取 index.md 与 raw/... 原文核对来源），再运行 wiki_lint 取回全部 findings。",
                 "",
                 "第二步：按下面的清单做检查（Karpathy 的 wiki-lint 纪律），findings 只是入口：",
                 "1) 无来源（unsourced）：能在这轮材料或其它页面里找到出处的，用 wiki_patch 补 sources；",
@@ -221,6 +221,64 @@ export async function seedDefaultTeamAndWorkflows(deps: SeedTeamDeps): Promise<v
           edges: [
             { from: "start", to: "lint" },
             { from: "lint", to: "done" },
+          ],
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  }
+
+  const opsHealthPath = join(config.dataDir, "workflows", "ops-health-check.workflow.json");
+  if (!existsSync(opsHealthPath)) {
+    mkdirSync(join(config.dataDir, "workflows"), { recursive: true });
+    writeFileSync(
+      opsHealthPath,
+      JSON.stringify(
+        {
+          version: 1,
+          id: "ops-health-check",
+          triggers: [{ type: "cron", cron: "30 4 * * *" }],
+          meta: {
+            name: "Nightly ops & eval health check",
+            description:
+              "每天凌晨巡检过去 24h 线上运行异常与自评估健康度：健康时静默，真退化时自动沉淀回归用例并推一条待裁决简报到 /today",
+            tags: ["ops", "eval", "maintenance"],
+            status: "active",
+            owner: "system",
+            updatedBy: "seed",
+          },
+          nodes: [
+            { id: "start", type: "start" },
+            {
+              id: "inspect",
+              type: "agent",
+              ...(seed.model ? { model: seed.model } : {}),
+              agentId: "default",
+              prompt: [
+                "你是团队的夜间运维与质量值守助理。目标是替主人省心：健康就静默，只把真正需要人拍板的退化浮出到 /today。",
+                "",
+                "第一步：调用 run_diagnose（不传 runId，windowHours=24）查看过去 24h 线上异常摘要，再调用 eval_list 查看各评估集最新通过率。",
+                "第二步：如果发现高严重度异常（如连续失败、工具报错率飙升、P95 明显退化），对最具代表性的 1 条异常 runId 调 run_diagnose(runId) 查明根因；如确属可复现质量问题，用 eval_case_add(runId, feedback) 自动沉淀 1 条回归用例。",
+                "第三步：绝不直接改动线上成员配置；只有在确认需要人类介入或采纳调优提案时，在 summary 中明确写出「待裁决」及具体建议。",
+                "若过去 24h 运行健康、无高优先级异常，在 summary 中明确写「过去 24h 运行健康，无待裁决项」。",
+                "",
+                '最后输出 JSON：{"summary": "一句话结论"}。',
+              ].join("\n"),
+              output: [{ key: "summary", type: "string" }],
+              outputSchema: {
+                type: "object",
+                properties: { summary: { type: "string" } },
+                required: ["summary"],
+              },
+              retry: { maxAttempts: 1, intervalMs: 2000 },
+            },
+            { id: "done", type: "end", status: "success" },
+          ],
+          edges: [
+            { from: "start", to: "inspect" },
+            { from: "inspect", to: "done" },
           ],
         },
         null,

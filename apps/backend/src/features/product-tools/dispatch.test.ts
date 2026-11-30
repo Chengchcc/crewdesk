@@ -75,6 +75,8 @@ describe("product-tools dispatch (the rail-neutral half)", () => {
       "eval_inspect",
       "eval_run",
       "eval_diff",
+      "eval_case_add",
+      "eval_auto_tune",
       "run_diagnose",
       "model_list",
     ]);

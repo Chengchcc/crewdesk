@@ -54,6 +54,8 @@ export type EvalRunDetail = ApiReturn<typeof api.getEvalRun>;
 export type EvalRunDiff = ApiReturn<typeof api.diffEvalRuns>;
 export type EvalDiagnosisResponse = ApiReturn<typeof api.diagnoseEvalRun>;
 export type EvalKnobRecipeRow = EvalDiagnosisResponse["recipes"][number];
+export type SynthesizedEvalCaseResponse = ApiReturn<typeof api.synthesizeEvalCase>;
+export type AutoTuneResponse = ApiReturn<typeof api.autoTuneEvalRun>;
 export type RunDiagnosisResponse = ApiReturn<typeof api.diagnoseRun>;
 export type OpsAnomalyDigestResponse = ApiReturn<typeof api.getTelemetryDigest>;
 export type RunFeedbackRow = ApiReturn<typeof api.listRunFeedback>["feedback"][number];
@@ -366,6 +368,22 @@ export const api = {
   getEvalRun: (evalRunId: string) => unwrap(client.api["eval-runs"]({ evalRunId }).get()),
   diagnoseEvalRun: (evalRunId: string, body?: { useAi?: boolean }) =>
     unwrap(client.api["eval-runs"]({ evalRunId }).diagnose.post(body ?? {})),
+  autoTuneEvalRun: (
+    evalRunId: string,
+    body?: {
+      goal?: "pass_rate" | "cost" | "latency" | "balanced";
+      maxCandidates?: number;
+      maxTotalCostUsd?: number;
+      autoPropose?: boolean;
+      useAi?: boolean;
+    },
+  ) => unwrap(client.api["eval-runs"]({ evalRunId })["auto-tune"].post(body ?? {})),
+  synthesizeEvalCase: (body: {
+    runId: string;
+    feedback?: string;
+    suiteId?: string;
+    useAi?: boolean;
+  }) => unwrap(client.api["eval-suites"]["synthesize-case"].post(body)),
   cancelEvalRun: (evalRunId: string) =>
     unwrap(client.api["eval-runs"]({ evalRunId }).cancel.post()),
   diffEvalRuns: (baseline: string, candidate: string) =>
@@ -404,6 +422,10 @@ export const api = {
     tags?: string[];
     note?: string;
     expectedContains?: string;
+    input?: string | Record<string, unknown>;
+    rubric?: string;
+    graders?: Array<Record<string, unknown>>;
+    targetAgentId?: string;
   }) => unwrap(client.api["run-feedback"].promote.post(body)),
   // Projects
   listProjects: () => unwrap(client.api.projects.get()),

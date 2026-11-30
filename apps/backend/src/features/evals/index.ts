@@ -37,6 +37,9 @@ export {
 export { evalRoutes } from "./http.js";
 export { type EvalMockAskSession, resolveEvalMockAsk } from "./mock-ask.js";
 export {
+  type AutoTuneCandidateOutcome,
+  type AutoTuneGoal,
+  type AutoTuneResult,
   buildDefaultRoutingSuite,
   createEvalService,
   type EvalCaseExecutionResult,
@@ -50,3 +53,10 @@ export {
   type EvalSuiteHistoryEntry,
   type EvalSuiteStore,
 } from "./suite-store.js";
+export {
+  judgeWithAdvisor,
+  type RunSynthesisContext,
+  type SynthesizedEvalCase,
+  synthesizeCaseHeuristically,
+  synthesizeEvalCase,
+} from "./synthesize.js";

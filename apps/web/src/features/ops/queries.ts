@@ -120,3 +120,15 @@ export function telemetryWindowQuery(input: OpsWindow | TelemetryFilter) {
       }),
   });
 }
+
+export function telemetryDigestQuery(input: { window: OpsWindow; scope?: TelemetryScope }) {
+  return queryOptions({
+    queryKey: ["telemetry-digest", input.window, input.scope ?? "production"] as const,
+    queryFn: () =>
+      api.getTelemetryDigest({
+        since: Date.now() - WINDOW_MS[input.window],
+        scope: input.scope ?? "production",
+      }),
+    refetchInterval: 30_000,
+  });
+}

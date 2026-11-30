@@ -105,6 +105,53 @@ export function evalRoutes(svc: EvalService) {
           ),
         },
       )
+      .post(
+        "/api/eval-runs/:evalRunId/auto-tune",
+        ({ params: { evalRunId }, body }) =>
+          svc.autoTuneEvalRun(evalRunId, {
+            goal: body?.goal,
+            maxCandidates: body?.maxCandidates,
+            maxTotalCostUsd: body?.maxTotalCostUsd,
+            autoPropose: body?.autoPropose,
+            useAi: body?.useAi,
+          }),
+        {
+          body: t.Optional(
+            t.Object({
+              goal: t.Optional(
+                t.Union([
+                  t.Literal("pass_rate"),
+                  t.Literal("cost"),
+                  t.Literal("latency"),
+                  t.Literal("balanced"),
+                ]),
+              ),
+              maxCandidates: t.Optional(t.Number({ minimum: 1, maximum: 3 })),
+              maxTotalCostUsd: t.Optional(t.Number({ minimum: 0.01, maximum: 5 })),
+              autoPropose: t.Optional(t.Boolean()),
+              useAi: t.Optional(t.Boolean()),
+            }),
+          ),
+        },
+      )
+      .post(
+        "/api/eval-suites/synthesize-case",
+        ({ body }) =>
+          svc.synthesizeCaseFromRun({
+            runId: body.runId,
+            feedback: body.feedback,
+            suiteId: body.suiteId,
+            useAi: body.useAi,
+          }),
+        {
+          body: t.Object({
+            runId: t.String({ minLength: 1 }),
+            feedback: t.Optional(t.String()),
+            suiteId: t.Optional(t.String()),
+            useAi: t.Optional(t.Boolean()),
+          }),
+        },
+      )
       .post("/api/eval-runs/:evalRunId/cancel", ({ params: { evalRunId } }) =>
         svc.cancelEvalRun(evalRunId),
       )
@@ -164,6 +211,10 @@ export function evalRoutes(svc: EvalService) {
             tags: body.tags,
             note: body.note,
             expectedContains: body.expectedContains,
+            input: body.input,
+            rubric: body.rubric,
+            graders: body.graders as never,
+            targetAgentId: body.targetAgentId,
           }),
         {
           body: t.Object({
@@ -176,6 +227,10 @@ export function evalRoutes(svc: EvalService) {
             tags: t.Optional(t.Array(t.String())),
             note: t.Optional(t.String()),
             expectedContains: t.Optional(t.String()),
+            input: t.Optional(t.Union([t.String(), t.Record(t.String(), t.Any())])),
+            rubric: t.Optional(t.String()),
+            graders: t.Optional(t.Array(t.Record(t.String(), t.Any()))),
+            targetAgentId: t.Optional(t.String()),
           }),
         },
       )

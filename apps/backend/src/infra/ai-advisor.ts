@@ -27,6 +27,7 @@ export interface AiJsonAdvisor {
   askJson<T>(input: {
     systemPrompt: string;
     userPrompt: string;
+    modelOverride?: string;
     timeoutMs?: number;
   }): Promise<{ data: T; modelId: string } | null>;
 }
@@ -114,7 +115,9 @@ export function createAiJsonAdvisor(deps: AiAdvisorDeps): AiJsonAdvisor {
     return cached;
   };
 
-  function pickModel(): { providerId: string; modelId: string; spec: string } | null {
+  function pickModel(
+    modelOverride?: string,
+  ): { providerId: string; modelId: string; spec: string } | null {
     const { modelsByProvider } = getRuntime();
     const configured = new Set(deps.listConfiguredProviders());
     const hasCred = (providerId: string) => {
@@ -133,6 +136,9 @@ export function createAiJsonAdvisor(deps: AiAdvisorDeps): AiJsonAdvisor {
       if (!models?.includes(modelId) || !hasCred(providerId)) return null;
       return { providerId, modelId, spec };
     };
+
+    const explicit = trySpec(modelOverride);
+    if (explicit) return explicit;
 
     const pref = trySpec(deps.preferredModel);
     if (pref) return pref;
@@ -154,13 +160,15 @@ export function createAiJsonAdvisor(deps: AiAdvisorDeps): AiJsonAdvisor {
     async askJson<T>({
       systemPrompt,
       userPrompt,
+      modelOverride,
       timeoutMs = 25_000,
     }: {
       systemPrompt: string;
       userPrompt: string;
+      modelOverride?: string;
       timeoutMs?: number;
     }): Promise<{ data: T; modelId: string } | null> {
-      const target = pickModel();
+      const target = pickModel(modelOverride);
       if (!target) return null;
       const { runtime } = getRuntime();
       const credential = deps.credentialFor(target.providerId);

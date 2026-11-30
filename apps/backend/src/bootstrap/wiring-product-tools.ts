@@ -812,6 +812,16 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
               if (!e) throw new Error("eval tools not ready");
               return e.diff(input);
             },
+            addCase: async (input) => {
+              const e = getEvalTools();
+              if (!e?.addCase) throw new Error("eval_case_add not ready");
+              return e.addCase(input);
+            },
+            autoTune: async (input) => {
+              const e = getEvalTools();
+              if (!e?.autoTune) throw new Error("eval_auto_tune not ready");
+              return e.autoTune(input);
+            },
           },
         }
       : {}),

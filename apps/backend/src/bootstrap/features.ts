@@ -539,6 +539,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     workflowExecutionService,
     evalMockAskSessions,
     aiAdvisor,
+    proposalSvc,
     listAvailableModels: async () => {
       try {
         const listing = await codingAgentCatalog.list();
@@ -579,6 +580,59 @@ export async function installFeatures(services: BackendServices): Promise<Instal
       }),
     diff: async ({ baselineRunId, candidateRunId }) =>
       evalSvc.diffRuns(baselineRunId, candidateRunId),
+    addCase: async ({ runId, suiteId, feedback, input, rubric, caseName }) => {
+      if (runId) {
+        const draft = await evalSvc.synthesizeCaseFromRun({
+          runId,
+          feedback,
+          suiteId,
+          useAi: true,
+        });
+        const saved = evalSvc.promoteToEvalCase({
+          runId,
+          suiteId: draft.suiteId,
+          suiteName: draft.suiteName,
+          caseId: draft.case.id,
+          caseName: caseName ?? draft.case.name,
+          tags: draft.case.tags,
+          note: feedback,
+          input: input ?? draft.case.input,
+          rubric,
+          graders: rubric ? undefined : draft.case.graders,
+          targetAgentId: draft.targetRef,
+        });
+        return {
+          suiteId: saved.suite.id,
+          caseId: saved.case.id,
+          caseName: saved.case.name,
+          rationale: draft.rationale,
+          source: draft.source,
+          graders: saved.case.graders,
+        };
+      }
+      const targetSuiteId = suiteId ?? "front-desk-routing";
+      const saved = evalSvc.promoteToEvalCase({
+        suiteId: targetSuiteId,
+        caseName,
+        note: feedback,
+        input,
+        rubric: rubric ?? feedback,
+      });
+      return {
+        suiteId: saved.suite.id,
+        caseId: saved.case.id,
+        caseName: saved.case.name,
+        graders: saved.case.graders,
+      };
+    },
+    autoTune: async ({ evalRunId, goal, maxCandidates, maxTotalCostUsd, autoPropose }) =>
+      evalSvc.autoTuneEvalRun(evalRunId, {
+        goal,
+        maxCandidates,
+        maxTotalCostUsd: maxTotalCostUsd ?? 0.3,
+        autoPropose,
+        useAi: true,
+      }),
   };
 
   const { passwordSvc, prepare, start, dispose } = await wireLifecycle({

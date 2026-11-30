@@ -2,7 +2,17 @@
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, AlertTriangle, ArrowUpRight, FlaskConical, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  FlaskConical,
+  MessageSquare,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -33,9 +43,13 @@ import {
   useSystemMetrics,
 } from "@/features/ops/hooks";
 import type { AgentRunRow, SurfaceRow, SystemMetricsRow } from "@/features/ops/ops-types";
-import { type OpsWindow, type TelemetryScope, telemetryWindowQuery } from "@/features/ops/queries";
+import {
+  type OpsWindow,
+  type TelemetryScope,
+  telemetryDigestQuery,
+  telemetryWindowQuery,
+} from "@/features/ops/queries";
 import { surfaceConnection } from "@/features/ops/surface-state";
-import { api } from "@/lib/api";
 import { formatDurationMs } from "@/lib/duration";
 import { t } from "@/lib/i18n";
 import { executionStatus } from "@/lib/status";
@@ -157,6 +171,7 @@ export default function SystemPage() {
   const [agentFilter, setAgentFilter] = useState<string>("__all__");
   const [modelFilter, setModelFilter] = useState<string>("__all__");
   const [detail, setDetail] = useState<RunFacts | null>(null);
+  const [evidenceOverride, setEvidenceOverride] = useState<boolean | null>(null);
 
   const selectedAgent = agentFilter === "__all__" ? undefined : agentFilter;
   const selectedModel = modelFilter === "__all__" ? undefined : modelFilter;
@@ -176,21 +191,7 @@ export default function SystemPage() {
       scope,
     }),
   );
-  const digestQuery = useQuery({
-    queryKey: ["telemetry-digest", range, scope],
-    queryFn: () => {
-      const windowMs =
-        range === "1h"
-          ? 3_600_000
-          : range === "24h"
-            ? 86_400_000
-            : range === "7d"
-              ? 7 * 86_400_000
-              : 30 * 86_400_000;
-      return api.getTelemetryDigest({ since: Date.now() - windowMs, scope });
-    },
-    refetchInterval: 30_000,
-  });
+  const digestQuery = useQuery(telemetryDigestQuery({ window: range, scope }));
   const metrics = useSystemMetrics();
   const { data: agents } = useAgentList();
 
@@ -314,125 +315,180 @@ export default function SystemPage() {
           </StripItem>
         </div>
 
-        {digestQuery.data && !digestQuery.data.healthy && digestQuery.data.items.length > 0 && (
-          <section className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <AlertTriangle className="size-4 text-amber-400" />
-              <span className="font-mono text-[11px] uppercase tracking-kicker text-amber-300">
-                {t("Priority anomalies")}
-              </span>
-              <span className="text-xs text-(--ink)">{digestQuery.data.headline}</span>
-            </div>
-            <div className="mt-3 grid gap-2 md:grid-cols-3">
-              {digestQuery.data.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between gap-2 rounded-lg border border-(--hairline) bg-(--panel) p-3"
+        {digestQuery.data && (
+          <section
+            className={
+              digestQuery.data.healthy
+                ? "rounded-xl border border-(--ok)/30 bg-(--ok)/8 p-4"
+                : "rounded-xl border border-amber-500/30 bg-amber-500/8 p-4"
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {digestQuery.data.healthy ? (
+                  <CheckCircle2 className="size-4 text-(--ok)" />
+                ) : (
+                  <AlertTriangle className="size-4 text-amber-400" />
+                )}
+                <span
+                  className={`font-mono text-[11px] uppercase tracking-kicker ${
+                    digestQuery.data.healthy ? "text-(--ok)" : "text-amber-300"
+                  }`}
                 >
-                  <div>
-                    <div className="text-xs font-medium text-(--ink-strong)">{item.title}</div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-(--mute)">{item.detail}</p>
-                  </div>
-                  <div>
-                    <Link
-                      href={item.href}
-                      className={buttonVariants({ size: "sm", variant: "outline" })}
-                    >
-                      {item.actionLabel}
-                      <ArrowUpRight className="size-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                  {digestQuery.data.healthy ? "AI 健康简报" : t("Priority anomalies")}
+                </span>
+                <span className="text-xs text-(--ink)">{digestQuery.data.headline}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link href="/chat" className={buttonVariants({ size: "sm", variant: "outline" })}>
+                  <MessageSquare className="size-3.5" />
+                  在对话中让 PA 诊断 / 调优
+                </Link>
+                <Link
+                  href="/system/evals"
+                  className={buttonVariants({ size: "sm", variant: "ghost" })}
+                >
+                  <FlaskConical className="size-3.5" />
+                  进入自评估
+                </Link>
+              </div>
             </div>
+            {!digestQuery.data.healthy && digestQuery.data.items.length > 0 && (
+              <div className="mt-3 grid gap-2 md:grid-cols-3">
+                {digestQuery.data.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-col justify-between gap-2 rounded-lg border border-(--hairline) bg-(--panel) p-3"
+                  >
+                    <div>
+                      <div className="text-xs font-medium text-(--ink-strong)">{item.title}</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-(--mute)">
+                        {item.detail}
+                      </p>
+                    </div>
+                    <div>
+                      <Link
+                        href={item.href}
+                        className={buttonVariants({ size: "sm", variant: "outline" })}
+                      >
+                        {item.actionLabel}
+                        <ArrowUpRight className="size-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-(--faint)">{t("Window")}</span>
-            <div
-              role="group"
-              aria-label={t("Telemetry window")}
-              className="flex gap-[3px] rounded-[7px] border border-(--hairline) p-[3px]"
-            >
-              {WINDOWS.map((window_) => (
-                <button
-                  key={window_}
-                  type="button"
-                  aria-pressed={range === window_}
-                  onClick={() => setRange(window_)}
-                  className={`rounded-[4px] px-2 py-[5px] font-mono text-[10px] transition-colors ${
-                    range === window_
-                      ? "bg-white/[0.043] text-(--ink)"
-                      : "text-(--faint) hover:text-(--ink)"
-                  }`}
-                >
-                  {window_}
-                </button>
-              ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-(--faint)">{t("Window")}</span>
+              <div
+                role="group"
+                aria-label={t("Telemetry window")}
+                className="flex gap-[3px] rounded-[7px] border border-(--hairline) p-[3px]"
+              >
+                {WINDOWS.map((window_) => (
+                  <button
+                    key={window_}
+                    type="button"
+                    aria-pressed={range === window_}
+                    onClick={() => setRange(window_)}
+                    className={`rounded-[4px] px-2 py-[5px] font-mono text-[10px] transition-colors ${
+                      range === window_
+                        ? "bg-white/[0.043] text-(--ink)"
+                        : "text-(--faint) hover:text-(--ink)"
+                    }`}
+                  >
+                    {window_}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <Select
-            value={scope}
-            onValueChange={(v) => {
-              if (v === "production" || v === "eval" || v === "all") setScope(v);
-            }}
-          >
-            <SelectTrigger size="sm" aria-label={t("Scope")}>
-              <SelectValue render={(v) => t(SCOPE_LABELS[v as TelemetryScope] ?? "Production")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="production">{t("Production")}</SelectItem>
-              <SelectItem value="eval">{t("Eval runs")}</SelectItem>
-              <SelectItem value="all">{t("All runs")}</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={agentFilter} onValueChange={(v) => setAgentFilter(v ?? "__all__")}>
-            <SelectTrigger size="sm" aria-label={t("Member")}>
-              <SelectValue render={(v) => (v === "__all__" ? t("All members") : agentName(v))} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">{t("All members")}</SelectItem>
-              {(agents ?? []).map((member) => (
-                <SelectItem key={member.id} value={member.id}>
-                  {member.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {knownModels.length > 0 && (
-            <Select value={modelFilter} onValueChange={(v) => setModelFilter(v ?? "__all__")}>
-              <SelectTrigger size="sm" aria-label={t("Model")}>
-                <SelectValue render={(v) => (v === "__all__" ? t("All models") : v)} />
+            <Select
+              value={scope}
+              onValueChange={(v) => {
+                if (v === "production" || v === "eval" || v === "all") setScope(v);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={t("Scope")}>
+                <SelectValue render={(v) => t(SCOPE_LABELS[v as TelemetryScope] ?? "Production")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">{t("All models")}</SelectItem>
-                {knownModels.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
+                <SelectItem value="production">{t("Production")}</SelectItem>
+                <SelectItem value="eval">{t("Eval runs")}</SelectItem>
+                <SelectItem value="all">{t("All runs")}</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select value={agentFilter} onValueChange={(v) => setAgentFilter(v ?? "__all__")}>
+              <SelectTrigger size="sm" aria-label={t("Member")}>
+                <SelectValue render={(v) => (v === "__all__" ? t("All members") : agentName(v))} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">{t("All members")}</SelectItem>
+                {(agents ?? []).map((member) => (
+                  <SelectItem key={member.id} value={member.id}>
+                    {member.name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          )}
+
+            {knownModels.length > 0 && (
+              <Select value={modelFilter} onValueChange={(v) => setModelFilter(v ?? "__all__")}>
+                <SelectTrigger size="sm" aria-label={t("Model")}>
+                  <SelectValue render={(v) => (v === "__all__" ? t("All models") : v)} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">{t("All models")}</SelectItem>
+                  {knownModels.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              setEvidenceOverride((prev) =>
+                prev === null ? Boolean(digestQuery.data?.healthy ?? true) : !prev,
+              )
+            }
+          >
+            {(evidenceOverride ?? !(digestQuery.data?.healthy ?? true)) ? (
+              <ChevronDown className="size-3.5" />
+            ) : (
+              <ChevronRight className="size-3.5" />
+            )}
+            {(evidenceOverride ?? !(digestQuery.data?.healthy ?? true))
+              ? "收起原始遥测图表"
+              : "展开原始遥测图表（Token / 耗时 / 分布）"}
+          </Button>
         </div>
 
-        {summary !== undefined ? (
-          <>
-            <TelemetryInsights data={summary} />
-            <TokenAreaChart data={summary} range={range} />
-          </>
-        ) : (
-          <div className={CHART_FRAME}>
-            <p className="pt-16 text-center text-xs text-(--mute)">
-              {telemetry.isError ? t("Telemetry is not available.") : t("Loading…")}
-            </p>
-          </div>
-        )}
+        {(evidenceOverride ?? !(digestQuery.data?.healthy ?? true)) &&
+          (summary !== undefined ? (
+            <>
+              <TelemetryInsights data={summary} />
+              <TokenAreaChart data={summary} range={range} />
+            </>
+          ) : (
+            <div className={CHART_FRAME}>
+              <p className="pt-16 text-center text-xs text-(--mute)">
+                {telemetry.isError ? t("Telemetry is not available.") : t("Loading…")}
+              </p>
+            </div>
+          ))}
 
         <SubTabs
           items={tabs}

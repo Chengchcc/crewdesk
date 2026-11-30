@@ -1,24 +1,45 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   Loader2,
   Play,
   SlidersHorizontal,
   Sparkles,
+  Wand2,
 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { evalKeys } from "@/features/ops/eval-queries";
+import {
+  type AutoTuneResponse,
   api,
   type EvalDiagnosisResponse,
   type EvalKnobRecipeRow,
   type EvalRunRow,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
+
+type AutoTuneGoal = "balanced" | "pass_rate" | "cost" | "latency";
+
+const GOAL_LABELS: Record<AutoTuneGoal, string> = {
+  balanced: "综合优化",
+  pass_rate: "优先提通过率",
+  cost: "优先降成本",
+  latency: "优先降延迟",
+};
 
 const VERDICT_META: Record<
   EvalDiagnosisResponse["verdict"],
@@ -53,17 +74,48 @@ export function EvalDiagnosisCard({
   onQuickRunRecipe: (recipe: EvalKnobRecipeRow) => void;
   onTuneRecipe: (recipe: EvalKnobRecipeRow) => void;
 }) {
+  const queryClient = useQueryClient();
   const [diagnosisState, setDiagnosisState] = useState<{
     evalRunId: string;
     data: EvalDiagnosisResponse;
   } | null>(null);
+  const [autoTuneGoal, setAutoTuneGoal] = useState<AutoTuneGoal>("balanced");
+  const [autoTuneState, setAutoTuneState] = useState<{
+    evalRunId: string;
+    data: AutoTuneResponse;
+  } | null>(null);
+
   const diagnosis = diagnosisState?.evalRunId === run.evalRunId ? diagnosisState.data : null;
+  const autoTune = autoTuneState?.evalRunId === run.evalRunId ? autoTuneState.data : null;
 
   const diagnoseMutation = useMutation({
     mutationFn: (useAi: boolean) => api.diagnoseEvalRun(run.evalRunId, { useAi }),
     onSuccess: (data) => setDiagnosisState({ evalRunId: run.evalRunId, data }),
     onError: (err) =>
       toast.error(err instanceof Error ? err.message : t("Failed to run diagnosis")),
+  });
+
+  const autoTuneMutation = useMutation({
+    mutationFn: () =>
+      api.autoTuneEvalRun(run.evalRunId, {
+        goal: autoTuneGoal,
+        maxCandidates: 2,
+        maxTotalCostUsd: 0.3,
+        autoPropose: true,
+        useAi: true,
+      }),
+    onSuccess: (data) => {
+      setAutoTuneState({ evalRunId: run.evalRunId, data });
+      void queryClient.invalidateQueries({ queryKey: evalKeys.all });
+      if (data.status === "proposed") {
+        toast.success("已验证胜出方案并生成待审提案，可在 /today 一键采纳");
+      } else if (data.status === "winner_found") {
+        toast.success("已找到胜出调优方案");
+      } else {
+        toast.info("本轮候选方案未超越基线，已自动拦截避免退化");
+      }
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "自动调优失败"),
   });
 
   const verdictMeta = diagnosis ? VERDICT_META[diagnosis.verdict] : null;
@@ -91,11 +143,43 @@ export function EvalDiagnosisCard({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Select
+            value={autoTuneGoal}
+            onValueChange={(v) => {
+              if (v === "balanced" || v === "pass_rate" || v === "cost" || v === "latency") {
+                setAutoTuneGoal(v);
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="h-8 w-[124px] text-xs" aria-label="自动调优目标">
+              <SelectValue render={(v) => GOAL_LABELS[v as AutoTuneGoal] ?? "综合优化"} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="balanced">综合优化</SelectItem>
+              <SelectItem value="pass_rate">优先提通过率</SelectItem>
+              <SelectItem value="cost">优先降成本</SelectItem>
+              <SelectItem value="latency">优先降延迟</SelectItem>
+            </SelectContent>
+          </Select>
           <Button
             type="button"
             size="sm"
-            variant={diagnosis ? "outline" : "default"}
+            variant="default"
+            disabled={autoTuneMutation.isPending || isRunningExperiment || run.status === "running"}
+            onClick={() => autoTuneMutation.mutate()}
+          >
+            {autoTuneMutation.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Wand2 className="size-3.5" />
+            )}
+            {autoTuneMutation.isPending ? "自动实验中…" : "AI 自动调优并出提案"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
             disabled={diagnoseMutation.isPending || run.status === "running"}
             onClick={() => diagnoseMutation.mutate(true)}
           >
@@ -214,6 +298,76 @@ export function EvalDiagnosisCard({
             <div className="flex items-center gap-1.5 text-xs text-(--ok)">
               <CheckCircle2 className="size-3.5" />
               <span>{t("No further knob changes needed for this run.")}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {autoTuneMutation.isPending && (
+        <p className="mt-3 text-xs text-(--mute)">
+          AI 正在沙箱中依次执行候选方案（预算上限 $0.30）、做基线 Diff 并验证零回归…
+        </p>
+      )}
+
+      {autoTune && (
+        <div className="mt-3 space-y-2.5 rounded-xl border border-(--hairline) bg-(--panel) p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-(--ink-strong)">
+              Auto-Tune 结果（{GOAL_LABELS[autoTune.goal as AutoTuneGoal] ?? autoTune.goal} · 实耗 $
+              {autoTune.totalSpentUsd.toFixed(4)}）
+            </span>
+            {autoTune.proposalId && (
+              <div className="flex items-center gap-1.5">
+                <Link href="/today" className={buttonVariants({ size: "sm", variant: "default" })}>
+                  去 /today 采纳提案
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
+                {autoTune.targetAgentId && (
+                  <Link
+                    href={`/team/${autoTune.targetAgentId}/edit`}
+                    className={buttonVariants({ size: "sm", variant: "outline" })}
+                  >
+                    查看成员配置
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+          {autoTune.trials.length === 0 ? (
+            <p className="text-(--mute)">未发现更优候选旋钮：{autoTune.diagnosisSummary}</p>
+          ) : (
+            <div className="space-y-1.5">
+              {autoTune.trials.map((tr) => (
+                <div
+                  key={tr.evalRunId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--hairline)/80 bg-(--canvas-soft)/60 px-3 py-2"
+                >
+                  <div>
+                    <span className="font-medium text-(--ink-strong)">{tr.recipe.title}</span>
+                    {!tr.qualified && tr.rejectReason && (
+                      <span className="ml-2 text-[11px] text-(--mute)">
+                        （未采纳：{tr.rejectReason}）
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                    <span className={tr.qualified ? "text-(--ok)" : "text-(--mute)"}>
+                      通过率 {Math.round(tr.passRate * 100)}%（
+                      {tr.deltaPassRate >= 0 ? "+" : ""}
+                      {Math.round(tr.deltaPassRate * 100)}%）
+                    </span>
+                    {tr.deltaP95DurationMs !== null && (
+                      <span className="text-(--mute)">
+                        P95 {tr.deltaP95DurationMs >= 0 ? "+" : ""}
+                        {Math.round(tr.deltaP95DurationMs)}ms
+                      </span>
+                    )}
+                    <span className="text-(--mute)">
+                      成本 {tr.deltaCostUsd >= 0 ? "+" : ""}${tr.deltaCostUsd.toFixed(4)}
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

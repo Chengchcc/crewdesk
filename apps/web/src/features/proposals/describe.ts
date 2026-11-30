@@ -28,8 +28,13 @@ function agentConfigLines(payload: Record<string, unknown>): string[] {
   };
   const name = textOf(payload.name);
   if (name !== "") parts.push(`name: ${name}`);
+  const autoTune = objectOf(payload._autoTune);
+  if (autoTune && typeof autoTune.summary === "string" && autoTune.summary.trim() !== "") {
+    parts.unshift(autoTune.summary.trim());
+  }
   add("role", payload.role);
-  add("model", runtime.model);
+  add("model", runtime.model ?? payload.model);
+  add("reasoning", runtime.reasoning_effort ?? payload.reasoningEffort);
   add("permission", runtime.permission_mode);
   add("harness", runtime.harness);
   add("projects", runtime.projects);

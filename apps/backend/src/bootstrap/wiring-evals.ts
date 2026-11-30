@@ -17,8 +17,10 @@ import {
   type EvalMockAskSession,
   type EvalService,
   EvalSqliteStore,
+  judgeWithAdvisor,
   type ToolInvocationFact,
 } from "../features/evals/index.js";
+import type { ProposalService } from "../features/proposal/index.js";
 import { extractSkillsFromMessages } from "../features/runtime-ops/telemetry-helpers.js";
 import type { WorkflowExecutionService } from "../features/workflow/service.js";
 import type { AiJsonAdvisor } from "../infra/ai-advisor.js";
@@ -75,6 +77,7 @@ export interface EvalsWiringDeps {
   readonly evalMockAskSessions?: Map<string, EvalMockAskSession>;
   readonly listAvailableModels?: () => Promise<readonly string[]>;
   readonly aiAdvisor?: AiJsonAdvisor | null;
+  readonly proposalSvc?: ProposalService;
 }
 
 /** ADR 0085: Wire `<dataDir>/evals/*.eval.json` Git store, SQLite experiment
@@ -94,6 +97,7 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
     evalMockAskSessions,
     listAvailableModels,
     aiAdvisor,
+    proposalSvc,
   } = deps;
 
   const suiteStore = createFsEvalSuiteStore(join(config.dataDir, "evals"));
@@ -125,6 +129,34 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
       listAvailableModels,
       advisor: aiAdvisor ?? null,
     },
+    autoTuneHooks: proposalSvc
+      ? {
+          proposeWinningAgentConfig: async ({
+            agentId,
+            modelOverride,
+            reasoningEffort,
+            promptOverride,
+            summary,
+            comparison,
+          }) => {
+            const existing = await agentSvc.getById(agentId).catch(() => null);
+            if (!existing) return null;
+            const proposedPayload: Record<string, unknown> = {
+              name: existing.config.name,
+              description: existing.config.description,
+              ...(modelOverride ? { model: modelOverride } : {}),
+              ...(reasoningEffort ? { reasoningEffort } : {}),
+              ...(promptOverride ? { soul: promptOverride } : {}),
+              _autoTune: {
+                summary,
+                ...comparison,
+              },
+            };
+            const created = proposalSvc.propose("agent_config", agentId, proposedPayload);
+            return { proposalId: created.id };
+          },
+        }
+      : undefined,
     execution: {
       runAgentCase: async ({
         evalRunId,
@@ -395,6 +427,11 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
       },
 
       graders: {
+        ...(aiAdvisor
+          ? {
+              judge: (input) => judgeWithAdvisor(aiAdvisor, input),
+            }
+          : {}),
         runCommand: async ({ command, cwd, timeoutMs }) => {
           const proc = Bun.spawn(["bash", "-lc", command], {
             cwd,

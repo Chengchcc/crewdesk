@@ -10,6 +10,7 @@ import { gradeEvalTrial } from "./graders.js";
 import { type EvalMockAskSession, resolveEvalMockAsk } from "./mock-ask.js";
 import { createEvalService } from "./service.js";
 import { createFsEvalSuiteStore } from "./suite-store.js";
+import { judgeWithAdvisor } from "./synthesize.js";
 
 describe("ADR 0085 Evals & Feedback", () => {
   let db: Database;
@@ -287,7 +288,7 @@ describe("ADR 0085 Evals & Feedback", () => {
     expect(promoted.suite.target).toEqual({ kind: "skill", ref: "refactor" });
     expect(promoted.case.input).toBe("Refactor auth middleware safely");
     expect(promoted.case.graders.map((g) => g.type)).toEqual(["skill_activated", "output_match"]);
-    expect(promoted.feedback.promotedSuiteId).toBe("prod-regressions");
+    expect(promoted.feedback?.promotedSuiteId).toBe("prod-regressions");
     expect(svc.listFeedback({ runId: "run-prod-1" })).toHaveLength(1);
   });
 
@@ -783,5 +784,207 @@ describe("ADR 0085 Evals & Feedback", () => {
     expect(aiDiag.recipes[0]?.promptOverride).toContain("# Front Desk");
     expect(aiDiag.recipes[0]?.promptOverride).toContain("ask_question");
     expect(aiDiag.recipes[1]?.modelOverride).toBeUndefined();
+  });
+
+  test("P0 LLM Judge executes via AiJsonAdvisor and grades rubric accurately", async () => {
+    const advisor = {
+      askJson: async <T>() => ({
+        modelId: "deepseek/deepseek-flash",
+        data: { pass: true, score: 5, reason: "Directly answered without extra chatter." } as T,
+      }),
+    };
+    const outcomes = await gradeEvalTrial(
+      {
+        id: "j1",
+        name: "Quality judge",
+        tags: [],
+        input: "介绍一下架构",
+        graders: [{ type: "llm_judge", rubric: "回答简洁准确", minScore: 4 }],
+      },
+      {
+        input: "介绍一下架构",
+        outputText: "Backend 是唯一真相源，Web 通过 BFF 与 AHP 订阅状态。",
+        status: "completed",
+        error: null,
+        activeDurationMs: 1200,
+        toolCalls: 0,
+        inputTokens: 100,
+        outputTokens: 50,
+        cacheReadTokens: 0,
+        costUsd: 0.001,
+        skillsActivated: [],
+        tools: [],
+      },
+      { judge: (input) => judgeWithAdvisor(advisor, input) },
+    );
+    expect(outcomes.passed).toBe(true);
+    expect(outcomes.score).toBe(1);
+    expect(outcomes.graderResults).toHaveLength(1);
+    expect(outcomes.graderResults[0]?.reason).toContain("5/5");
+  });
+
+  test("P0 synthesizeCaseFromRun extracts real user message from conversation_ledger and preserves llm_judge graders on promote", async () => {
+    let seq = 0;
+    const svc = createEvalService({
+      db,
+      suiteStore: createFsEvalSuiteStore(suiteDir),
+      sqliteStore: new EvalSqliteStore(db),
+      ulid: () => `syn-${++seq}`,
+      diagnoseHooks: {
+        advisor: {
+          askJson: async <T>() => ({
+            modelId: "deepseek/deepseek-flash",
+            data: {
+              name: "不要直接答，应先派给 coder",
+              rationale: "防止 PA 跳过派单直接空谈实现",
+              rubric: "必须先调用 dispatch 派给代码成员，不要直接输出大段猜测代码。",
+              expectedTools: ["dispatch"],
+              tags: ["routing", "dispatch"],
+            } as T,
+          }),
+        },
+      },
+      execution: {
+        runAgentCase: async () => {
+          throw new Error("unused");
+        },
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    const now = Date.now();
+    db.query(
+      `INSERT INTO conversation_ledger (conversation_id, seq, kind, content, ts)
+       VALUES (?, 1, 'message', ?, ?)`,
+    ).run(
+      "conv-syn",
+      JSON.stringify({ role: "user", text: "帮我修一下登录页按钮样式错位" }),
+      now - 500,
+    );
+    db.query(
+      `INSERT INTO agent_run (
+         run_id, conversation_id, branch_id, agent_id, status,
+         model_ref, config_revision, idempotency_key, terminal_result, created_at
+       ) VALUES (?, ?, 'br-1', 'default', 'completed', '{}', 1, 'ik-1', ?, ?)`,
+    ).run(
+      "run-real-01",
+      "conv-syn",
+      JSON.stringify({ messages: [{ role: "assistant", text: "你可以自己改 CSS。" }] }),
+      now,
+    );
+
+    const draft = await svc.synthesizeCaseFromRun({
+      runId: "run-real-01",
+      feedback: "这题应该直接派给 coder，不要自己空谈",
+      useAi: true,
+    });
+    expect(draft.source).toBe("ai");
+    expect(draft.case.input).toBe("帮我修一下登录页按钮样式错位");
+    expect(
+      draft.case.graders.some((g) => g.type === "tool_called" && g.toolName === "dispatch"),
+    ).toBe(true);
+    expect(draft.case.graders.some((g) => g.type === "llm_judge")).toBe(true);
+
+    const promoted = svc.promoteToEvalCase({
+      runId: "run-real-01",
+      suiteId: draft.suiteId,
+      suiteName: draft.suiteName,
+      caseId: draft.case.id,
+      caseName: draft.case.name,
+      tags: draft.case.tags,
+      note: "这题应该直接派给 coder",
+      input: draft.case.input,
+      graders: draft.case.graders,
+      targetAgentId: draft.targetRef,
+    });
+    expect(promoted.case.input).toBe("帮我修一下登录页按钮样式错位");
+    expect(promoted.case.graders.some((g) => g.type === "llm_judge")).toBe(true);
+    expect(promoted.feedback?.promotedSuiteId).toBe(draft.suiteId);
+  });
+
+  test("P1 autoTuneEvalRun runs candidate knobs, verifies improvement, and files an agent_config proposal", async () => {
+    let seq = 0;
+    const proposals: Array<{ agentId: string; modelOverride?: string; summary: string }> = [];
+    const svc = createEvalService({
+      db,
+      suiteStore: createFsEvalSuiteStore(suiteDir),
+      sqliteStore: new EvalSqliteStore(db),
+      ulid: () => `at-${++seq}`,
+      diagnoseHooks: {
+        getLiveSoul: async () => "# Front Desk",
+        listAvailableModels: async () => ["deepseek/deepseek-flash", "anthropic/claude-sonnet-4-6"],
+        advisor: null,
+      },
+      autoTuneHooks: {
+        proposeWinningAgentConfig: async (input) => {
+          proposals.push({
+            agentId: input.agentId,
+            modelOverride: input.modelOverride,
+            summary: input.summary,
+          });
+          return { proposalId: "prop-auto-1" };
+        },
+      },
+      execution: {
+        runAgentCase: async ({ modelOverride }) => {
+          const isFast = modelOverride === "deepseek/deepseek-flash";
+          return {
+            runId: `r-${seq}`,
+            observation: {
+              input: "登录转圈帮我修",
+              outputText: isFast ? "请问具体复现步骤？" : "好的我去看看",
+              status: "completed",
+              error: null,
+              activeDurationMs: isFast ? 3_500 : 75_000,
+              toolCalls: isFast ? 1 : 0,
+              inputTokens: 400,
+              outputTokens: 80,
+              cacheReadTokens: 0,
+              costUsd: isFast ? 0.002 : 0.02,
+              skillsActivated: [],
+              tools: isFast ? [{ toolName: "ask_question", inputText: "{}", isError: false }] : [],
+            },
+          };
+        },
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    svc.saveSuite("tune-suite", {
+      id: "tune-suite",
+      name: "Tune Suite",
+      target: { kind: "agent", ref: "default" },
+      cases: [
+        {
+          id: "c1",
+          name: "Clarify vague bug",
+          input: "登录转圈帮我修",
+          graders: [{ type: "tool_called", toolName: "ask_question", minCalls: 1 }],
+          budget: { maxDurationMs: 60_000 },
+        },
+      ],
+    });
+
+    const baseline = await svc.startEvalRun("tune-suite", { wait: true });
+    expect(baseline.summary?.passRate).toBe(0);
+
+    const tuned = await svc.autoTuneEvalRun(baseline.evalRunId, {
+      goal: "pass_rate",
+      maxCandidates: 2,
+      maxTotalCostUsd: 0.2,
+      autoPropose: true,
+      useAi: false,
+    });
+    expect(tuned.status).toBe("proposed");
+    expect(tuned.winner).not.toBeNull();
+    expect(tuned.winner?.passRate).toBe(1);
+    expect(tuned.proposalId).toBe("prop-auto-1");
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]?.agentId).toBe("default");
+    expect(proposals[0]?.modelOverride).toBe("deepseek/deepseek-flash");
   });
 });
