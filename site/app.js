@@ -22,7 +22,7 @@
       "hero.ctaDemo": "Watch HD Walkthrough",
       "hero.ctaDocs": "User Guide →",
       "hero.windowTitle":
-        "crewdesk — Today · Chat · Requirements · 4-Harness Team · Workflow DAG · Git Wiki",
+        "crewdesk — Today · Chat (Live Previews & Ask) · Requirements · 4-Harness Team · Workflow DAG · Observability & Evals",
       "hero.playMp4": "▶ HD MP4",
       "metric.harnesses": "Coding Harnesses (oma · Claude · pi · omp)",
       "metric.sqlite": "SQLite Ledger · Zero Postgres or Redis",
@@ -76,6 +76,8 @@
       "shot.workflow.tab": "Workflow DAG",
       "shot.requirements.tab": "Requirements",
       "shot.team.tab": "4-Harness Team",
+      "shot.observability.tab": "Observability",
+      "shot.evals.tab": "Functional Evals",
       "shot.wiki.tab": "Git Wiki",
       "shot.tui.tab": "Oma TUI",
       "skills.kicker": "CONTROL PLANE VIA CHAT",
@@ -190,6 +192,8 @@
       "shot.workflow.tab": "Workflow DAG",
       "shot.requirements.tab": "事项追踪",
       "shot.team.tab": "四引擎团队",
+      "shot.observability.tab": "可观测性",
+      "shot.evals.tab": "回归评测",
       "shot.wiki.tab": "Git Wiki",
       "shot.tui.tab": "Oma TUI",
       "skills.kicker": "用对话操控控制台",
@@ -307,6 +311,24 @@
         "Assign different harnesses, models, SOUL.md personas, skill packs, MCP servers, and write-path guardrails per teammate behind one ACP rail.",
       zhDesc:
         "按成员自由指派不同引擎、模型、SOUL.md 人设、技能包、MCP 服务与路径权限护栏，底层统一走 ACP 协议轨。",
+    },
+    observability: {
+      src: "./screenshots/observability.png",
+      enTitle: "Observability — AI Health Brief, Token Telemetry & Run Traces",
+      zhTitle: "可观测性面板 — AI 健康摘要、Token 趋势与 Run 追踪",
+      enDesc:
+        "Live AI Health Brief, active latency (with human wait stripped), prompt cache hit rate, TTFT percentiles, and 24h token telemetry across every run.",
+      zhDesc:
+        "一屏查看 AI 健康摘要、扣除人工等待后的真实耗时、Prompt 缓存命中率、TTFT 分位与 24 小时 Token 消耗趋势。",
+    },
+    evals: {
+      src: "./screenshots/evals.png",
+      enTitle: "Functional Evals & Auto-Tune — Experiment Pass-Rate Trend",
+      zhTitle: "回归评测与自动调优 — 实验通过率趋势与多轮对比",
+      enDesc:
+        "Versioned regression suites for Members, Skills, and Workflows — tune models, prompts, and reasoning effort and track pass-rate gains (63% → 100%) across experiments.",
+      zhDesc:
+        "针对成员、技能与工作流维护版本化评测集，调整模型、提示词与推理强度并直观追踪实验通过率提升（63% → 100%）与 P95 延迟。",
     },
     wiki: {
       src: "./screenshots/wiki.png",

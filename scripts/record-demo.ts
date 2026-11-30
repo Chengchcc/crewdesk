@@ -18,6 +18,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dir, "..");
 const SHOTS_DIR = join(ROOT, "docs/screenshots");
 const VIDEO_OUT = process.env.DEMO_VIDEO_OUT ?? join(ROOT, "quality/demo-main-flow.mp4");
+const WEBP_OUT = process.env.DEMO_WEBP_OUT ?? join(ROOT, "quality/demo-preview.webp");
 const DATA_DIR = "/tmp/oma-demo-data";
 const DEMO_HOME = "/tmp/oma-demo-home";
 const BACKEND_PORT = 13000;
@@ -48,12 +49,11 @@ function startMockAnthropic() {
     `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
 
   const replyChunks = [
-    "Done — I created Requirement ",
-    "[Harden Stripe webhook idempotency](/requirements/req_demo_idempotency)",
-    " and coordinated two workers:\n\n",
-    "1. **Backend Coder (`claude`)** implemented atomic idempotency keys in an isolated git copy and pushed branch `agent/run_demo_coder`.\n",
-    "2. **Security Reviewer (`pi`)** independently verified the diff and test suite (`42/42 passing`), clearing the **Delivery Gate**.\n\n",
-    "Full verification report: `artifacts://reviews/idempotency-audit.md`\n",
+    "Confirmed — Delivery Gate is **green** for ",
+    "[Harden Stripe webhook idempotency](/requirements/req_demo_idempotency):\n\n",
+    "1. **Backend Coder (`claude`)** pushed atomic `(provider, event_id)` deduplication to `agent/run_demo_coder` (`main` untouched).\n",
+    "2. **Security Reviewer (`pi`)** independently verified `42/42` tests with `0` findings.\n\n",
+    "Live scorecard: artifacts://reviews/delivery-gate-report.html · Audit log: artifacts://reviews/idempotency-audit.md\n",
   ];
 
   const server = Bun.serve({
@@ -593,7 +593,384 @@ async function seedDemoData(): Promise<{
     now - 18 * 3600_000,
   );
 
+  // Link child worker runs to parent PA run for Run Trace Tree in Observability
+  db.query(
+    `UPDATE agent_run SET parent_run_id = 'run_demo_pa_1' WHERE run_id IN ('run_demo_coder', 'run_demo_reviewer')`,
+  ).run();
+
+  // Seed 3 extra production runs across the last 5 hours so /system Token Area Chart has a real curve
+  insertTree.run("tree_demo_ed", secondConvId, "default", now - 5 * 3600_000);
+  insertBranch.run("branch_demo_ed", "tree_demo_ed", 2, "acp", now - 5 * 3600_000);
+  const extraRuns: Array<[string, string, string, string, string, number, number, number, number]> =
+    [
+      [
+        "run_demo_hist_1",
+        "branch_demo_ed",
+        secondConvId,
+        "default",
+        "acp/oma",
+        5 * 3600_000,
+        18400,
+        920,
+        12800,
+      ],
+      [
+        "run_demo_hist_2",
+        "branch_demo_ed",
+        secondConvId,
+        researcherId,
+        "acp/omp",
+        3 * 3600_000,
+        26100,
+        1480,
+        19200,
+      ],
+      [
+        "run_demo_hist_3",
+        "branch_demo_ed",
+        secondConvId,
+        coderId,
+        "acp/claude",
+        95 * 60_000,
+        41200,
+        2350,
+        31400,
+      ],
+    ];
+  for (const [rid, bid, cid, aid, mid, agoMs, inTok, outTok, cacheTok] of extraRuns) {
+    insertRun.run(
+      rid,
+      bid,
+      cid,
+      aid,
+      JSON.stringify({
+        backendKind: "acp",
+        modelId: mid,
+        harnessModel:
+          mid === "acp/omp" ? "anthropic/claude-haiku-4-5" : "anthropic/claude-sonnet-4-5",
+      }),
+      `idem_${rid}`,
+      JSON.stringify({
+        status: "completed",
+        messages: [{ role: "assistant", text: "Completed scheduled engineering analysis." }],
+        usage: { inputTokens: inTok, outputTokens: outTok, cacheReadTokens: cacheTok },
+      }),
+      aid === "default" ? "user" : "dispatch:default",
+      req2Id,
+      now - agoMs,
+      now - agoMs + 42_000,
+      now - agoMs + 42_000,
+      now - agoMs + 45_000,
+    );
+  }
+
+  // Seed settled Ask Q&A action on run_demo_pa_1 (renders SettledAskCard across reloads!)
+  db.query(
+    `INSERT INTO pending_action (
+      action_id, run_id, kind, payload, status, response, created_at, resolved_at, seen_at, owner, answered_by
+    ) VALUES (?, 'run_demo_pa_1', 'ask', ?, 'resolved', ?, ?, ?, ?, 'user', 'user')`,
+  ).run(
+    "run_demo_pa_1:call_demo_ask_1",
+    JSON.stringify({
+      callId: "call_demo_ask_1",
+      questions: [
+        {
+          id: "rollout",
+          kind: "select",
+          question: "How should Backend Coder ship the Stripe webhook idempotency patch?",
+          options: [
+            {
+              value: "branch_gate",
+              label: "Push to isolated agent/<runId> branch & clear 2nd-agent Delivery Gate",
+            },
+            { value: "draft_only", label: "Generate patch artifact only (skip git push)" },
+          ],
+        },
+      ],
+    }),
+    JSON.stringify({
+      answered: true,
+      answer: {
+        answers: [{ id: "rollout", selectedValues: ["branch_gate"], freeText: "" }],
+      },
+    }),
+    now - 40 * 60_000 + 2_000,
+    now - 39 * 60_000 - 30_000,
+    now - 39 * 60_000 - 25_000,
+  );
+
+  // Seed durable run telemetry events (populates Observability Tools & Skills + TTFT)
+  const insertRunEvent = db.query(
+    `INSERT INTO agent_run_event (run_id, type, data, ts) VALUES (?, ?, ?, ?)`,
+  );
+  const telemetryEvents: Array<[string, string, Record<string, unknown>, number]> = [
+    ["run_demo_pa_1", "llm_turn_started", { turn: 0, ttftMs: 380 }, now - 40 * 60_000 + 400],
+    [
+      "run_demo_pa_1",
+      "skill_activated",
+      { skillName: "requirement_manage", path: "/skills/requirement_manage/SKILL.md" },
+      now - 40 * 60_000 + 900,
+    ],
+    [
+      "run_demo_pa_1",
+      "native_tool_started",
+      { toolName: "dispatch", callId: "c_pa_1" },
+      now - 39 * 60_000 + 1000,
+    ],
+    [
+      "run_demo_pa_1",
+      "native_tool_completed",
+      { toolName: "dispatch", callId: "c_pa_1", result: { isError: false } },
+      now - 39 * 60_000 + 2100,
+    ],
+    ["run_demo_coder", "llm_turn_started", { turn: 0, ttftMs: 490 }, now - 26 * 60_000 + 500],
+    [
+      "run_demo_coder",
+      "native_tool_started",
+      { toolName: "edit", callId: "c_cod_1" },
+      now - 24 * 60_000,
+    ],
+    [
+      "run_demo_coder",
+      "native_tool_completed",
+      { toolName: "edit", callId: "c_cod_1", result: { isError: false } },
+      now - 24 * 60_000 + 620,
+    ],
+    [
+      "run_demo_coder",
+      "native_tool_started",
+      { toolName: "bash", callId: "c_cod_2" },
+      now - 21 * 60_000,
+    ],
+    [
+      "run_demo_coder",
+      "native_tool_completed",
+      { toolName: "bash", callId: "c_cod_2", result: { isError: false } },
+      now - 21 * 60_000 + 3500,
+    ],
+    ["run_demo_reviewer", "llm_turn_started", { turn: 0, ttftMs: 310 }, now - 16 * 60_000 + 300],
+    [
+      "run_demo_reviewer",
+      "skill_activated",
+      { skillName: "security-audit", path: "/skills/security-audit/SKILL.md" },
+      now - 15 * 60_000,
+    ],
+    [
+      "run_demo_reviewer",
+      "native_tool_started",
+      { toolName: "bash", callId: "c_rev_1" },
+      now - 13 * 60_000,
+    ],
+    [
+      "run_demo_reviewer",
+      "native_tool_completed",
+      { toolName: "bash", callId: "c_rev_1", result: { isError: false } },
+      now - 13 * 60_000 + 2900,
+    ],
+    [
+      "run_demo_hist_2",
+      "skill_activated",
+      { skillName: "wiki_manage", path: "/skills/wiki_manage/SKILL.md" },
+      now - 3 * 3600_000 + 1200,
+    ],
+  ];
+  for (const [rid, type, data, ts] of telemetryEvents) {
+    insertRunEvent.run(rid, type, JSON.stringify(data), ts);
+  }
+
+  // Seed human feedback records (ADR 0085 D7)
+  db.query(
+    `INSERT INTO run_feedback (feedback_id, run_id, rating, tags_json, note, created_at, updated_at)
+     VALUES (?, ?, 'up', ?, ?, ?, ?)`,
+  ).run(
+    "fb_demo_1",
+    "run_demo_pa_1",
+    JSON.stringify(["clean-dispatch", "delivery-gate"]),
+    "Clarified rollout boundary up front and delivered HTML scorecard + 2nd-agent audit.",
+    now - 6 * 60_000,
+    now - 6 * 60_000,
+  );
+
+  // Seed 3 Eval Experiment Runs on the built-in `front-desk-routing` suite (62.5% -> 87.5% -> 100%)
+  const evalRunStmt = db.query(
+    `INSERT INTO eval_run (
+      eval_run_id, suite_id, label, target_kind, target_ref, model_ref, reasoning_effort,
+      status, trials, concurrency, summary_json, created_at, terminal_at
+    ) VALUES (?, 'front-desk-routing', ?, 'agent', 'default', ?, ?, 'completed', 1, 2, ?, ?, ?)`,
+  );
+  const evalCaseStmt = db.query(
+    `INSERT INTO eval_case_result (
+      result_id, eval_run_id, case_id, trial_index, passed, score, grader_results_json,
+      active_duration_ms, tool_calls, input_tokens, output_tokens, cache_read_tokens,
+      cost_usd, created_at, terminal_at
+    ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+
+  const evalConfigs: Array<{
+    id: string;
+    label: string;
+    model: string;
+    effort: string;
+    passCount: number;
+    agoMs: number;
+    p50: number;
+    p95: number;
+    cost: number;
+  }> = [
+    {
+      id: "eval_demo_v1",
+      label: "baseline · haiku-4.5 (low)",
+      model: "anthropic/claude-haiku-4-5",
+      effort: "low",
+      passCount: 5,
+      agoMs: 4 * 3600_000,
+      p50: 1420,
+      p95: 2890,
+      cost: 0.018,
+    },
+    {
+      id: "eval_demo_v2",
+      label: "prompt-v2 · sonnet-4.5 (medium)",
+      model: "anthropic/claude-sonnet-4-5",
+      effort: "medium",
+      passCount: 7,
+      agoMs: 2 * 3600_000,
+      p50: 1960,
+      p95: 3410,
+      cost: 0.041,
+    },
+    {
+      id: "eval_demo_v3",
+      label: "auto-tune · sonnet-4.5 (high)",
+      model: "anthropic/claude-sonnet-4-5",
+      effort: "high",
+      passCount: 8,
+      agoMs: 22 * 60_000,
+      p50: 2180,
+      p95: 3720,
+      cost: 0.048,
+    },
+  ];
+
+  for (const cfg of evalConfigs) {
+    const passRate = cfg.passCount / 8;
+    const summary = {
+      totalCases: 8,
+      totalTrials: 8,
+      passedTrials: cfg.passCount,
+      passRate,
+      passAtK: passRate,
+      passPowK: passRate,
+      avgScore: passRate,
+      totalCostUsd: cfg.cost,
+      totalInputTokens: 9600,
+      totalOutputTokens: 1120,
+      totalCacheReadTokens: 6400,
+      cacheHitRate: 0.4,
+      p50DurationMs: cfg.p50,
+      p95DurationMs: cfg.p95,
+    };
+    const createdAt = now - cfg.agoMs;
+    evalRunStmt.run(
+      cfg.id,
+      cfg.label,
+      cfg.model,
+      cfg.effort,
+      JSON.stringify(summary),
+      createdAt,
+      createdAt + 24_000,
+    );
+    for (let i = 1; i <= 8; i++) {
+      const caseId = `golden-${String(i).padStart(2, "0")}`;
+      const passed = i <= cfg.passCount ? 1 : 0;
+      evalCaseStmt.run(
+        `${cfg.id}_${caseId}`,
+        cfg.id,
+        caseId,
+        passed,
+        passed ? "1" : "0",
+        JSON.stringify([
+          {
+            type: "tool_called",
+            passed: Boolean(passed),
+            score: passed,
+            detail: passed
+              ? "Front-desk routing action matched expected tool boundary"
+              : "Dispatched without clarifying missing branch target",
+          },
+        ]),
+        cfg.p50 + (i % 3) * 260,
+        passed ? 2 : 1,
+        1200,
+        140,
+        800,
+        (cfg.cost / 8).toFixed(4),
+        createdAt + i * 1500,
+        createdAt + i * 1500 + cfg.p50,
+      );
+    }
+  }
+
   // Upload real artifacts via API (writes both disk + SQLite artifact index!)
+  // 1) Interactive dark-mode HTML scorecard — renders LIVE inline sandboxed preview right in Chat!
+  await api("/api/artifacts/", {
+    method: "POST",
+    body: {
+      folder: "reviews",
+      filename: "delivery-gate-report.html",
+      mimeType: "text/html",
+      content: `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #101518; color: #e8f0ec; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; padding: 18px 20px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .title { font-size: 13.5px; font-weight: 600; color: #f4faf7; letter-spacing: -0.01em; }
+  .badge { white-space: nowrap; flex-shrink: 0; font: 600 10.5px/1 ui-monospace, monospace; padding: 5px 10px; border-radius: 999px; background: rgba(180,241,209,0.14); color: #b4f1d1; border: 1px solid rgba(180,241,209,0.35); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .kpi { background: #161d22; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 12px; }
+  .kpi-k { font: 500 10px/1 ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: #8b9a95; }
+  .kpi-v { margin-top: 6px; font-size: 18px; font-weight: 700; color: #b4f1d1; }
+  .kpi-v.ink { color: #f4faf7; }
+  .bars { display: flex; flex-direction: column; gap: 8px; background: #161d22; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 12px 14px; }
+  .row { display: grid; grid-template-columns: 205px 1fr 94px; align-items: center; gap: 10px; font-size: 12px; }
+  .mono { font-family: ui-monospace, monospace; color: #c7d5d0; font-size: 11.5px; white-space: nowrap; }
+  .track { height: 7px; background: rgba(255,255,255,0.07); border-radius: 999px; overflow: hidden; }
+  .fill { height: 100%; background: linear-gradient(90deg, #5fd09d, #b4f1d1); border-radius: 999px; }
+  .ok { text-align: right; white-space: nowrap; font: 600 11px/1 ui-monospace, monospace; color: #b4f1d1; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="title">Two-Agent Delivery Gate · acme-payments (agent/run_demo_coder)</div>
+    <span class="badge">VERIFIED · 2ND-AGENT SIGN-OFF</span>
+  </div>
+  <div class="grid">
+    <div class="kpi"><div class="kpi-k">Test Suites</div><div class="kpi-v">42 / 42</div></div>
+    <div class="kpi"><div class="kpi-k">Security Findings</div><div class="kpi-v">0 High</div></div>
+    <div class="kpi"><div class="kpi-k">p99 Webhook Lat</div><div class="kpi-v ink">4.2 ms</div></div>
+    <div class="kpi"><div class="kpi-k">Main Branch</div><div class="kpi-v ink">Protected</div></div>
+  </div>
+  <div class="bars">
+    <div class="row"><span class="mono">webhook-idempotency.test.ts</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="ok">18/18 · 1.4s</span></div>
+    <div class="row"><span class="mono">payments-ledger.test.ts</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="ok">24/24 · 2.1s</span></div>
+    <div class="row"><span class="mono">typecheck + security-audit</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="ok">0 errs · 3.8s</span></div>
+  </div>
+</body>
+</html>`,
+      source: {
+        runId: "run_demo_pa_1",
+        conversationId: mainConvId,
+        requirementId: reqId,
+        agentId: "default",
+        projectId,
+      },
+    },
+  });
+
+  // 2) Detailed Markdown audit report
   await api("/api/artifacts/", {
     method: "POST",
     body: {
@@ -620,7 +997,7 @@ async function seedDemoData(): Promise<{
         "- Verified `project_push` target is `agent/run_demo_coder` (`main` untouched).",
       ].join("\n"),
       source: {
-        runId: "run_demo_reviewer",
+        runId: "run_demo_pa_1",
         conversationId: mainConvId,
         requirementId: reqId,
         agentId: reviewerId,
@@ -676,32 +1053,105 @@ async function seedDemoData(): Promise<{
     0,
   );
 
+  // Persisted ReasoningTrace tool calls + results for run_demo_pa_1
   insertLedger.run(
     mainConvId,
     JSON.stringify({
       messageId: "run:run_demo_pa_1:assistant:0",
       state: "done",
       role: "assistant",
+      blocks: [
+        {
+          type: "tool_use",
+          id: "call_demo_req_1",
+          name: "requirement_create",
+          input: {
+            title: "Harden Stripe webhook idempotency",
+            projectId,
+          },
+        },
+        {
+          type: "tool_use",
+          id: "call_demo_dispatch_coder",
+          name: "dispatch",
+          input: {
+            agentId: coderId,
+            verb: "implement",
+            summary: "Add atomic (provider, event_id) idempotency guard + concurrency tests",
+          },
+        },
+        {
+          type: "tool_use",
+          id: "call_demo_dispatch_reviewer",
+          name: "dispatch",
+          input: {
+            agentId: reviewerId,
+            verb: "review",
+            summary: "Independent 2nd-agent security audit & Delivery Gate verification",
+          },
+        },
+      ],
+      conversationId: mainConvId,
+      visibility: "conversation",
+      updatedAt: now - 39 * 60_000,
+    }),
+    now - 39 * 60_000,
+    "run_demo_pa_1",
+    0,
+    0,
+  );
+
+  insertLedger.run(
+    mainConvId,
+    JSON.stringify({
+      messageId: "run:run_demo_pa_1:tool:1",
+      state: "done",
+      role: "tool",
+      blocks: [
+        {
+          type: "tool_result",
+          tool_use_id: "call_demo_req_1",
+          content: JSON.stringify({ requirementId: reqId, status: "open" }),
+        },
+        {
+          type: "tool_result",
+          tool_use_id: "call_demo_dispatch_coder",
+          content:
+            "Backend Coder (claude) pushed branch agent/run_demo_coder — 42/42 tests passing",
+        },
+        {
+          type: "tool_result",
+          tool_use_id: "call_demo_dispatch_reviewer",
+          content: "Security Reviewer (pi) cleared Delivery Gate — 0 high/medium findings",
+        },
+      ],
+      conversationId: mainConvId,
+      visibility: "conversation",
+      updatedAt: now - 10 * 60_000,
+    }),
+    now - 10 * 60_000,
+    "run_demo_pa_1",
+    1,
+    0,
+  );
+
+  insertLedger.run(
+    mainConvId,
+    JSON.stringify({
+      messageId: "run:run_demo_pa_1:assistant:2",
+      state: "done",
+      role: "assistant",
       text: [
-        "Tracked this goal under [Harden Stripe webhook idempotency](/requirements/req_demo_idempotency) and dispatched two specialist workers:",
+        "Tracked under [Harden Stripe webhook idempotency](/requirements/req_demo_idempotency) and cleared the **Two-Agent Delivery Gate**:",
         "",
         "| Role | Harness | Scope | Status |",
         "|---|---|---|---|",
-        "| **Backend Coder** | `claude` | Implement atomic `(provider, event_id)` guard + concurrency tests in isolated git copy | Pushed `agent/run_demo_coder` |",
-        "| **Security Reviewer** | `pi` | Audit race conditions, verify test suite, clear Delivery Gate | Passed (`42/42`) |",
+        "| **Backend Coder** | `claude` | Atomic `(provider, event_id)` guard + concurrency tests | Pushed `agent/run_demo_coder` |",
+        "| **Security Reviewer** | `pi` | Independent diff audit & test verification | Passed (`42/42`) |",
         "",
-        "### Key Diff (`apps/payments/webhook.ts`)",
-        "```ts",
-        "const claimed = await db.insert(webhookEvent)",
-        "  .values({ provider: 'stripe', eventId: evt.id, receivedAt: Date.now() })",
-        "  .onConflictDoNothing()",
-        "  .returning({ id: webhookEvent.eventId });",
-        "if (claimed.length === 0) return Response.json({ deduplicated: true });",
-        "```",
+        "Deliverables: artifacts://reviews/delivery-gate-report.html · artifacts://reviews/idempotency-audit.md",
         "",
-        "Independent verification report: `artifacts://reviews/idempotency-audit.md`",
-        "",
-        "Everything is pushed to `agent/run_demo_coder` (`main` untouched). Ready for your merge decision whenever you want.",
+        "`main` stays untouched — ready for your merge decision.",
       ].join("\n"),
       conversationId: mainConvId,
       visibility: "conversation",
@@ -709,7 +1159,7 @@ async function seedDemoData(): Promise<{
     }),
     now - 9 * 60_000,
     "run_demo_pa_1",
-    0,
+    2,
     1,
   );
 
@@ -1277,7 +1727,27 @@ async function main() {
         settleMs?: number;
         afterLoad?: () => Promise<void>;
       }> = [
-        { file: "chat.png", path: `/chat/${seed.mainConvId}`, settleMs: 1200 },
+        {
+          file: "chat.png",
+          path: `/chat/${seed.mainConvId}`,
+          settleMs: 1600,
+          afterLoad: async () => {
+            // Scroll to the bottom so Inline Chips + Live HTML Preview + Settled Ask Q&A are framed cleanly
+            await page.evaluate(() => {
+              for (const el of document.querySelectorAll(
+                "main, [data-timeline], .overflow-y-auto",
+              )) {
+                if (el.scrollHeight > el.clientHeight + 20) {
+                  el.scrollTop = el.scrollHeight;
+                }
+              }
+            });
+            await page
+              .waitForSelector('iframe[title="delivery-gate-report.html"]', { timeout: 8000 })
+              .catch(() => {});
+            await Bun.sleep(700);
+          },
+        },
         {
           file: "team.png",
           path: "/team",
@@ -1300,6 +1770,36 @@ async function main() {
         { file: "today.png", path: "/today", settleMs: 1000 },
         { file: "requirements.png", path: `/requirements/${seed.reqId}`, settleMs: 1000 },
         { file: "wiki.png", path: "/wiki", settleMs: 1200 },
+        {
+          file: "observability.png",
+          path: "/system",
+          settleMs: 1400,
+          afterLoad: async () => {
+            // Expand raw telemetry charts so Token Area Chart + AI Health Brief are framed cleanly
+            await page.evaluate(() => {
+              const btn = Array.from(document.querySelectorAll("button")).find((b) =>
+                /Show raw telemetry charts/i.test(b.textContent ?? ""),
+              );
+              btn?.click();
+            });
+            await Bun.sleep(700);
+          },
+        },
+        {
+          file: "evals.png",
+          path: "/system/evals",
+          settleMs: 1400,
+          afterLoad: async () => {
+            // Switch to Experiments tab so the Experiment Pass-Rate Trend Chart & runs table are visible
+            await page.evaluate(() => {
+              const btn = Array.from(document.querySelectorAll("button")).find((b) =>
+                /Experiments/i.test(b.textContent ?? ""),
+              );
+              btn?.click();
+            });
+            await Bun.sleep(700);
+          },
+        },
       ];
 
       for (const s of shots) {
@@ -1322,7 +1822,7 @@ async function main() {
 
       await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
       await openPage("/today", 900);
-      await injectDemoOverlay(page, "1/5 · Today — Personal Assistant Inbox & Pending Decisions");
+      await injectDemoOverlay(page, "1/6 · Today — Personal Assistant Inbox & Pending Decisions");
 
       const cdp = await page.createCDPSession();
       let frameIndex = 0;
@@ -1366,24 +1866,39 @@ async function main() {
 
       try {
         // Scene 1: Today Inbox
-        console.log("   [video] Scene 1/5: Today");
+        console.log("   [video] Scene 1/6: Today");
         await moveCursorTo(page, 380, 390);
-        await Bun.sleep(2400);
+        await Bun.sleep(2200);
 
-        // Scene 2: Chat + Artifact Preview + Live Streaming Turn
-        console.log("   [video] Scene 2/5: Chat (live streaming run)");
-        if (!(await clickEl(`a[href="/chat/${seed.mainConvId}"]`, 900))) {
-          await openPage(`/chat/${seed.mainConvId}`, 900);
+        // Scene 2: Chat — ReasoningTrace, Settled Ask Q&A, Inline Artifact Chips & Live HTML Preview
+        console.log("   [video] Scene 2/6: Chat (Ask Q&A, Live HTML Preview & Streaming)");
+        if (!(await clickEl(`a[href="/chat/${seed.mainConvId}"]`, 1200))) {
+          await openPage(`/chat/${seed.mainConvId}`, 1200);
         }
-        await injectDemoOverlay(page, "2/5 · Chat — PA Dispatch, Key Diff & Artifact Preview");
+        await injectDemoOverlay(
+          page,
+          "2/6 · Chat — Ask Q&A, ReasoningTrace & Live HTML Artifact Preview",
+        );
         await Bun.sleep(1600);
 
-        // Click "Preview" button on the inline Artifact card if visible
+        // Smooth scroll down to show the Live HTML Delivery Gate Scorecard right in chat
+        await page.evaluate(() => {
+          for (const el of document.querySelectorAll("main, [data-timeline], .overflow-y-auto")) {
+            if (el.scrollHeight > el.clientHeight + 20) {
+              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            }
+          }
+        });
+        await moveCursorTo(page, 640, 440);
+        await Bun.sleep(2200);
+
+        // Open Inspector Drawer by clicking "Expand" or "Preview" button on the Artifact card
         const previewBtn = await page.evaluateHandle(() => {
           return (
-            Array.from(document.querySelectorAll("button")).find(
-              (b) => b.textContent?.trim() === "Preview",
-            ) ?? null
+            Array.from(document.querySelectorAll("button")).find((b) => {
+              const txt = b.textContent?.trim() ?? "";
+              return txt === "Expand" || txt === "Preview";
+            }) ?? null
           );
         });
         const previewEl = previewBtn.asElement();
@@ -1393,10 +1908,10 @@ async function main() {
             await moveCursorTo(page, box.x + box.width / 2, box.y + box.height / 2, true);
           }
           await previewEl.click();
-          await Bun.sleep(2200);
+          await Bun.sleep(2000);
         }
 
-        // Type a follow-up prompt and click the send button
+        // Type a follow-up prompt and click the send button to show live streaming + inline chips
         const textarea = await page.$("textarea");
         if (textarea) {
           const box = await textarea.boundingBox();
@@ -1405,7 +1920,7 @@ async function main() {
           }
           await textarea.click();
           await page.keyboard.type("Confirm Delivery Gate status for agent/run_demo_coder.", {
-            delay: 20,
+            delay: 18,
           });
           await Bun.sleep(300);
           const sendBtn = await page.$('button[aria-label*="Send"], button[type="submit"]');
@@ -1420,28 +1935,28 @@ async function main() {
             await page.keyboard.press("Enter");
             await page.keyboard.up("Control");
           }
-          await Bun.sleep(3600);
+          await Bun.sleep(3200);
         }
 
-        // Scene 3: Requirements
-        console.log("   [video] Scene 3/5: Requirements");
+        // Scene 3: Requirements & Two-Agent Delivery Gate
+        console.log("   [video] Scene 3/6: Requirements");
         if (!(await clickEl(`a[href="/requirements/${seed.reqId}"]`, 900))) {
           await clickEl('a[href="/requirements"]', 900);
           await clickEl(`a[href="/requirements/${seed.reqId}"]`, 900);
         }
         await injectDemoOverlay(
           page,
-          "3/5 · Requirements — Goal, Acceptance Criteria & Verified Runs",
+          "3/6 · Requirements — Goal, Acceptance Criteria & Delivery Gate",
         );
         await moveCursorTo(page, 620, 320);
-        await Bun.sleep(2800);
+        await Bun.sleep(2400);
 
         // Scene 4: Team (4 Harnesses)
-        console.log("   [video] Scene 4/5: Team (4 Harnesses)");
+        console.log("   [video] Scene 4/6: Team (4 Harnesses)");
         await clickEl('a[href="/team"]', 900);
         await injectDemoOverlay(
           page,
-          "4/5 · Team — One ACP Rail Across oma · Claude Code · pi · omp",
+          "4/6 · Team — One ACP Rail Across oma · Claude Code · pi · omp",
         );
         await page.evaluate(() => {
           const scroller =
@@ -1449,25 +1964,103 @@ async function main() {
           scroller.scrollTo({ top: 620, behavior: "smooth" });
         });
         await moveCursorTo(page, 520, 440);
-        await Bun.sleep(3200);
+        await Bun.sleep(2600);
 
         // Scene 5: Workflow DAG
-        console.log("   [video] Scene 5/5: Workflow DAG");
+        console.log("   [video] Scene 5/6: Workflow DAG");
         await clickEl('a[href="/workflows"]', 900);
         await clickEl(`a[href="/workflows/${seed.workflowId}"]`, 1200);
         await injectDemoOverlay(
           page,
-          "5/5 · Agentic Workflow DAG — Agent, Sandboxed Script & Human Gate",
+          "5/6 · Agentic Workflow DAG — Agent, Sandboxed Script & Human Gate",
         );
         await moveCursorTo(page, 760, 470);
-        await Bun.sleep(3200);
+        await Bun.sleep(2800);
+
+        // Scene 6: Observability & Eval Experiment Trend Loop (ADR 0085)
+        console.log("   [video] Scene 6/6: Observability & Evals");
+        await clickEl('a[href="/system"]', 1100);
+        await injectDemoOverlay(
+          page,
+          "6/6 · Observability — AI Health Brief, Token Telemetry & Run Traces",
+        );
+        // Expand raw telemetry charts to showcase Token Area Chart live
+        const chartsBtn = await page.evaluateHandle(() => {
+          return (
+            Array.from(document.querySelectorAll("button")).find((b) =>
+              /Show raw telemetry charts/i.test(b.textContent ?? ""),
+            ) ?? null
+          );
+        });
+        const chartsBtnEl = chartsBtn.asElement();
+        if (chartsBtnEl) {
+          const cbox = await chartsBtnEl.boundingBox();
+          if (cbox) {
+            await moveCursorTo(page, cbox.x + cbox.width / 2, cbox.y + cbox.height / 2, true);
+          }
+          await chartsBtnEl.click();
+          await Bun.sleep(2200);
+        } else {
+          await moveCursorTo(page, 580, 340);
+          await Bun.sleep(2200);
+        }
+
+        // Navigate cleanly to /system/evals (click visible Open Evals button, fallback to direct open)
+        const openEvalsLink = await page.evaluateHandle(() => {
+          return (
+            Array.from(document.querySelectorAll('a[href="/system/evals"]')).find((a) => {
+              const r = a.getBoundingClientRect();
+              return r.top >= 56 && r.height > 0 && r.width > 0;
+            }) ?? null
+          );
+        });
+        const openEvalsEl = openEvalsLink.asElement();
+        if (openEvalsEl) {
+          const ebox = await openEvalsEl.boundingBox();
+          if (ebox) {
+            await moveCursorTo(page, ebox.x + ebox.width / 2, ebox.y + ebox.height / 2, true);
+          }
+          await openEvalsEl.click();
+          await page
+            .waitForFunction(() => window.location.pathname.includes("/system/evals"), {
+              timeout: 8000,
+            })
+            .catch(() => {});
+          await waitForHydrated(1000);
+        }
+        if (!page.url().includes("/system/evals")) {
+          await openPage("/system/evals", 1100);
+        }
+        await injectDemoOverlay(
+          page,
+          "6/6 · Evals & Auto-Tune — Regression Suites & Pass-Rate Trend (62% → 100%)",
+        );
+        // Click "Experiments" tab to show Experiment Pass-Rate Trend Chart
+        const runsTab = await page.evaluateHandle(() => {
+          return (
+            Array.from(document.querySelectorAll("button")).find((b) =>
+              /Experiments/i.test(b.textContent ?? ""),
+            ) ?? null
+          );
+        });
+        const runsTabEl = runsTab.asElement();
+        if (runsTabEl) {
+          const rbox = await runsTabEl.boundingBox();
+          if (rbox) {
+            await moveCursorTo(page, rbox.x + rbox.width / 2, rbox.y + rbox.height / 2, true);
+          }
+          await runsTabEl.click();
+          await Bun.sleep(2800);
+        } else {
+          await Bun.sleep(2400);
+        }
 
         // Bonus: Git Wiki
         console.log("   [video] Bonus: Git Wiki");
         await clickEl('a[href="/wiki"]', 1100);
         await injectDemoOverlay(page, "Bonus · Git-Backed LLM Wiki — Interlinked Team Knowledge");
         await moveCursorTo(page, 640, 380);
-        await Bun.sleep(2800);
+        await Bun.sleep(2400);
       } finally {
         capturing = false;
         await captureLoop;
@@ -1506,9 +2099,39 @@ async function main() {
         ],
         { stdio: "inherit" },
       );
+
+      console.log("==> Encoding animated WebP preview for README & landing page...");
+      execFileSync(
+        FFMPEG_BIN,
+        [
+          "-y",
+          "-i",
+          VIDEO_OUT,
+          "-threads",
+          "1",
+          "-vf",
+          "fps=4,scale=840:-1:flags=lanczos",
+          "-c:v",
+          "libwebp",
+          "-lossless",
+          "0",
+          "-compression_level",
+          "6",
+          "-q:v",
+          "45",
+          "-loop",
+          "0",
+          "-an",
+          WEBP_OUT,
+        ],
+        { stdio: "inherit" },
+      );
+
       rmSync(framesDir, { recursive: true, force: true });
       const mb = (statSync(VIDEO_OUT).size / (1024 * 1024)).toFixed(2);
+      const webpMb = (statSync(WEBP_OUT).size / (1024 * 1024)).toFixed(2);
       console.log(`==> Saved demo video: ${VIDEO_OUT} (${mb} MB)`);
+      console.log(`==> Saved demo preview WebP: ${WEBP_OUT} (${webpMb} MB)`);
     }
   } finally {
     if (browser) {

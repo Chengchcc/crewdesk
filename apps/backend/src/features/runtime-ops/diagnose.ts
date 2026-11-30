@@ -333,11 +333,11 @@ export function buildOpsDigest(summary: TelemetrySummary): OpsAnomalyDigest {
     items.push({
       id: "spinning",
       severity: "high",
-      title: `检测到 ${summary.spinningRuns.length} 次疑似空转运行`,
-      detail: `例如 ${first.runId.slice(0, 10)} 调用 ${first.toolCalls} 次工具耗时 ${Math.round((first.durationMs ?? 0) / 1000)}s 却几乎无产出，建议沉淀用例并收紧提示词停止条件。`,
+      title: `Detected ${summary.spinningRuns.length} potential spinning run(s)`,
+      detail: `Example ${first.runId.slice(0, 10)} made ${first.toolCalls} tool calls over ${Math.round((first.durationMs ?? 0) / 1000)}s with minimal output; consider capturing an eval case and tightening stop criteria.`,
       runId: first.runId,
       href: `/system/runs/${first.runId}`,
-      actionLabel: "查看根因",
+      actionLabel: "Inspect root cause",
     });
   }
 
@@ -349,13 +349,13 @@ export function buildOpsDigest(summary: TelemetrySummary): OpsAnomalyDigest {
     items.push({
       id: "failures",
       severity: "high",
-      title: `窗口内共有 ${totalFailed} 次失败运行`,
+      title: `${totalFailed} failed run(s) in this window`,
       detail: topCause
-        ? `最主要归因为「${topCause.cause}」（${topCause.count} 次）；最近失败成员为 ${latest.agentId}。`
-        : `最近一次失败发生在 ${latest.agentId}（${latest.status}）。`,
+        ? `Primary cause: "${topCause.cause}" (${topCause.count}x); most recent failure on member ${latest.agentId}.`
+        : `Most recent failure on member ${latest.agentId} (${latest.status}).`,
       runId: latest.runId,
       href: `/system/runs/${latest.runId}`,
-      actionLabel: "排障诊断",
+      actionLabel: "Diagnose failure",
     });
   }
 
@@ -364,10 +364,10 @@ export function buildOpsDigest(summary: TelemetrySummary): OpsAnomalyDigest {
     items.push({
       id: `tool-${badTool.toolName}`,
       severity: "medium",
-      title: `工具 ${badTool.toolName} 错误率偏高 (${Math.round(badTool.errorRate * 100)}%)`,
-      detail: `窗口内调用 ${badTool.calls} 次失败 ${badTool.errors} 次，建议核查参数约束或 MCP 连通性。`,
+      title: `Elevated error rate on tool ${badTool.toolName} (${Math.round(badTool.errorRate * 100)}%)`,
+      detail: `${badTool.errors} failed out of ${badTool.calls} calls in this window; inspect argument constraints or MCP connectivity.`,
       href: "/system",
-      actionLabel: "检查工具",
+      actionLabel: "Inspect tools",
     });
   }
 
@@ -375,10 +375,10 @@ export function buildOpsDigest(summary: TelemetrySummary): OpsAnomalyDigest {
     items.push({
       id: "quality-signals",
       severity: "medium",
-      title: `捕捉到 ${summary.qualitySignals.total} 条路由/追问质量信号`,
-      detail: `未用提问卡 ${summary.qualitySignals.unaskedQuestion} · 路由偏差 ${summary.qualitySignals.unroutedWork} · 人工纠偏 ${summary.qualitySignals.answerCorrected}，建议跑一轮 Evals 回归。`,
+      title: `Captured ${summary.qualitySignals.total} routing / clarification quality signal(s)`,
+      detail: `Unasked question ${summary.qualitySignals.unaskedQuestion} · Unrouted work ${summary.qualitySignals.unroutedWork} · Corrected answer ${summary.qualitySignals.answerCorrected} — run an Eval regression pass.`,
       href: "/system/evals",
-      actionLabel: "去评测调优",
+      actionLabel: "Open Evals",
     });
   }
 
@@ -387,15 +387,15 @@ export function buildOpsDigest(summary: TelemetrySummary): OpsAnomalyDigest {
       healthy: true,
       headline:
         summary.runs > 0
-          ? `当前时间窗内 ${summary.runs} 次运行整体健康，无需人工介入。`
-          : "当前时间窗内暂无异常记录。",
+          ? `All ${summary.runs} runs in this window are healthy — no operator action needed.`
+          : "No anomalies recorded in this window.",
       items: [],
     };
   }
 
   return {
     healthy: false,
-    headline: `系统已为你筛出当前最值得关注的 ${items.length} 项异常，无需逐页翻日志。`,
+    headline: `Surfaced the top ${items.length} attention item(s) in this window so you don't have to scan raw logs.`,
     items: items.slice(0, 3),
   };
 }

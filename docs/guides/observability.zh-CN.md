@@ -11,6 +11,8 @@ CrewDesk 为每一次 Agent Run 沉淀结构化遥测与审计记录，同时严
 
 ## 运行观测面板（`/system`）
 
+![运行观测面板](../screenshots/observability.png)
+
 进入 **System → Observability** 掌握团队运行态与开销：
 
 - **Run 列表与筛选**：按状态（`running` / `waiting` / `completed` / `failed` / `aborted`）、成员、模型或时间窗口检索所有 PA 与 Worker 执行记录。
@@ -19,6 +21,8 @@ CrewDesk 为每一次 Agent Run 沉淀结构化遥测与审计记录，同时严
 - **结果反馈**：对已结算 Run 标记通过/失败反馈，沉淀评测样本。
 
 ## 评测套件（`/system/evals`）
+
+![回归评测与实验趋势](../screenshots/evals.png)
 
 进入 **System → Evals** 做系统化回归验证：
 

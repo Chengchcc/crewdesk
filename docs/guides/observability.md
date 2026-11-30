@@ -11,6 +11,8 @@ CrewDesk records structured execution telemetry for every Agent Run without poll
 
 ## Observability Dashboard (`/system`)
 
+![Observability Dashboard](../screenshots/observability.png)
+
 Open **System → Observability** for live and historical visibility across your team:
 
 - **Run List & Filters**: inspect all PA and Worker runs by status (`running`, `waiting`, `completed`, `failed`, `aborted`), agent, model, or time range.
@@ -19,6 +21,8 @@ Open **System → Observability** for live and historical visibility across your
 - **Feedback Bar**: mark runs with pass/fail feedback to accumulate evaluation signal.
 
 ## Evaluation Suites (`/system/evals`)
+
+![Functional Evals](../screenshots/evals.png)
 
 Open **System → Evals** to benchmark and regression-test agents or workflows:
 
