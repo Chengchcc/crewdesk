@@ -3,7 +3,7 @@
  *
  * Uses Bun's built-in `Bun.markdown.html()` (zero npm dependencies, runs in
  * <100ms in CI without `bun install`). Copies `site/` + `docs/screenshots/`
- * and compiles curated Markdown guides from `docs/` into `_site/docs/`.
+ * and compiles feature-by-feature Markdown guides from `docs/` into `_site/docs/`.
  */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
@@ -25,44 +25,143 @@ interface DocSpec {
 }
 
 const DOCS: readonly DocSpec[] = [
+  // ── English Documentation ──
   {
     source: "docs/guides/user-guide.md",
     route: "docs/",
     lang: "en",
-    navLabel: "User Guide",
-    group: "Guides",
+    navLabel: "Overview & Quick Start",
+    group: "Getting Started",
     counterpart: "docs/zh/",
+  },
+  {
+    source: "docs/guides/chat-and-artifacts.md",
+    route: "docs/chat/",
+    lang: "en",
+    navLabel: "Chat, HITL & Artifacts",
+    group: "Feature Guides",
+    counterpart: "docs/zh/chat/",
+  },
+  {
+    source: "docs/guides/team-and-coding.md",
+    route: "docs/team/",
+    lang: "en",
+    navLabel: "Team, Projects & Coding",
+    group: "Feature Guides",
+    counterpart: "docs/zh/team/",
+  },
+  {
+    source: "docs/guides/requirements-and-wiki.md",
+    route: "docs/requirements-wiki/",
+    lang: "en",
+    navLabel: "Requirements & Git Wiki",
+    group: "Feature Guides",
+    counterpart: "docs/zh/requirements-wiki/",
+  },
+  {
+    source: "docs/guides/workflows-and-reminders.md",
+    route: "docs/workflows/",
+    lang: "en",
+    navLabel: "Workflows & Reminders",
+    group: "Feature Guides",
+    counterpart: "docs/zh/workflows/",
+  },
+  {
+    source: "docs/guides/channels-and-cli.md",
+    route: "docs/channels-cli/",
+    lang: "en",
+    navLabel: "Lark Channels & oma CLI",
+    group: "Feature Guides",
+    counterpart: "docs/zh/channels-cli/",
+  },
+  {
+    source: "docs/guides/observability-and-security.md",
+    route: "docs/observability-security/",
+    lang: "en",
+    navLabel: "Observability & Security",
+    group: "Feature Guides",
+    counterpart: "docs/zh/observability-security/",
   },
   {
     source: "docs/guides/development.md",
     route: "docs/development/",
     lang: "en",
     navLabel: "Development Guide (ZH)",
-    group: "Guides",
-    counterpart: "docs/development/",
+    group: "Engineering",
+    counterpart: "docs/zh/development/",
   },
   {
     source: "docs/architecture/design-philosophy.md",
     route: "docs/philosophy/",
     lang: "en",
     navLabel: "Design Philosophy",
-    group: "Architecture",
+    group: "Engineering",
     counterpart: "docs/zh/philosophy/",
   },
+
+  // ── 简体中文文档 ──
   {
     source: "docs/guides/user-guide.zh-CN.md",
     route: "docs/zh/",
     lang: "zh",
-    navLabel: "使用指南",
-    group: "使用手册",
+    navLabel: "快速开始与导览",
+    group: "快速开始",
     counterpart: "docs/",
+  },
+  {
+    source: "docs/guides/chat-and-artifacts.zh-CN.md",
+    route: "docs/zh/chat/",
+    lang: "zh",
+    navLabel: "对话、人在环与产物",
+    group: "功能详解",
+    counterpart: "docs/chat/",
+  },
+  {
+    source: "docs/guides/team-and-coding.zh-CN.md",
+    route: "docs/zh/team/",
+    lang: "zh",
+    navLabel: "团队、项目与 Coding 终端",
+    group: "功能详解",
+    counterpart: "docs/team/",
+  },
+  {
+    source: "docs/guides/requirements-and-wiki.zh-CN.md",
+    route: "docs/zh/requirements-wiki/",
+    lang: "zh",
+    navLabel: "事项、交付门与 Git Wiki",
+    group: "功能详解",
+    counterpart: "docs/requirements-wiki/",
+  },
+  {
+    source: "docs/guides/workflows-and-reminders.zh-CN.md",
+    route: "docs/zh/workflows/",
+    lang: "zh",
+    navLabel: "Workflow 与定时提醒",
+    group: "功能详解",
+    counterpart: "docs/workflows/",
+  },
+  {
+    source: "docs/guides/channels-and-cli.zh-CN.md",
+    route: "docs/zh/channels-cli/",
+    lang: "zh",
+    navLabel: "飞书同步与 oma CLI",
+    group: "功能详解",
+    counterpart: "docs/channels-cli/",
+  },
+  {
+    source: "docs/guides/observability-and-security.zh-CN.md",
+    route: "docs/zh/observability-security/",
+    lang: "zh",
+    navLabel: "可观测、评测与安全",
+    group: "功能详解",
+    counterpart: "docs/observability-security/",
   },
   {
     source: "docs/guides/development.md",
     route: "docs/zh/development/",
     lang: "zh",
     navLabel: "开发环境指南",
-    group: "使用手册",
+    group: "开发与架构",
     counterpart: "docs/development/",
   },
   {
@@ -70,7 +169,7 @@ const DOCS: readonly DocSpec[] = [
     route: "docs/zh/philosophy/",
     lang: "zh",
     navLabel: "设计哲学",
-    group: "架构原则",
+    group: "开发与架构",
     counterpart: "docs/philosophy/",
   },
 ];
@@ -214,6 +313,28 @@ function renderSidebar(doc: DocSpec, rootPrefix: string): string {
   return sections.join("\n");
 }
 
+function renderPager(doc: DocSpec, rootPrefix: string): string {
+  const siblings = DOCS.filter((d) => d.lang === doc.lang);
+  const idx = siblings.findIndex((d) => d.route === doc.route);
+  const prev = idx > 0 ? siblings[idx - 1] : undefined;
+  const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : undefined;
+  if (!prev && !next) return "";
+  const isZh = doc.lang === "zh";
+  const prevHtml = prev
+    ? `<a class="docs-pager-card" href="${rootPrefix}${prev.route}">
+        <span class="docs-pager-dir">← ${isZh ? "上一篇" : "Previous"}</span>
+        <span class="docs-pager-title">${escapeHtml(prev.navLabel)}</span>
+      </a>`
+    : `<span class="docs-pager-spacer"></span>`;
+  const nextHtml = next
+    ? `<a class="docs-pager-card docs-pager-next" href="${rootPrefix}${next.route}">
+        <span class="docs-pager-dir">${isZh ? "下一篇" : "Next"} →</span>
+        <span class="docs-pager-title">${escapeHtml(next.navLabel)}</span>
+      </a>`
+    : `<span class="docs-pager-spacer"></span>`;
+  return `<nav class="docs-pager" aria-label="${isZh ? "翻页导航" : "Pagination"}">${prevHtml}${nextHtml}</nav>`;
+}
+
 function renderDocPage(doc: DocSpec): string {
   const raw = readFileSync(join(ROOT, doc.source), "utf8");
   const { title: fmTitle, description: fmDesc, body } = parseFrontmatter(raw);
@@ -304,6 +425,7 @@ function renderDocPage(doc: DocSpec): string {
         <article class="docs-prose">
           ${htmlBody}
         </article>
+        ${renderPager(doc, rootPrefix)}
         <div class="docs-meta-footer">
           <span>${isZh ? "源文件：" : "Source:"} <code>${escapeHtml(doc.source)}</code></span>
           <a href="${editUrl}" target="_blank" rel="noreferrer">${isZh ? "在 GitHub 查看 / 编辑 ↗" : "View / Edit on GitHub ↗"}</a>
