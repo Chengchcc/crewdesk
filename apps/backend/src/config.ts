@@ -34,6 +34,8 @@ export interface BackendConfig {
   /** Oma executable (spawned per Run). Defaults to "oma"
    *  on PATH; tests point it at the Bun runtime + app entry source. */
   omaBin?: string;
+  /** Optional OMA_HOME override (`<omaHome>/models.yml`). Absent = `~/.oma`. */
+  omaHome?: string;
   /** permissionMode=auto classifier model forwarded to the oma child
    *  (OMA_PERMISSION_CLASSIFIER_MODEL). Absent = the run's model. */
   omaPermissionClassifierModel?: string;
@@ -105,6 +107,7 @@ export function loadConfig(env: Env = parseEnv(process.env)): BackendConfig {
     builtinSkillsDir: resolve(resourcesDir, "skills"),
     workflowShowcaseDir: resolve(resourcesDir, "workflow-showcase"),
     omaBin: env.OMA_BIN,
+    omaHome: process.env.OMA_HOME || undefined,
     omaPermissionClassifierModel: env.OMA_PERMISSION_CLASSIFIER_MODEL,
     browserLocalNetwork: env.OMA_BROWSER_LOCAL_NETWORK === "1",
     projectPushToken: env.PROJECT_PUSH_TOKEN,

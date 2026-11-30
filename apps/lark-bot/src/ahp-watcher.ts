@@ -49,7 +49,7 @@ function isResourceGoneError(err: unknown): boolean {
     typeof err === "object" &&
     err !== null &&
     "code" in err &&
-    (err as { code?: unknown }).code === AHP_RESOURCE_NOT_FOUND
+    Reflect.get(err, "code") === AHP_RESOURCE_NOT_FOUND
   );
 }
 

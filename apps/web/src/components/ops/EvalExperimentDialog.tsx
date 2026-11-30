@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { agentIdentityQuery } from "@/features/agents/queries";
 import type {
   AgentRow,
   EvalKnobRecipeRow,
@@ -29,7 +30,6 @@ import type {
   EvalSuiteRow,
   PendingProposalRow,
 } from "@/lib/api";
-import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
 export type EvalReasoningEffort = "none" | "low" | "high" | "max";
@@ -113,8 +113,7 @@ export function EvalExperimentDialog({
   }, [suite, agents]);
 
   const identityQuery = useQuery({
-    queryKey: ["agent-identity", targetAgent?.id ?? ""],
-    queryFn: () => api.getIdentity(targetAgent!.id),
+    ...agentIdentityQuery(targetAgent?.id ?? ""),
     enabled: suite !== null && targetAgent !== null,
   });
 

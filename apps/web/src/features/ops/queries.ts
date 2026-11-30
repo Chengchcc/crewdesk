@@ -139,3 +139,10 @@ export function forkComparisonQuery(conversationId: string) {
     queryFn: () => api.getForkComparison(conversationId),
   });
 }
+
+export function runDiagnosisHeuristicQuery(runId: string) {
+  return queryOptions({
+    queryKey: ["run-diagnosis-heuristic", runId] as const,
+    queryFn: () => api.diagnoseRun(runId, { useAi: false }),
+  });
+}

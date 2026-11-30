@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { runDiagnosisHeuristicQuery } from "@/features/ops/queries";
 import { api, type RunDiagnosisResponse } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
@@ -27,8 +28,7 @@ export function RunDiagnosisCard({
   const aiDiagnosis = aiState?.runId === runId ? aiState.data : null;
 
   const heuristicQuery = useQuery({
-    queryKey: ["run-diagnosis-heuristic", runId],
-    queryFn: () => api.diagnoseRun(runId, { useAi: false }),
+    ...runDiagnosisHeuristicQuery(runId),
     enabled: isAbnormal,
   });
 

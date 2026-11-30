@@ -98,6 +98,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
   const mcpRuntimeStatus = createMcpRuntimeStatusStore();
   const aiAdvisor = createAiJsonAdvisor({
     preferredModel: config.summaryModel,
+    omaHome: config.omaHome,
     credentialFor: (id) => providerSvc.credentialFor(id),
     listConfiguredProviders: () =>
       providerSvc

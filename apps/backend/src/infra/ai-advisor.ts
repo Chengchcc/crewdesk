@@ -14,6 +14,8 @@ import type { AIMessageChunk, Message } from "@chengchenccc/message";
 export interface AiAdvisorDeps {
   /** Optional explicit `<provider>/<model>` preference (e.g. `config.summaryModel`). */
   readonly preferredModel?: string;
+  /** Optional OMA_HOME directory containing custom `models.yml`. Defaults to `~/.oma`. */
+  readonly omaHome?: string;
   /** Resolve provider API key / baseUrl dynamically (from ProviderService). */
   readonly credentialFor: (providerId: string) => { apiKey?: string; baseUrl?: string };
   /** List configured providers so we can pick a fast available model when preferredModel is unset. */
@@ -40,11 +42,14 @@ const FAST_MODEL_PREFERENCE = [
   "groq/llama-3.3-70b-versatile",
 ] as const;
 
-function buildMergedRuntime(): { runtime: ModelRuntime; modelsByProvider: Map<string, string[]> } {
+function buildMergedRuntime(omaHomeOverride?: string): {
+  runtime: ModelRuntime;
+  modelsByProvider: Map<string, string[]>;
+} {
   const runtime = createModelRuntime();
   const merged = { providers: { ...BUILTIN_CATALOG.providers } };
 
-  const omaHome = process.env.OMA_HOME || join(homedir(), ".oma");
+  const omaHome = omaHomeOverride || join(homedir(), ".oma");
   const userCatalogPath = join(omaHome, "models.yml");
   if (existsSync(userCatalogPath)) {
     try {
@@ -111,7 +116,7 @@ export function extractJsonObject<T>(raw: string): T | null {
 export function createAiJsonAdvisor(deps: AiAdvisorDeps): AiJsonAdvisor {
   let cached: { runtime: ModelRuntime; modelsByProvider: Map<string, string[]> } | null = null;
   const getRuntime = () => {
-    if (!cached) cached = buildMergedRuntime();
+    if (!cached) cached = buildMergedRuntime(deps.omaHome);
     return cached;
   };
 
