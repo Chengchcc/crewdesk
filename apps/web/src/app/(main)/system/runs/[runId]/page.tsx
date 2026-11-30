@@ -6,6 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { fmtUsage } from "@/components/ops/format";
 import { Note, PanelCell, PanelRow, PanelTable, StatusBadge } from "@/components/ops/kit";
+import { RunDiagnosisCard } from "@/components/ops/RunDiagnosisCard";
 import { eventLine, Fact, type RunEvent } from "@/components/ops/RunEventsDialog";
 import { RunFeedbackBar } from "@/components/ops/RunFeedbackBar";
 import { RunWaterfall } from "@/components/ops/RunWaterfall";
@@ -174,7 +175,16 @@ export default function SystemRunDetailPage() {
 
         {isWorker && run !== undefined && <FloorVisit conversationId={run.conversationId} />}
 
-        <RunFeedbackBar runId={run.runId} />
+        <RunDiagnosisCard
+          runId={run.runId}
+          agentId={run.agentId}
+          conversationId={run.conversationId}
+          status={run.status}
+        />
+
+        <div id="run-feedback-bar">
+          <RunFeedbackBar runId={run.runId} />
+        </div>
 
         {trace && <TraceTreePanel trace={trace} agentName={agentName} />}
 

@@ -401,4 +401,28 @@ export const observabilityZh: Record<string, string> = {
     "模拟用户对 ask_question 的回复（可选，每行一轮）",
   "One scripted reply per ask round to test multi-turn clarify -> dispatch…":
     "每行一条预设回复，用于跑通「追问 → 补充信息 → 派发」多轮评测…",
+  "AI Diagnosis & Knob Recommendations": "AI 诊断与调参建议",
+  "Ready to adopt": "建议直接采纳",
+  "Healthy baseline": "基线表现健康",
+  "Tuning recommended": "建议调参优化",
+  "Review eval cases": "建议核查用例",
+  Heuristic: "规则归因",
+  "Re-diagnose with AI": "重新 AI 诊断",
+  "AI diagnose & recommend": "AI 诊断并推荐旋钮",
+  "Failed to run diagnosis": "运行诊断失败",
+  "Let AI inspect failed graders, latency, actual model_ref, and live SOUL.md to propose 1-click isolated tuning recipes.":
+    "由 AI 读取失败评分器、耗时、实际落库 model_ref 与线上 SOUL.md，生成可直接一键试跑的隔离调参配方。",
+  "Analyzing failed cases and synthesizing tuning recipes…": "正在分析失败用例并生成调参配方……",
+  "Failed cases": "仅失败用例",
+  "All cases": "全量用例",
+  "Run recipe": "一键试跑",
+  "Edit in workbench": "进调参台微调",
+  "No further knob changes needed for this run.": "本次实验表现已达标，无需继续调参。",
+  "Root-cause diagnosis": "根因诊断",
+  "AI deep diagnosis": "AI 深度归因",
+  "Diagnose with AI": "AI 一句话诊断",
+  "Summarize tool errors, latency bottlenecks, and recommended next actions in one click.":
+    "一键提炼工具报错、延迟瓶颈与下一步可执行动作，无需人工翻完所有事件。",
+  "Analyzing run trace…": "正在分析运行追踪……",
+  "Priority anomalies": "优先关注异常",
 };

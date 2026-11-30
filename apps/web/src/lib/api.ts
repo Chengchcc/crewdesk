@@ -52,6 +52,10 @@ export type EvalSuiteRow = ApiReturn<typeof api.listEvalSuites>["suites"][number
 export type EvalRunRow = ApiReturn<typeof api.listEvalRuns>["runs"][number];
 export type EvalRunDetail = ApiReturn<typeof api.getEvalRun>;
 export type EvalRunDiff = ApiReturn<typeof api.diffEvalRuns>;
+export type EvalDiagnosisResponse = ApiReturn<typeof api.diagnoseEvalRun>;
+export type EvalKnobRecipeRow = EvalDiagnosisResponse["recipes"][number];
+export type RunDiagnosisResponse = ApiReturn<typeof api.diagnoseRun>;
+export type OpsAnomalyDigestResponse = ApiReturn<typeof api.getTelemetryDigest>;
 export type RunFeedbackRow = ApiReturn<typeof api.listRunFeedback>["feedback"][number];
 
 export type ChatModelOverride = {
@@ -307,6 +311,19 @@ export const api = {
   getRunTelemetry: (runId: string) =>
     unwrap(client.api["agent-runs"]({ runId }).telemetry.get({ query: {} })),
   getRunTrace: (runId: string) => unwrap(client.api["agent-runs"]({ runId }).trace.get()),
+  diagnoseRun: (runId: string, body?: { useAi?: boolean }) =>
+    unwrap(client.api["agent-runs"]({ runId }).diagnose.post(body ?? {})),
+  getTelemetryDigest: (params?: { since?: number; scope?: "production" | "eval" | "all" }) =>
+    unwrap(
+      client.api.telemetry.digest.get({
+        query: params
+          ? {
+              since: params.since != null ? String(params.since) : undefined,
+              scope: params.scope,
+            }
+          : {},
+      }),
+    ),
   // ADR 0085: Evals & Feedback
   listEvalSuites: () => unwrap(client.api["eval-suites"].get()),
   getEvalSuite: (suiteId: string) => unwrap(client.api["eval-suites"]({ suiteId }).get()),
@@ -347,6 +364,8 @@ export const api = {
       }),
     ),
   getEvalRun: (evalRunId: string) => unwrap(client.api["eval-runs"]({ evalRunId }).get()),
+  diagnoseEvalRun: (evalRunId: string, body?: { useAi?: boolean }) =>
+    unwrap(client.api["eval-runs"]({ evalRunId }).diagnose.post(body ?? {})),
   cancelEvalRun: (evalRunId: string) =>
     unwrap(client.api["eval-runs"]({ evalRunId }).cancel.post()),
   diffEvalRuns: (baseline: string, candidate: string) =>

@@ -45,6 +45,11 @@ const TOOL_MANIFEST = [
   { name: "workflow_run", description: "wrun", inputSchema: {}, entrypoint: "sse:x" },
   { name: "workflow_status", description: "wst", inputSchema: {}, entrypoint: "sse:x" },
   { name: "workflow_cancel", description: "wc", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "eval_list", description: "el", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "eval_inspect", description: "ei", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "eval_run", description: "er", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "eval_diff", description: "ed", inputSchema: {}, entrypoint: "sse:x" },
+  { name: "run_diagnose", description: "rd", inputSchema: {}, entrypoint: "sse:x" },
 ];
 
 /** Captures emitAsk calls so tests can assert the request surfaced.
@@ -2054,5 +2059,128 @@ describe("ADR 0084: workflow_* product tools", () => {
       },
     });
     expect(JSON.parse(second.content)).toMatchObject({ evalIntercepted: true });
+  });
+
+  test("PA eval_* and run_diagnose tools forward to deps and block recursive eval_run", async () => {
+    const ops: string[] = [];
+    const paSvc = createProductToolsService({
+      runPort,
+      contextPort,
+      conversationPort: convPort,
+      callPort: sqliteProductToolCallAdapter(db),
+      artifactService: {
+        upload: async () => ({ url: "artifacts://a/b.txt" }),
+        download: async () => ({ content: "x", encoding: "utf8", mimeType: "text/plain" }),
+      } as never,
+      idGen: { ulid: () => `pa-${Math.random().toString(36).slice(2, 8)}` },
+      evals: {
+        list: async (i) => {
+          ops.push(`list:${i.suiteId ?? "all"}`);
+          return { suites: [{ id: "front-desk-routing" }] };
+        },
+        inspect: async (i) => {
+          ops.push(`inspect:${i.evalRunId}`);
+          return { run: { evalRunId: i.evalRunId }, results: [] };
+        },
+        run: async (i) => {
+          ops.push(`run:${i.suiteId}:${i.modelOverride ?? "default"}`);
+          return { evalRunId: "er-new", status: "completed" };
+        },
+        diff: async (i) => {
+          ops.push(`diff:${i.baselineRunId}:${i.candidateRunId}`);
+          return { deltaPassRate: 0.25 };
+        },
+      },
+      runDiagnose: async (i) => {
+        ops.push(`diag:${i.runId ?? "digest"}`);
+        return { headline: "ok" };
+      },
+    });
+
+    const userRunId = await createRun("tune evals", "user");
+    const call = (runId: string, tool: string, args: Record<string, unknown>, id: string) =>
+      paSvc.call({
+        identity: identity(runId),
+        callId: id,
+        idempotencyKey: `${runId}:${id}`,
+        tool,
+        args,
+      });
+
+    expect(JSON.parse((await call(userRunId, "eval_list", {}, "e1")).content)).toEqual({
+      suites: [{ id: "front-desk-routing" }],
+    });
+    expect(
+      JSON.parse((await call(userRunId, "eval_inspect", { evalRunId: "er-1" }, "e2")).content),
+    ).toMatchObject({ run: { evalRunId: "er-1" } });
+    expect(
+      JSON.parse(
+        (
+          await call(
+            userRunId,
+            "eval_run",
+            { suiteId: "front-desk-routing", modelOverride: "deepseek/deepseek-flash" },
+            "e3",
+          )
+        ).content,
+      ),
+    ).toMatchObject({ evalRunId: "er-new" });
+    expect(
+      JSON.parse(
+        (
+          await call(
+            userRunId,
+            "eval_diff",
+            { baselineRunId: "er-1", candidateRunId: "er-new" },
+            "e4",
+          )
+        ).content,
+      ),
+    ).toEqual({ deltaPassRate: 0.25 });
+    expect(
+      JSON.parse((await call(userRunId, "run_diagnose", { runId: "r-99" }, "e5")).content),
+    ).toEqual({ headline: "ok" });
+    expect(JSON.parse((await call(userRunId, "run_diagnose", {}, "e6")).content)).toEqual({
+      headline: "ok",
+    });
+
+    expect(ops).toEqual([
+      "list:all",
+      "inspect:er-1",
+      "run:front-desk-routing:deepseek/deepseek-flash",
+      "diff:er-1:er-new",
+      "diag:r-99",
+      "diag:digest",
+    ]);
+  });
+
+  test("eval_run rejects recursive invocation from inside an eval trial", async () => {
+    const paSvc = createProductToolsService({
+      runPort,
+      contextPort,
+      conversationPort: convPort,
+      callPort: sqliteProductToolCallAdapter(db),
+      artifactService: {
+        upload: async () => ({ url: "artifacts://a/b.txt" }),
+        download: async () => ({ content: "x", encoding: "utf8", mimeType: "text/plain" }),
+      } as never,
+      idGen: { ulid: () => `pa-${Math.random().toString(36).slice(2, 8)}` },
+      evals: {
+        list: async () => ({ suites: [] }),
+        inspect: async () => ({}),
+        run: async () => ({ evalRunId: "should-not-run" }),
+        diff: async () => ({}),
+      },
+    });
+    const evalTrialRunId = await createRun("nested", "eval:outer-1");
+    await expect(
+      paSvc.call({
+        identity: identity(evalTrialRunId),
+        callId: "e7",
+        idempotencyKey: `${evalTrialRunId}:e7`,
+        tool: "eval_run",
+        args: { suiteId: "front-desk-routing" },
+      }),
+    ).rejects.toThrow(/recursively/);
   });
 });

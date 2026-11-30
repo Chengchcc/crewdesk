@@ -21,6 +21,7 @@ import {
 } from "../features/evals/index.js";
 import { extractSkillsFromMessages } from "../features/runtime-ops/telemetry-helpers.js";
 import type { WorkflowExecutionService } from "../features/workflow/service.js";
+import type { AiJsonAdvisor } from "../infra/ai-advisor.js";
 import { buildAgentSystemPrompt } from "./wiring-agent-run.js";
 
 const EVAL_RUN_TIMEOUT_MS = 180_000;
@@ -72,6 +73,8 @@ export interface EvalsWiringDeps {
   readonly convSvc: ConversationService;
   readonly workflowExecutionService: WorkflowExecutionService;
   readonly evalMockAskSessions?: Map<string, EvalMockAskSession>;
+  readonly listAvailableModels?: () => Promise<readonly string[]>;
+  readonly aiAdvisor?: AiJsonAdvisor | null;
 }
 
 /** ADR 0085: Wire `<dataDir>/evals/*.eval.json` Git store, SQLite experiment
@@ -89,6 +92,8 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
     convSvc,
     workflowExecutionService,
     evalMockAskSessions,
+    listAvailableModels,
+    aiAdvisor,
   } = deps;
 
   const suiteStore = createFsEvalSuiteStore(join(config.dataDir, "evals"));
@@ -112,6 +117,14 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
     suiteStore,
     sqliteStore,
     ulid,
+    diagnoseHooks: {
+      getLiveSoul: async (agentId) => {
+        const identity = await identityStore.getIdentity(agentId);
+        return identity.soul || null;
+      },
+      listAvailableModels,
+      advisor: aiAdvisor ?? null,
+    },
     execution: {
       runAgentCase: async ({
         evalRunId,

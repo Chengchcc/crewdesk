@@ -2,7 +2,7 @@
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, FlaskConical, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpRight, FlaskConical, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -35,6 +35,7 @@ import {
 import type { AgentRunRow, SurfaceRow, SystemMetricsRow } from "@/features/ops/ops-types";
 import { type OpsWindow, type TelemetryScope, telemetryWindowQuery } from "@/features/ops/queries";
 import { surfaceConnection } from "@/features/ops/surface-state";
+import { api } from "@/lib/api";
 import { formatDurationMs } from "@/lib/duration";
 import { t } from "@/lib/i18n";
 import { executionStatus } from "@/lib/status";
@@ -175,6 +176,21 @@ export default function SystemPage() {
       scope,
     }),
   );
+  const digestQuery = useQuery({
+    queryKey: ["telemetry-digest", range, scope],
+    queryFn: () => {
+      const windowMs =
+        range === "1h"
+          ? 3_600_000
+          : range === "24h"
+            ? 86_400_000
+            : range === "7d"
+              ? 7 * 86_400_000
+              : 30 * 86_400_000;
+      return api.getTelemetryDigest({ since: Date.now() - windowMs, scope });
+    },
+    refetchInterval: 30_000,
+  });
   const metrics = useSystemMetrics();
   const { data: agents } = useAgentList();
 
@@ -297,6 +313,40 @@ export default function SystemPage() {
             {liveSurfaces}/{surfaces.length}
           </StripItem>
         </div>
+
+        {digestQuery.data && !digestQuery.data.healthy && digestQuery.data.items.length > 0 && (
+          <section className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <AlertTriangle className="size-4 text-amber-400" />
+              <span className="font-mono text-[11px] uppercase tracking-kicker text-amber-300">
+                {t("Priority anomalies")}
+              </span>
+              <span className="text-xs text-(--ink)">{digestQuery.data.headline}</span>
+            </div>
+            <div className="mt-3 grid gap-2 md:grid-cols-3">
+              {digestQuery.data.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between gap-2 rounded-lg border border-(--hairline) bg-(--panel) p-3"
+                >
+                  <div>
+                    <div className="text-xs font-medium text-(--ink-strong)">{item.title}</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-(--mute)">{item.detail}</p>
+                  </div>
+                  <div>
+                    <Link
+                      href={item.href}
+                      className={buttonVariants({ size: "sm", variant: "outline" })}
+                    >
+                      {item.actionLabel}
+                      <ArrowUpRight className="size-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">

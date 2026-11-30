@@ -41,6 +41,7 @@ import {
 } from "../features/requirement/index.js";
 import { createFsWikiStore, createWikiService } from "../features/wiki/index.js";
 import type { WorkflowExecutionService } from "../features/workflow/index.js";
+import { createAiJsonAdvisor } from "../infra/ai-advisor.js";
 import { createEntityLabelResolver } from "../infra/entity-labels.js";
 import { ulid } from "../infra/ids.js";
 import type { BackendServices } from "./services.js";
@@ -95,6 +96,15 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     skillPackSvc,
   } = await wireCatalogs({ config, db, ulid, settingsSvc, probeEnv: process.env });
   const mcpRuntimeStatus = createMcpRuntimeStatusStore();
+  const aiAdvisor = createAiJsonAdvisor({
+    preferredModel: config.summaryModel,
+    credentialFor: (id) => providerSvc.credentialFor(id),
+    listConfiguredProviders: () =>
+      providerSvc
+        .list()
+        .filter((p) => p.configured)
+        .map((p) => p.id),
+  });
 
   // ─── 2. Proposals & Agent Service ───────────────────────────
   const proposalSvc = createProposalService({ port: sqliteProposalAdapter(db), idGen: ulid });
@@ -219,6 +229,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     enabledMcpServers,
     getWorkflowMcpUrl: () => mcpUrls.workflow,
     getAgentConfigMcpUrl: () => mcpUrls.agentConfig,
+    aiAdvisor,
   });
   reconcileAgent.fn = reconcileAgentImpl;
 
@@ -273,6 +284,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
   let agentRunExecutionRef: AgentRunExecutionService | null = null;
   let productToolsRef: ProductToolsService | null = null;
   let workflowToolsRef: NonNullable<ProductToolsServiceDeps["workflows"]> | null = null;
+  let evalToolsRef: NonNullable<ProductToolsServiceDeps["evals"]> | null = null;
 
   const summarizeFromConfig = createConfiguredSummarizer(config.summaryModel, (id) =>
     providerSvc.credentialFor(id),
@@ -399,6 +411,15 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     },
     getAgentRunExecution: () => agentRunExecutionRef,
     getWorkflowTools: () => workflowToolsRef,
+    getEvalTools: () => evalToolsRef,
+    runDiagnose: async ({ runId, windowHours }) => {
+      if (runId) {
+        return opsSvc.diagnoseRun(runId, { useAi: false });
+      }
+      const hours = windowHours ?? 24;
+      const sinceMs = Date.now() - hours * 3_600_000;
+      return opsSvc.telemetryDigest({ sinceMs, scope: "production" });
+    },
     resolveEvalAskAnswer: ({ conversationId, questions }) => {
       const session = evalMockAskSessions.get(conversationId);
       return session ? resolveEvalMockAsk(session, questions) : null;
@@ -494,7 +515,48 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     convSvc: conv.convSvc,
     workflowExecutionService,
     evalMockAskSessions,
+    aiAdvisor,
+    listAvailableModels: async () => {
+      try {
+        const listing = await codingAgentCatalog.list();
+        return listing.models.filter((m) => m.available !== false).map((m) => m.id);
+      } catch {
+        return [];
+      }
+    },
   });
+  evalToolsRef = {
+    list: async ({ suiteId, limit }) => {
+      if (suiteId) {
+        return {
+          suiteId,
+          runs: evalSvc.listEvalRuns({ suiteId, limit: limit ?? 10 }),
+        };
+      }
+      return { suites: evalSvc.listSuites() };
+    },
+    inspect: async ({ evalRunId, includeDiagnosis }) => {
+      const detail = evalSvc.getEvalRun(evalRunId);
+      const diagnosis =
+        includeDiagnosis !== false
+          ? await evalSvc.diagnoseEvalRun(evalRunId, { useAi: false })
+          : undefined;
+      return { ...detail, ...(diagnosis ? { diagnosis } : {}) };
+    },
+    run: async (input) =>
+      evalSvc.startEvalRun(input.suiteId, {
+        label: input.label,
+        modelOverride: input.modelOverride,
+        promptOverride: input.promptOverride,
+        reasoningEffort: input.reasoningEffort,
+        rerunFailedFrom: input.rerunFailedFrom,
+        caseIds: input.caseIds,
+        maxTotalCostUsd: input.maxTotalCostUsd ?? 0.3,
+        wait: input.wait !== false,
+      }),
+    diff: async ({ baselineRunId, candidateRunId }) =>
+      evalSvc.diffRuns(baselineRunId, candidateRunId),
+  };
 
   const { passwordSvc, prepare, start, dispose } = await wireLifecycle({
     config,

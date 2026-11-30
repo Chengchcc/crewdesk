@@ -22,6 +22,7 @@ import {
   EvalExperimentsTrendChart,
   EvalRunVisualSummary,
 } from "@/components/ops/EvalCharts";
+import { EvalDiagnosisCard } from "@/components/ops/EvalDiagnosisCard";
 import {
   type EvalCatalogModelOption,
   EvalExperimentDialog,
@@ -60,7 +61,13 @@ import {
 } from "@/features/ops/eval-queries";
 import { pendingProposalsQuery, proposalKeys } from "@/features/proposals/queries";
 import { workflowKeys } from "@/features/workflow/queries";
-import { api, type EvalRunRow, type EvalSuiteRow, type PendingProposalRow } from "@/lib/api";
+import {
+  api,
+  type EvalKnobRecipeRow,
+  type EvalRunRow,
+  type EvalSuiteRow,
+  type PendingProposalRow,
+} from "@/lib/api";
 import { formatDurationMs } from "@/lib/duration";
 import { t } from "@/lib/i18n";
 
@@ -166,6 +173,7 @@ export default function EvalsPage() {
   // Experiment knob workbench dialog state
   const [runModalSuite, setRunModalSuite] = useState<EvalSuiteRow | null>(null);
   const [runSeedRun, setRunSeedRun] = useState<EvalRunRow | null>(null);
+  const [runRecipeSeed, setRunRecipeSeed] = useState<EvalKnobRecipeRow | null>(null);
 
   // Suite editor dialog state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -474,17 +482,33 @@ export default function EvalsPage() {
 
   function openRunModal(suite: EvalSuiteRow) {
     setRunSeedRun(null);
+    setRunRecipeSeed(null);
     setRunModalSuite(suite);
   }
 
-  function openTuneModal(run: EvalRunRow) {
+  function openTuneModal(run: EvalRunRow, recipe?: EvalKnobRecipeRow) {
     const suite = allSuites.find((s) => s.id === run.suiteId);
     if (!suite) {
       toast.error(t("Suite not found"));
       return;
     }
     setRunSeedRun(run);
+    setRunRecipeSeed(recipe ?? null);
     setRunModalSuite(suite);
+  }
+
+  function quickRunRecipe(run: EvalRunRow, recipe: EvalKnobRecipeRow) {
+    const hasFailed = Boolean(run.summary && run.summary.passedTrials < run.summary.totalTrials);
+    startMutation.mutate({
+      suiteId: run.suiteId,
+      label: recipe.label,
+      modelOverride: recipe.modelOverride,
+      promptOverride: recipe.promptOverride,
+      reasoningEffort: recipe.reasoningEffort,
+      trials: run.trials,
+      maxTotalCostUsd: run.maxTotalCostUsd,
+      rerunFailedFrom: recipe.scope === "failed" && hasFailed ? run.evalRunId : undefined,
+    });
   }
 
   async function handleDeleteSuite(suite: EvalSuiteRow) {
@@ -852,6 +876,12 @@ export default function EvalsPage() {
                     </div>
                   );
                 })()}
+                <EvalDiagnosisCard
+                  run={detailQuery.data.run}
+                  isRunningExperiment={startMutation.isPending}
+                  onQuickRunRecipe={(recipe) => quickRunRecipe(detailQuery.data!.run, recipe)}
+                  onTuneRecipe={(recipe) => openTuneModal(detailQuery.data!.run, recipe)}
+                />
                 <EvalRunVisualSummary
                   detail={detailQuery.data}
                   expectedCases={
@@ -1121,6 +1151,7 @@ export default function EvalsPage() {
       <EvalExperimentDialog
         suite={runModalSuite}
         seedRun={runSeedRun}
+        recipeSeed={runRecipeSeed}
         agents={agents}
         catalogModels={catalogModels}
         pendingDraft={runModalDraft}
@@ -1128,6 +1159,7 @@ export default function EvalsPage() {
         onClose={() => {
           setRunModalSuite(null);
           setRunSeedRun(null);
+          setRunRecipeSeed(null);
         }}
         onSubmit={(input) => startMutation.mutate(input)}
       />

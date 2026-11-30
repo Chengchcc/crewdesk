@@ -1,5 +1,13 @@
 export { EvalSqliteStore } from "./adapter-sqlite.js";
 export {
+  type DiagnoseEvalRunInput,
+  diagnoseEvalRun,
+  diagnoseEvalRunHeuristically,
+  type EvalDiagnosis,
+  type EvalDiagnosisFinding,
+  type EvalKnobRecipe,
+} from "./diagnose.js";
+export {
   diffEvalRuns,
   EVAL_SUITE_ID_RE,
   type EvalActualModelRef,

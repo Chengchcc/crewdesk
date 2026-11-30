@@ -478,6 +478,25 @@ export interface ProductToolsServiceDeps {
     runId: string;
     questions: readonly AskQuestionItem[];
   }) => AskQuestionResult | null;
+  /** ADR 0085 AI-native eval tuning tools for front-desk PA. */
+  readonly evals?: {
+    list(input: { suiteId?: string; limit?: number }): Promise<unknown>;
+    inspect(input: { evalRunId: string; includeDiagnosis?: boolean }): Promise<unknown>;
+    run(input: {
+      suiteId: string;
+      label?: string;
+      modelOverride?: string;
+      promptOverride?: string;
+      reasoningEffort?: "none" | "low" | "high" | "max";
+      rerunFailedFrom?: string;
+      caseIds?: string[];
+      maxTotalCostUsd?: number;
+      wait?: boolean;
+    }): Promise<unknown>;
+    diff(input: { baselineRunId: string; candidateRunId: string }): Promise<unknown>;
+  };
+  /** ADR 0085 P1: single-run root-cause diagnosis & recent anomaly digest. */
+  readonly runDiagnose?: (input: { runId?: string; windowHours?: number }) => Promise<unknown>;
 }
 
 export interface ProductToolsService {
@@ -2192,6 +2211,127 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
 
         case "resource_read":
           return resourceRead(run, input);
+
+        case "eval_list": {
+          if (!deps.evals) {
+            throw new ProductToolRejectedError("eval_list is not enabled in this deployment");
+          }
+          const suiteId =
+            typeof input.args.suiteId === "string" && input.args.suiteId.trim()
+              ? input.args.suiteId.trim()
+              : undefined;
+          const limit =
+            typeof input.args.limit === "number" && Number.isFinite(input.args.limit)
+              ? Math.min(Math.max(1, Math.floor(input.args.limit)), 50)
+              : undefined;
+          const result = await deps.evals.list({
+            ...(suiteId ? { suiteId } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+          });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "eval_inspect": {
+          if (!deps.evals) {
+            throw new ProductToolRejectedError("eval_inspect is not enabled in this deployment");
+          }
+          const evalRunId =
+            typeof input.args.evalRunId === "string" ? input.args.evalRunId.trim() : "";
+          if (!evalRunId) throw new ProductToolRejectedError("eval_inspect requires evalRunId");
+          const includeDiagnosis = input.args.includeDiagnosis !== false;
+          const result = await deps.evals.inspect({ evalRunId, includeDiagnosis });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "eval_run": {
+          if (!deps.evals) {
+            throw new ProductToolRejectedError("eval_run is not enabled in this deployment");
+          }
+          if (
+            run.authorization?.startsWith("eval:") === true ||
+            run.conversationId.startsWith("eval:")
+          ) {
+            throw new ProductToolRejectedError(
+              "eval_run cannot be invoked recursively from an eval trial",
+            );
+          }
+          const suiteId = typeof input.args.suiteId === "string" ? input.args.suiteId.trim() : "";
+          if (!suiteId) throw new ProductToolRejectedError("eval_run requires suiteId");
+          const effort = input.args.reasoningEffort;
+          const reasoningEffort =
+            effort === "none" || effort === "low" || effort === "high" || effort === "max"
+              ? effort
+              : undefined;
+          const caseIds = Array.isArray(input.args.caseIds)
+            ? input.args.caseIds.filter(
+                (c): c is string => typeof c === "string" && c.trim() !== "",
+              )
+            : undefined;
+          const maxTotalCostUsd =
+            typeof input.args.maxTotalCostUsd === "number" &&
+            Number.isFinite(input.args.maxTotalCostUsd) &&
+            input.args.maxTotalCostUsd > 0
+              ? input.args.maxTotalCostUsd
+              : 0.3;
+          const result = await deps.evals.run({
+            suiteId,
+            ...(typeof input.args.label === "string" && input.args.label.trim()
+              ? { label: input.args.label.trim() }
+              : {}),
+            ...(typeof input.args.modelOverride === "string" && input.args.modelOverride.trim()
+              ? { modelOverride: input.args.modelOverride.trim() }
+              : {}),
+            ...(typeof input.args.promptOverride === "string" && input.args.promptOverride.trim()
+              ? { promptOverride: input.args.promptOverride }
+              : {}),
+            ...(reasoningEffort ? { reasoningEffort } : {}),
+            ...(typeof input.args.rerunFailedFrom === "string" && input.args.rerunFailedFrom.trim()
+              ? { rerunFailedFrom: input.args.rerunFailedFrom.trim() }
+              : {}),
+            ...(caseIds && caseIds.length > 0 ? { caseIds } : {}),
+            maxTotalCostUsd,
+            wait: input.args.wait !== false,
+          });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "eval_diff": {
+          if (!deps.evals) {
+            throw new ProductToolRejectedError("eval_diff is not enabled in this deployment");
+          }
+          const baselineRunId =
+            typeof input.args.baselineRunId === "string" ? input.args.baselineRunId.trim() : "";
+          const candidateRunId =
+            typeof input.args.candidateRunId === "string" ? input.args.candidateRunId.trim() : "";
+          if (!baselineRunId || !candidateRunId) {
+            throw new ProductToolRejectedError(
+              "eval_diff requires baselineRunId and candidateRunId",
+            );
+          }
+          const result = await deps.evals.diff({ baselineRunId, candidateRunId });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "run_diagnose": {
+          if (!deps.runDiagnose) {
+            throw new ProductToolRejectedError("run_diagnose is not enabled in this deployment");
+          }
+          const targetRunId =
+            typeof input.args.runId === "string" && input.args.runId.trim()
+              ? input.args.runId.trim()
+              : undefined;
+          const windowHours =
+            typeof input.args.windowHours === "number" &&
+            Number.isFinite(input.args.windowHours) &&
+            input.args.windowHours > 0
+              ? Math.min(input.args.windowHours, 24 * 30)
+              : undefined;
+          const result = await deps.runDiagnose({
+            ...(targetRunId ? { runId: targetRunId } : {}),
+            ...(windowHours !== undefined ? { windowHours } : {}),
+          });
+          return { content: JSON.stringify(result) };
+        }
 
         default:
           throw new ProductToolRejectedError(`tool ${input.tool} is not supported`);

@@ -1,3 +1,13 @@
+export {
+  buildOpsDigest,
+  diagnoseRun,
+  diagnoseRunHeuristically,
+  type OpsAnomalyDigest,
+  type OpsDigestItem,
+  type RunDiagnosis,
+  type RunDiagnosisAction,
+  type RunDiagnosisCategory,
+} from "./diagnose.js";
 export { opsRoutes } from "./http.js";
 export type { AgentRuntimeStatus, RuntimeOpsService } from "./service.js";
 export { createRuntimeOpsService } from "./service.js";

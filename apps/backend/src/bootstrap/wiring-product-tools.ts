@@ -78,6 +78,8 @@ export interface ProductToolsWiringDeps {
   ) => Promise<void>;
   getAgentRunExecution: () => AgentRunExecutionService | null;
   getWorkflowTools: () => NonNullable<ProductToolsServiceDeps["workflows"]> | null;
+  getEvalTools?: () => NonNullable<ProductToolsServiceDeps["evals"]> | null;
+  runDiagnose?: ProductToolsServiceDeps["runDiagnose"];
   resolveEvalAskAnswer?: ProductToolsServiceDeps["resolveEvalAskAnswer"];
 }
 
@@ -206,6 +208,8 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
     injectSteer,
     getAgentRunExecution,
     getWorkflowTools,
+    getEvalTools,
+    runDiagnose,
     resolveEvalAskAnswer,
   } = deps;
 
@@ -781,6 +785,33 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
         return w.cancel(input);
       },
     },
+    ...(getEvalTools
+      ? {
+          evals: {
+            list: async (input) => {
+              const e = getEvalTools();
+              if (!e) throw new Error("eval tools not ready");
+              return e.list(input);
+            },
+            inspect: async (input) => {
+              const e = getEvalTools();
+              if (!e) throw new Error("eval tools not ready");
+              return e.inspect(input);
+            },
+            run: async (input) => {
+              const e = getEvalTools();
+              if (!e) throw new Error("eval tools not ready");
+              return e.run(input);
+            },
+            diff: async (input) => {
+              const e = getEvalTools();
+              if (!e) throw new Error("eval tools not ready");
+              return e.diff(input);
+            },
+          },
+        }
+      : {}),
+    ...(runDiagnose ? { runDiagnose } : {}),
   });
 
   // Per-run bearer registry: tokens are minted at dispatch and revoked at settle.

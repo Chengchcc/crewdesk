@@ -29,6 +29,7 @@ import {
   resolveBuiltinSkillsDirForRole,
   type SkillPackPort,
 } from "../features/skill-pack/index.js";
+import type { AiJsonAdvisor } from "../infra/ai-advisor.js";
 import type { EntityLabelResolver } from "../infra/entity-labels.js";
 import { sseUrlEndpoint } from "../infra/sse-url.js";
 
@@ -47,6 +48,7 @@ export interface OpsAndMcpWiringDeps {
   enabledMcpServers: ReadonlySet<string>;
   getWorkflowMcpUrl: () => string | null;
   getAgentConfigMcpUrl: () => string | null;
+  aiAdvisor?: AiJsonAdvisor | null;
 }
 
 /** Wire Lark setup manager, live RuntimeOps, Project service, MCP catalog +
@@ -67,6 +69,7 @@ export function wireOpsAndMcp(deps: OpsAndMcpWiringDeps) {
     enabledMcpServers,
     getWorkflowMcpUrl,
     getAgentConfigMcpUrl,
+    aiAdvisor,
   } = deps;
 
   let setupManager: LarkSetupManager | undefined;
@@ -110,6 +113,7 @@ export function wireOpsAndMcp(deps: OpsAndMcpWiringDeps) {
     opsStore,
     getAgentName: (agentId: string) => entityLabels.labelsFor({ agentId })?.agentName,
     dbPath: `${config.dataDir}/backend.db`,
+    aiAdvisor: aiAdvisor ?? null,
   });
 
   const larkSurfaceFactsOf = async (agentId: string) => {

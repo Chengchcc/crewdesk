@@ -22,7 +22,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { AgentRow, EvalRunRow, EvalSuiteRow, PendingProposalRow } from "@/lib/api";
+import type {
+  AgentRow,
+  EvalKnobRecipeRow,
+  EvalRunRow,
+  EvalSuiteRow,
+  PendingProposalRow,
+} from "@/lib/api";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
@@ -76,6 +82,7 @@ const PROMPT_SNIPPETS: ReadonlyArray<{ id: string; labelKey: string; text: strin
 export function EvalExperimentDialog({
   suite,
   seedRun,
+  recipeSeed,
   agents,
   catalogModels,
   pendingDraft,
@@ -86,6 +93,8 @@ export function EvalExperimentDialog({
   suite: EvalSuiteRow | null;
   /** Optional prior run when opened via "Tune & Rerun" — pre-fills knobs & failed-case scope. */
   seedRun?: EvalRunRow | null;
+  /** Optional AI-recommended knob recipe — pre-fills model, reasoningEffort, promptOverride & scope. */
+  recipeSeed?: EvalKnobRecipeRow | null;
   agents: readonly AgentRow[];
   catalogModels: readonly EvalCatalogModelOption[];
   pendingDraft: PendingProposalRow | null;
@@ -127,35 +136,38 @@ export function EvalExperimentDialog({
     ? Math.max(0, seedRun.summary.totalTrials - seedRun.summary.passedTrials)
     : 0;
 
-  // Reset form whenever the dialog opens for a new suite or seed run
+  // Reset form whenever the dialog opens for a new suite, seed run, or AI recipe
   useEffect(() => {
     if (!suite) return;
     setLabel(
-      seedRun
-        ? `tune-${seedRun.evalRunId.slice(0, 6)}`
-        : pendingDraft
-          ? `draft-${pendingDraft.id.slice(0, 6)}`
-          : "",
+      recipeSeed?.label
+        ? recipeSeed.label
+        : seedRun
+          ? `tune-${seedRun.evalRunId.slice(0, 6)}`
+          : pendingDraft
+            ? `draft-${pendingDraft.id.slice(0, 6)}`
+            : "",
     );
-    setModel(seedRun?.modelRef ?? suite.defaultModel ?? "__default__");
-    const seedEff = seedRun?.reasoningEffort;
+    setModel(recipeSeed?.modelOverride ?? seedRun?.modelRef ?? suite.defaultModel ?? "__default__");
+    const seedEff = recipeSeed?.reasoningEffort ?? seedRun?.reasoningEffort;
     setEffort(
       seedEff === "none" || seedEff === "low" || seedEff === "high" || seedEff === "max"
         ? seedEff
         : "__default__",
     );
     setUsePendingDraft(Boolean(pendingDraft));
-    setRerunFailedOnly(seedHasFailed);
+    setRerunFailedOnly(recipeSeed ? recipeSeed.scope === "failed" && seedHasFailed : seedHasFailed);
     setTrials(String(seedRun?.trials ?? suite.defaultTrials ?? 1));
     setMaxCost(String(seedRun?.maxTotalCostUsd ?? suite.budget?.maxTotalCostUsd ?? 0.5));
-    if (seedRun?.promptOverride) {
-      setPromptDraft(seedRun.promptOverride);
+    const seededPrompt = recipeSeed?.promptOverride ?? seedRun?.promptOverride;
+    if (seededPrompt) {
+      setPromptDraft(seededPrompt);
       setPromptTouched(true);
     } else {
       setPromptDraft("");
       setPromptTouched(false);
     }
-  }, [suite, seedRun, pendingDraft, seedHasFailed]);
+  }, [suite, seedRun, recipeSeed, pendingDraft, seedHasFailed]);
 
   // Populate live SOUL.md once fetched (only when user hasn't edited or seeded an override)
   useEffect(() => {

@@ -4,6 +4,14 @@
 // /api/agent-runs (see features/agent-run/http.ts).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import type { AiJsonAdvisor } from "../../infra/ai-advisor.js";
+import { NotFoundError } from "../../infra/domain-errors.js";
+import {
+  buildOpsDigest,
+  diagnoseRun,
+  type OpsAnomalyDigest,
+  type RunDiagnosis,
+} from "./diagnose.js";
 import type { RuntimeOpsStore, TelemetryQueryOptions } from "./store.js";
 
 export interface SurfaceRuntimeStatus {
@@ -28,8 +36,10 @@ export function createRuntimeOpsService(deps: {
   getAgentName?: (agentId: string) => string | undefined;
   /** Backend sqlite path — sized for the system-metrics endpoint. */
   dbPath?: string;
+  /** Optional fast LLM advisor for AI-enriched run root-cause diagnosis. */
+  aiAdvisor?: AiJsonAdvisor | null;
 }) {
-  const { opsStore, getAgentName } = deps;
+  const { opsStore, getAgentName, aiAdvisor } = deps;
   const resolveName = (agentId: string) => getAgentName?.(agentId) ?? agentId;
 
   return {
@@ -176,6 +186,22 @@ export function createRuntimeOpsService(deps: {
 
     getRunTrace(runId: string) {
       return opsStore.getRunTrace(runId);
+    },
+
+    telemetryDigest(input?: number | TelemetryQueryOptions): OpsAnomalyDigest {
+      return buildOpsDigest(opsStore.telemetrySummary(input));
+    },
+
+    async diagnoseRun(runId: string, opts?: { useAi?: boolean }): Promise<RunDiagnosis> {
+      const trace = opsStore.getRunTrace(runId);
+      if (!trace) throw new NotFoundError("Run", runId);
+      const events = opsStore.listRunEvents(runId, 500);
+      return diagnoseRun({
+        trace,
+        events,
+        advisor: aiAdvisor ?? null,
+        useAi: opts?.useAi,
+      });
     },
   };
 }

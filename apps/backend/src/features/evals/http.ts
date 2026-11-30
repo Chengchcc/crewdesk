@@ -94,6 +94,17 @@ export function evalRoutes(svc: EvalService) {
         }),
       })
       .get("/api/eval-runs/:evalRunId", ({ params: { evalRunId } }) => svc.getEvalRun(evalRunId))
+      .post(
+        "/api/eval-runs/:evalRunId/diagnose",
+        ({ params: { evalRunId }, body }) => svc.diagnoseEvalRun(evalRunId, { useAi: body?.useAi }),
+        {
+          body: t.Optional(
+            t.Object({
+              useAi: t.Optional(t.Boolean()),
+            }),
+          ),
+        },
+      )
       .post("/api/eval-runs/:evalRunId/cancel", ({ params: { evalRunId } }) =>
         svc.cancelEvalRun(evalRunId),
       )

@@ -68,6 +68,11 @@ export const FRONT_ONLY_PRODUCT_TOOLS: ReadonlySet<string> = new Set([
   "workflow_delete",
   "workflow_run",
   "workflow_cancel",
+  "eval_list",
+  "eval_inspect",
+  "eval_run",
+  "eval_diff",
+  "run_diagnose",
 ]);
 
 /** Worker-only tools excluded from front-desk tool tables (front desk is never
@@ -835,6 +840,114 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
         },
       },
       required: ["uri"],
+    },
+  },
+  // ADR 0085 AI-native eval tuning & runtime diagnosis (PA-only).
+  {
+    name: "eval_list",
+    description:
+      "List functional eval suites (with latest pass rate, P95 latency, cost) or recent experiment runs for a specific suiteId.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        suiteId: {
+          type: "string",
+          description: "Optional suiteId to list its recent experiment runs",
+        },
+        limit: { type: "number", description: "Max runs to return (default 10)" },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "eval_inspect",
+    description:
+      "Inspect one eval experiment run: summary, failed cases, actual persisted model_ref, plus structured root-cause findings and knob tuning recipes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        evalRunId: { type: "string", description: "Eval run id to inspect" },
+        includeDiagnosis: {
+          type: "boolean",
+          description: "Include structured diagnosis & knob recommendations (default true)",
+        },
+      },
+      required: ["evalRunId"],
+    },
+  },
+  {
+    name: "eval_run",
+    description:
+      "Run an isolated eval experiment with optional model, reasoningEffort, and promptOverride knobs (never modifies live members). Wait for completion (default true) so you can inspect results and iterate before proposing a winning config to the human.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        suiteId: { type: "string", description: "Eval suite id" },
+        label: { type: "string", description: "Short experiment label" },
+        modelOverride: {
+          type: "string",
+          description: "Optional model id override (e.g. deepseek/deepseek-flash)",
+        },
+        reasoningEffort: {
+          type: "string",
+          enum: ["none", "low", "high", "max"],
+          description: "Optional reasoning effort override",
+        },
+        promptOverride: {
+          type: "string",
+          description: "Optional isolated SOUL.md prompt override for this experiment only",
+        },
+        rerunFailedFrom: {
+          type: "string",
+          description: "Optional prior evalRunId to rerun only its failed cases",
+        },
+        caseIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional subset of case ids to run",
+        },
+        maxTotalCostUsd: {
+          type: "number",
+          description: "Budget cap in USD (default 0.3 for PA autonomous tuning)",
+        },
+        wait: {
+          type: "boolean",
+          description: "Wait for completion inline (default true)",
+        },
+      },
+      required: ["suiteId"],
+    },
+  },
+  {
+    name: "eval_diff",
+    description:
+      "Compare two eval runs (baseline vs candidate) to measure pass rate, P95 latency, cost deltas, regressions, and improvements before recommending adoption.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        baselineRunId: { type: "string", description: "Baseline eval run id" },
+        candidateRunId: { type: "string", description: "Candidate eval run id" },
+      },
+      required: ["baselineRunId", "candidateRunId"],
+    },
+  },
+  {
+    name: "run_diagnose",
+    description:
+      "Diagnose a specific failed/slow Agent Run by runId (returns 1-sentence root cause, concrete tool/span evidence, and next action), OR omit runId to get the prioritized anomaly digest across recent runs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        runId: {
+          type: "string",
+          description: "Optional Agent Run id; omit to inspect recent system anomalies",
+        },
+        windowHours: {
+          type: "number",
+          description: "Lookback window in hours when runId is omitted (default 24)",
+        },
+      },
+      required: [],
     },
   },
 ];

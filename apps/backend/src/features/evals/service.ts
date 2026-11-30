@@ -2,9 +2,11 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { AiJsonAdvisor } from "../../infra/ai-advisor.js";
 import { NotFoundError, ValidationError } from "../../infra/domain-errors.js";
 import { GOLDEN_INTENT_CASES } from "../product-tools/golden-intent.cases.js";
 import type { EvalSqliteStore } from "./adapter-sqlite.js";
+import { diagnoseEvalRun, type EvalDiagnosis } from "./diagnose.js";
 import {
   diffEvalRuns,
   type EvalCase,
@@ -68,6 +70,11 @@ export interface EvalServiceDeps {
   readonly sqliteStore: EvalSqliteStore;
   readonly ulid: () => string;
   readonly execution: EvalExecutionHooks;
+  readonly diagnoseHooks?: {
+    readonly getLiveSoul?: (agentId: string) => Promise<string | null>;
+    readonly listAvailableModels?: () => Promise<readonly string[]>;
+    readonly advisor?: AiJsonAdvisor | null;
+  };
 }
 
 /** Built-in showcase suite derived from ADR 0057's `GOLDEN_INTENT_CASES` so
@@ -496,6 +503,36 @@ export function createEvalService(deps: EvalServiceDeps) {
       if (!run) throw new NotFoundError("EvalRun", evalRunId);
       const results = sqliteStore.listCaseResults(evalRunId);
       return { run, results };
+    },
+
+    async diagnoseEvalRun(evalRunId: string, opts?: { useAi?: boolean }): Promise<EvalDiagnosis> {
+      const run = sqliteStore.getEvalRun(evalRunId);
+      if (!run) throw new NotFoundError("EvalRun", evalRunId);
+      const results = sqliteStore.listCaseResults(evalRunId);
+      const suite = suiteStore.readParsed(run.suiteId) ?? null;
+      const agentId =
+        run.targetKind === "agent"
+          ? run.targetRef
+          : run.targetKind === "skill"
+            ? (suite?.target.agentId ?? null)
+            : null;
+      const [liveSoul, availableModels] = await Promise.all([
+        agentId && deps.diagnoseHooks?.getLiveSoul
+          ? deps.diagnoseHooks.getLiveSoul(agentId).catch(() => null)
+          : Promise.resolve(null),
+        deps.diagnoseHooks?.listAvailableModels
+          ? deps.diagnoseHooks.listAvailableModels().catch(() => [] as readonly string[])
+          : Promise.resolve([] as readonly string[]),
+      ]);
+      return diagnoseEvalRun({
+        run,
+        results,
+        suite,
+        liveSoul,
+        availableModels,
+        advisor: deps.diagnoseHooks?.advisor ?? null,
+        useAi: opts?.useAi,
+      });
     },
 
     diffRuns(baselineId: string, candidateId: string): EvalRunDiff {

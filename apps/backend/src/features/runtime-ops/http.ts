@@ -38,6 +38,24 @@ export function opsRoutes(svc: RuntimeOpsService) {
       },
     )
     .get(
+      "/api/telemetry/digest",
+      ({ query }) => {
+        const since = query.since ? Number(query.since) : undefined;
+        return svc.telemetryDigest({
+          sinceMs: since !== undefined && Number.isFinite(since) && since > 0 ? since : undefined,
+          scope: query.scope ?? "production",
+        });
+      },
+      {
+        query: t.Object({
+          since: t.Optional(t.String()),
+          scope: t.Optional(
+            t.Union([t.Literal("production"), t.Literal("eval"), t.Literal("all")]),
+          ),
+        }),
+      },
+    )
+    .get(
       "/api/agent-runs/:runId/telemetry",
       ({ params: { runId }, query }) => ({
         events: svc.listRunEvents(runId, parseBoundedLimit(query.limit, 500, 2000)),
@@ -49,6 +67,17 @@ export function opsRoutes(svc: RuntimeOpsService) {
       if (!trace) throw new NotFoundError("Run", runId);
       return trace;
     })
+    .post(
+      "/api/agent-runs/:runId/diagnose",
+      ({ params: { runId }, body }) => svc.diagnoseRun(runId, { useAi: body?.useAi }),
+      {
+        body: t.Optional(
+          t.Object({
+            useAi: t.Optional(t.Boolean()),
+          }),
+        ),
+      },
+    )
     .post(
       "/api/internal/surfaces/lark/heartbeat",
       ({ body }) => {

@@ -681,4 +681,107 @@ describe("ADR 0085 Evals & Feedback", () => {
       ],
     });
   });
+
+  test("diagnoseEvalRun generates evidence-based knob recipes and supports LLM enrichment with model allowlist", async () => {
+    const suiteStore = createFsEvalSuiteStore(suiteDir);
+    const sqliteStore = new EvalSqliteStore(db);
+    let seq = 0;
+
+    const svc = createEvalService({
+      db,
+      suiteStore,
+      sqliteStore,
+      ulid: () => `dg-${++seq}`,
+      diagnoseHooks: {
+        getLiveSoul: async () => "# Front Desk\nHelp the user route tasks.",
+        listAvailableModels: async () => ["deepseek/deepseek-v4-pro", "deepseek/deepseek-flash"],
+        advisor: {
+          askJson: async () => ({
+            modelId: "deepseek/deepseek-flash",
+            data: {
+              verdict: "tune",
+              summary:
+                "c1 因耗时超时且未调用 ask_question 失败，建议切 Flash + low 并补齐追问规则。",
+              recipes: [
+                {
+                  title: "切 Flash + 补齐追问规则",
+                  rationale: "c1 超时且缺少 ask_question",
+                  expectedImpact: "预计耗时降 60% 并命中 ask_question",
+                  scope: "failed",
+                  label: "ai-flash-ask",
+                  modelOverride: "deepseek/deepseek-flash",
+                  reasoningEffort: "low",
+                  promptAddition: "- 遇到模糊 bug 先调用 ask_question 问清复现与验收标准。",
+                },
+                {
+                  title: "非法模型名应被过滤",
+                  rationale: "test allowlist",
+                  expectedImpact: "modelOverride dropped",
+                  scope: "failed",
+                  label: "ai-allowlist-check",
+                  modelOverride: "nonexistent/hallucinated-model",
+                },
+              ],
+            } as never,
+          }),
+        },
+      },
+      execution: {
+        runAgentCase: async () => ({
+          runId: "run-dg-1",
+          observation: {
+            input: "登录转圈帮我修",
+            outputText: "好的",
+            status: "completed",
+            error: null,
+            activeDurationMs: 75_000,
+            toolCalls: 1,
+            inputTokens: 100,
+            outputTokens: 20,
+            cacheReadTokens: 0,
+            costUsd: 0.01,
+            skillsActivated: [],
+            tools: [],
+          },
+        }),
+        runWorkflowCase: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+
+    svc.saveSuite("diag-suite", {
+      id: "diag-suite",
+      name: "Diag Suite",
+      target: { kind: "agent", ref: "default" },
+      cases: [
+        {
+          id: "c1",
+          name: "Clarify vague bug",
+          input: "登录转圈帮我修",
+          graders: [{ type: "tool_called", toolName: "ask_question", minCalls: 1 }],
+          budget: { maxDurationMs: 60_000 },
+        },
+      ],
+    });
+
+    const run = await svc.startEvalRun("diag-suite", { wait: true });
+
+    // 1. Heuristic mode
+    const heur = await svc.diagnoseEvalRun(run.evalRunId, { useAi: false });
+    expect(heur.source).toBe("heuristic");
+    expect(heur.verdict).toBe("tune");
+    expect(heur.findings.length).toBeGreaterThanOrEqual(2);
+    expect(heur.recipes.some((r) => r.modelOverride === "deepseek/deepseek-flash")).toBe(true);
+    expect(heur.recipes.some((r) => Boolean(r.promptOverride))).toBe(true);
+
+    // 2. AI-enriched mode + model allowlist guard
+    const aiDiag = await svc.diagnoseEvalRun(run.evalRunId, { useAi: true });
+    expect(aiDiag.source).toBe("ai");
+    expect(aiDiag.advisorModel).toBe("deepseek/deepseek-flash");
+    expect(aiDiag.recipes[0]?.modelOverride).toBe("deepseek/deepseek-flash");
+    expect(aiDiag.recipes[0]?.promptOverride).toContain("# Front Desk");
+    expect(aiDiag.recipes[0]?.promptOverride).toContain("ask_question");
+    expect(aiDiag.recipes[1]?.modelOverride).toBeUndefined();
+  });
 });
