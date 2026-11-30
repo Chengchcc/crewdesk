@@ -312,8 +312,9 @@ describe("tui session (headless, fake provider)", () => {
   test("/mcp lists .mcp.json servers and tests one", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "oma-tui-mcp-"));
     const sessionDir = mkdtempSync(join(tmpdir(), "oma-tui-mcp-sess-"));
+    const agentConfigDir = mkdtempSync(join(tmpdir(), "oma-tui-mcp-agent-"));
     process.env.OMA_SESSION_DIR = sessionDir;
-    process.env.OMA_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "oma-tui-mcp-agent-"));
+    process.env.OMA_CODING_AGENT_DIR = agentConfigDir;
     const serverPath = join(import.meta.dir, "../../core/__fixtures__/mcp-echo-server.ts");
     try {
       writeFileSync(
@@ -329,6 +330,8 @@ describe("tui session (headless, fake provider)", () => {
       const io = scriptedIo([
         "/mcp",
         "/mcp test echo-server",
+        "/mcp trust",
+        "/mcp test echo-server",
         "/mcp test missing",
         "/exit",
         "/exit",
@@ -340,6 +343,10 @@ describe("tui session (headless, fake provider)", () => {
         .map((i) => i.text);
       expect(statuses.some((t) => t.includes("echo-server [stdio]"))).toBe(true);
       expect(statuses.some((t) => t.includes("broken [invalid]"))).toBe(true);
+      expect(
+        statuses.some((t) => t.includes("echo-server: FAILED") && t.includes("untrusted")),
+      ).toBe(true);
+      expect(statuses.some((t) => t.includes("workspace .mcp.json trusted"))).toBe(true);
       expect(statuses.some((t) => t.includes("echo-server: ok · 1 tools (echo)"))).toBe(true);
       expect(statuses.some((t) => t.includes("missing: FAILED"))).toBe(true);
     } finally {
@@ -347,6 +354,7 @@ describe("tui session (headless, fake provider)", () => {
       delete process.env.OMA_CODING_AGENT_DIR;
       rmSync(workspace, { recursive: true, force: true });
       rmSync(sessionDir, { recursive: true, force: true });
+      rmSync(agentConfigDir, { recursive: true, force: true });
     }
   }, 30_000);
   test("/resume lists saved sessions and resumes by unique prefix", async () => {

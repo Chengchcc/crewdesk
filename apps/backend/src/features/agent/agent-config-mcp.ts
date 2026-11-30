@@ -49,18 +49,14 @@ function readPolicyValue(
   return undefined;
 }
 
-function normalizePolicyValue(value: unknown): unknown {
-  if (value === undefined || value === null) return [];
-  return value;
-}
-
 /** Validate and sanitize agent-proposed config updates:
  *  - An agent must NEVER propose `yolo` permission mode.
  *  - An agent must NEVER modify security write/command policy boundaries.
  *  - When updating an existing agent, security policy fields echoed verbatim
- *    from `agent_read` (identical to the agent's current config) are stripped
- *    so routine model/prompt/skill edits succeed without friction; any actual
- *    modification (or any non-empty policy field on a new draft) still throws. */
+ *    from `agent_read` (key already present in current config with identical
+ *    value) are stripped so routine model/prompt/skill edits succeed without
+ *    friction; any actual modification or any policy field absent from current
+ *    config still throws. */
 function sanitizeAndValidateAgentProposalConfig(
   proposed: Record<string, unknown>,
   currentConfig: Record<string, unknown> | null,
@@ -82,18 +78,19 @@ function sanitizeAndValidateAgentProposalConfig(
   }
 
   for (const pair of FORBIDDEN_POLICY_PAIRS) {
-    const currentNorm = JSON.stringify(normalizePolicyValue(readPolicyValue(currentConfig, pair)));
+    const currentVal = readPolicyValue(currentConfig, pair);
+    const currentNorm = currentVal === undefined ? null : JSON.stringify(currentVal);
     for (const key of pair) {
       if (key in cleaned) {
-        const proposedNorm = JSON.stringify(normalizePolicyValue(cleaned[key]));
-        if (proposedNorm !== currentNorm) {
+        const proposedNorm = JSON.stringify(cleaned[key]);
+        if (currentNorm === null || proposedNorm !== currentNorm) {
           throw new Error(`security policy field "${key}" cannot be modified via agent_write`);
         }
         delete cleaned[key];
       }
       if (runtime !== null && key in runtime) {
-        const proposedNorm = JSON.stringify(normalizePolicyValue(runtime[key]));
-        if (proposedNorm !== currentNorm) {
+        const proposedNorm = JSON.stringify(runtime[key]);
+        if (currentNorm === null || proposedNorm !== currentNorm) {
           throw new Error(`security policy field "${key}" cannot be modified via agent_write`);
         }
         delete runtime[key];
