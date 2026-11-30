@@ -1,13 +1,13 @@
 ---
 title: PA + Worker Team Model
-description: How CrewDesk separates the Personal Assistant front desk from isolated specialist Workers in code, enforces Propose ≠ Save, and supports Doctor and Fan-Out skills.
+description: How CrewDesk enforces Attention Management in code — separating the PA front desk from isolated specialist Workers, gating changes with Propose ≠ Save + Eval Regression Gates, and running Doctor/Fan-Out workflows.
 ---
 
 # PA + Worker Team Model
 
 > **Language:** **English** · [简体中文](./team-model.zh-CN.md)
 
-Most coding agents pack chat, planning, shell execution, and git writes into one omnipotent loop — one misunderstanding silently mutates your repository or buries your conversation in tool logs. **CrewDesk** splits the team in code (not just system prompts) into three hard-bounded roles.
+Most coding agents pack chat, planning, shell execution, and git writes into one omnipotent loop — one misunderstanding silently mutates your repository, and running three agents in parallel buries your attention under terminal logs. **CrewDesk** treats **human attention management** as a hard architectural constraint, splitting the team in code (not just system prompts) into three bounded roles.
 
 ![Multi-Harness Team](../screenshots/team.png)
 
@@ -15,25 +15,26 @@ Most coding agents pack chat, planning, shell execution, and git writes into one
 
 | Role | What It Owns | Hard Boundary (Enforced in Code) |
 |---|---|---|
-| **You (Operator)** | Team roster, permissions, irreversible approvals, final merge & acceptance. | Agents can propose new configs, projects, or workflows — nothing is saved or merged without your explicit confirmation. |
-| **Personal Assistant (PA / Front Desk)** | Your attention and main chat: clarifies intent, creates tracked Requirements, dispatches workers, answers worker blockers from Wiki, compiles knowledge. | **Physically has zero execution tools** (`bash`, `read`, `write`, `edit`, `eval`, browser). It cannot silently inspect or modify repositories — any repo work must be dispatched. |
+| **You (Operator)** | High-leverage decisions: team roster, irreversible approvals, Proposal Card sign-off, and final merge & acceptance. | Agents can propose new configs, workflows, or Auto-Tune patches — nothing is saved or merged without your explicit confirmation. |
+| **Personal Assistant (PA / Attention Firewall)** | Protects your attention and main chat: clarifies intent, creates tracked Requirements, dispatches workers, answers routine worker blockers from Brief/Wiki, diagnoses anomalies, and compiles lessons. | **Physically has zero execution tools** (`bash`, `read`, `write`, `edit`, `eval`, browser). It cannot silently inspect or modify repositories — any repo work must be dispatched. |
 | **Specialist Workers** (Coder, Reviewer, Researcher, …) | Deep execution inside isolated child sessions and isolated git copies using any harness (`oma`, Claude Code, `pi`, `omp`). | Cannot interrupt you uninvited; `project_push` only pushes `agent/<runId>` branches (pushing `main`/`master` is rejected); `deny_write_paths` & `deny_commands` prevent escape. |
 
-## End-to-End Request Lifecycle
+## The Attention Escalation Ladder
 
-1. **Clarify & Track**: You state a goal in Web or Lark; the PA turns real multi-step goals into tracked [Requirements](./requirements.md).
-2. **Scoped Dispatch**: The PA uses `/team_dispatch` (`dispatch`) to spawn the right worker into an isolated child conversation and git worktree.
-3. **Mid-Flight Steering & Escalation**: The PA can `steer_worker` or `cancel_worker` live. When a worker asks a clarifying question, the PA answers from context/Wiki (`answer_worker_request`) or escalates to you as a persistent [Ask Q&A card](./approvals.md).
-4. **Independent Verification**: Deliveries remain stamped **Unverified** until a second independent worker reviews the branch (see [Two-Agent Delivery Gate](./requirements.md)).
-5. **Compounding Memory**: Key decisions and root causes are committed to the [Git Wiki](./wiki.md).
+CrewDesk keeps low-signal chatter away from you through a strict four-tier filter:
 
-## Propose ≠ Save (Control Plane via Chat)
+1. **Worker autonomy**: Workers execute tests, searches, and edits silently inside their own child conversation and git worktree.
+2. **PA interception**: When a worker hits a question or needs clarification, the escalation goes to the **PA first**. The PA checks the Requirement brief and [Git Wiki](./wiki.md) and replies with citations (`answer_worker_request`) — zero interruption to you.
+3. **Structured human escalation**: Only when the question is genuinely ambiguous or involves an irreversible risk does the PA surface a persistent [Ask Q&A card or Approval gate](./approvals.md) in `/today` and `/chat`.
+4. **Verified delivery**: A coding worker's branch stays stamped **Unverified** until an independent second worker reviews the diff and tests ([Two-Agent Delivery Gate](./requirements.md)). You review verified deliveries, not raw first drafts.
 
-Resource editors (**Team**, **Projects**, **Workflows**) embed a live PA side-panel. Calling `/member_manage`, `/project_manage`, or `/workflow_design` never silently mutates saved configuration — it emits a field-by-field **Proposal Card**:
+## Propose ≠ Save + Proposal Eval Regression Gate
 
-1. Click **Adopt to form** to populate the editor fields.
-2. Inspect every diff line and adjust manually if needed.
-3. Click **Save** to persist.
+Every major resource editor (**Team**, **Projects**, **Workflows**, **Evals**) embeds a live PA side-panel. Calling `/member_manage`, `/project_manage`, `/workflow_design`, or `eval_auto_tune` never silently mutates saved configuration — it emits a field-by-field **Proposal Card**:
+
+1. Review the structured field diff (prompt changes, model/effort tweaks, workflow nodes, or repo bindings).
+2. For agent/member proposals backed by an Eval Suite, inspect the **Proposal Eval Regression Gate** to verify the proposed change does not regress pass rate before adopting.
+3. Click **Adopt to form** → adjust manually if needed → click **Save** to persist.
 
 ## Advanced Coordination Skills
 

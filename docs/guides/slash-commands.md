@@ -1,13 +1,13 @@
 ---
 title: Slash Commands
-description: Complete reference for built-in session slash commands (/clear, /compact, /stop, /title, /export, /help) and all 10 role-scoped slash skills.
+description: Complete reference for built-in session slash commands (/clear, /compact, /stop, /title, /export, /help), all 11 role-scoped slash skills, and PA AI-native eval/ops tools.
 ---
 
 # Slash Commands
 
 > **Language:** **English** · [简体中文](./slash-commands.zh-CN.md)
 
-Type `/` at the start of the composer or click **/ Commands** to open the command palette. CrewDesk combines **client-side session commands** with **role-scoped progressive skills**.
+Type `/` at the start of the composer or click **/ Commands** to open the command palette. CrewDesk combines **client-side session commands** with **11 role-scoped progressive skills** backed by per-Run Product MCP servers.
 
 ## Built-In Session Commands
 
@@ -22,7 +22,7 @@ These commands execute directly against the active conversation without spending
 | `/export` | none | Exports the full conversation transcript as a downloadable `.md` file. |
 | `/help` | none | Displays a summary toast of all built-in commands. |
 
-## Role-Scoped Slash Skills
+## Role-Scoped Slash Skills (11 Built-In)
 
 Builtin skills live under `skills/` and declare `roles: front` (PA) or `roles: worker` in `SKILL.md` frontmatter. The palette only lists skills authorized for the current conversation's agent role.
 
@@ -30,13 +30,16 @@ Builtin skills live under `skills/` and declare `roles: front` (PA) or `roles: w
 
 | Slash Skill | Product MCP Tools Invoked | Typical Use |
 |---|---|---|
-| `/member_manage` | `team_list`, `agent_read`, `agent_write`, `agent_create` | Inspect roster and propose creating/updating a teammate's harness, model, role, or write-path policy. |
+| `/member_manage` | `team_list`, `agent_read`, `agent_write`, `agent_create`, `model_list` | Inspect roster and propose creating/updating a teammate's harness, model, role, or write-path policy. |
 | `/project_manage` | `project_list`, `project_detail`, `project_propose`, `project_attach` | Register/edit Git projects and propose binding repos to workers. |
 | `/requirement_memory` | `requirement_track`, `requirement_query` | Create, update, and recall tracked Requirements across conversations. |
-| `/team_dispatch` | `dispatch`, `steer_worker`, `cancel_worker`, `answer_worker_request`, `ask_question`, `todo_write`, `artifact_*`, `history_*` | Break down multi-step plans, dispatch or steer live workers, answer worker blockers, and inspect artifacts. |
+| `/team_dispatch` | `dispatch`, `steer_worker`, `cancel_worker`, `answer_worker_request`, `ask_question`, `resource_read`, `artifact_*`, `history_*` | Break down multi-step plans, dispatch or steer live workers, answer worker blockers from Wiki, and inspect artifacts & domain URIs. |
 | `/wiki_manage` | `wiki_query`, `wiki_read`, `wiki_create`, `wiki_patch`, `wiki_lint`, `wiki_source_add` | Search, cite sources, CAS-patch pages, and lint the shared Git Wiki. |
 | `/reminder_manage` | `remind_me`, `reminder_list`, `reminder_cancel` | Schedule, inspect, or cancel one-shot and recurring UTC cron reminders. |
-| `/workflow_design` | `workflow_read`, `workflow_write` | Draft and schema-validate `*.workflow.json` DAGs directly into the visual editor (available to both PA and Worker). |
+| `/workflow_design` | `workflow_read`, `workflow_save`, `workflow_run` | Draft and schema-validate `*.workflow.json` DAGs directly into the visual editor (available to both PA and Worker). |
+| `/skills_about` | `skill_load`, `${SKILL_DIR}` index | Inspect how two-stage progressive skill discovery and bundled script loading work (available to both PA and Worker). |
+
+> **AI-Native Eval & Ops Tools**: In addition to slash skills, the PA can directly invoke `run_diagnose`, `eval_list`, `eval_inspect`, `eval_run`, `eval_diff`, `eval_case_add`, and `eval_auto_tune` whenever you ask it to diagnose an anomaly or tune an agent (see [Observability, Evals & Auto-Tune](./observability.md)).
 
 ### Worker Execution Skills (`roles: worker`)
 

@@ -5,6 +5,7 @@
 
   const I18N = {
     en: {
+      "nav.pillars": "Product Model",
       "nav.model": "Team Model",
       "nav.showcase": "Showcase",
       "nav.skills": "Skills & MCP",
@@ -14,10 +15,11 @@
       "btn.copy": "Copy",
       "btn.copied": "Copied ✓",
       "btn.expand": "Expand ↗",
-      "hero.kicker": "SELF-HOSTED AI ENGINEERING TEAM · BUN + SQLITE",
-      "hero.title": "One Assistant at the Front Desk.<br />Specialist Agents in the Workshop.",
+      "hero.kicker": "AI-NATIVE ENGINEERING TEAM · ATTENTION MANAGEMENT · BUN + SQLITE",
+      "hero.title":
+        "Guard Your Attention at the Front Desk.<br />Run an AI-Native Team in the Workshop.",
       "hero.lead":
-        "Most coding agents live in an isolated terminal tab. CrewDesk turns them into a coordinated, auditable team on a single Bun + SQLite stack — mixing <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP rail, with tracked Requirements, a git-backed Wiki, and real-time Web + Lark sync.",
+        "Stop babysitting isolated terminal tabs or scanning raw agent logs. CrewDesk pairs a <strong>Personal Assistant</strong> that triages blockers and surfaces only high-leverage decisions with an <strong>AI-native engineering loop</strong> — mixing <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP rail, with <code>@ Cite</code> live previews, Rewind/Replay knob-tuning, and Auto-Tune eval regression gates.",
       "hero.ctaStart": "Quick Start",
       "hero.ctaDemo": "Watch HD Walkthrough",
       "hero.ctaDocs": "User Guide →",
@@ -25,9 +27,21 @@
         "crewdesk — Today · Chat (Live Previews & Ask) · Requirements · 4-Harness Team · Workflow DAG · Observability & Evals",
       "hero.playMp4": "▶ HD MP4",
       "metric.harnesses": "Coding Harnesses (oma · Claude · pi · omp)",
-      "metric.sqlite": "SQLite Ledger · Zero Postgres or Redis",
+      "metric.uris": "Domain Resource URIs (@ Cite & Live Previews)",
       "metric.skills": "Role-Scoped Slash Skills over Product MCP",
-      "metric.silent": "Silent Config Writes (Propose ≠ Save)",
+      "metric.silent": "Silent Writes (Propose ≠ Save + Eval Gate)",
+      "pillars.kicker": "PRODUCT MODEL · TWO CORE PILLARS",
+      "pillars.title": "Attention Management Meets an AI-Native Loop",
+      "pillars.desc":
+        "Scaling from one coding agent to an engineering team breaks human attention first — not token limits. CrewDesk treats operator attention as a scarce resource while closing the loop from chat execution to self-improving evaluations.",
+      "pillars.att.kicker": "PILLAR 01 · ATTENTION MANAGEMENT",
+      "pillars.att.title": "Spend Attention Only on Irreducible Decisions",
+      "pillars.att.lead":
+        "Keep noisy tool output, worker back-and-forth, and raw telemetry out of your way — surface only goals, approvals, and verified deliveries.",
+      "pillars.ai.kicker": "PILLAR 02 · AI-NATIVE ENGINEERING LOOP",
+      "pillars.ai.title": "Operate, Replay, Evaluate & Auto-Tune in One Loop",
+      "pillars.ai.lead":
+        "Every resource is addressable by URI, editable via chat proposals, replayable with knob overrides, and guarded by versioned regression suites.",
       "model.kicker": "ORGANIZATIONAL BOUNDARY IN CODE",
       "model.title": "The PA + Worker Team Model",
       "model.desc":
@@ -86,10 +100,10 @@
         "Every resource editor embeds a live PA side-panel. Type <code>/</code> to invoke role-scoped progressive skills backed by per-Run Product MCP servers with single-Run bearer tokens revoked on settle.",
       "skills.proposeBadge": "PROPOSE ≠ SAVE",
       "skills.proposeText":
-        "Agents never silently overwrite team configs, project bindings, or workflow DAGs. Every mutation returns a field-by-field Proposal Card: Adopt to form → Review diff → Explicit Save.",
-      "skills.filterAll": "All (10)",
-      "skills.filterPa": "PA Control Plane (7)",
-      "skills.filterWorker": "Worker Execution (4)",
+        "Agents never silently overwrite team configs, project bindings, workflow DAGs, or Auto-Tune patches. Every mutation returns a field-by-field Proposal Card — backed by an Eval Regression Gate for agent changes — before explicit Save.",
+      "skills.filterAll": "All (11)",
+      "skills.filterPa": "PA Control Plane (8)",
+      "skills.filterWorker": "Worker Execution (5)",
       "arch.kicker": "SYSTEM INVARIANTS & GUARDRAILS",
       "arch.title": "Built for Long-Term Integrity, Not Demo Magic",
       "arch.desc":
@@ -121,6 +135,7 @@
       "footer.philosophy": "Design Philosophy",
     },
     zh: {
+      "nav.pillars": "产品模型",
       "nav.model": "团队模型",
       "nav.showcase": "界面预览",
       "nav.skills": "Skills 与 MCP",
@@ -130,20 +145,32 @@
       "btn.copy": "复制",
       "btn.copied": "已复制 ✓",
       "btn.expand": "放大查看 ↗",
-      "hero.kicker": "自托管 AI 工程团队工作台 · BUN + SQLITE",
-      "hero.title": "一位超级助理守前台，<br />一支专职 Agent 团队在车间。",
+      "hero.kicker": "AI-NATIVE 工程团队控制台 · 注意力管理 · BUN + SQLITE",
+      "hero.title": "前台守住你的注意力。<br />后台跑起 AI-Native 工程团队。",
       "hero.lead":
-        "大多数 Coding Agent 困在各自的终端标签页里。CrewDesk 用单机 Bun + SQLite 技术栈，把 <code>oma</code>、Claude Code、<code>pi</code>、<code>omp</code> 四个引擎统一接入一条 ACP 协议轨，配合事项追踪、Git 共享 Wiki 与 Web / 飞书实时同步，无需外部数据库与消息队列。",
+        "别再盯十几个终端标签页，也别逐页翻原始日志。CrewDesk 用<strong>超级助理（PA）</strong>替你挡住执行噪音、只把关键决策推到面前；同时在单机 Bun + SQLite 上闭环 <strong>AI-Native 研发飞轮</strong>——统一编排 <code>oma</code> / Claude Code / <code>pi</code> / <code>omp</code> 四引擎，配合 <code>@ Cite</code> 实时预览、Rewind/Replay 调参回放与 Auto-Tune 评测回归门。",
       "hero.ctaStart": "两分钟启动",
       "hero.ctaDemo": "观看高清主流程演示",
       "hero.ctaDocs": "使用指南 →",
       "hero.windowTitle":
-        "crewdesk — Today · 对话与产物 · 事项追踪 · 四引擎团队 · Workflow DAG · Git Wiki",
+        "crewdesk — Today · 对话实时预览与问答 · 事项 · 四引擎团队 · Workflow DAG · 可观测与回归评测",
       "hero.playMp4": "▶ 播放高清 MP4",
       "metric.harnesses": "统一接入的 Coding 引擎（oma · Claude · pi · omp）",
-      "metric.sqlite": "单文件 SQLite 账本 · 零 Postgres / Redis",
+      "metric.uris": "统一领域资源协议（@ Cite 与实时内嵌预览）",
       "metric.skills": "按角色分流的斜杠技能 + Product MCP",
-      "metric.silent": "零静默改配置（提议 ≠ 保存，逐字段确认）",
+      "metric.silent": "零静默改配置（提议 ≠ 保存 + 评测回归门）",
+      "pillars.kicker": "最新产品模型 · 双核心支柱",
+      "pillars.title": "注意力管理 × AI-Native 自进化闭环",
+      "pillars.desc":
+        "当开发从单个 Agent 扩展成一支多引擎团队，最先到达瓶颈的不是 Token 额度，而是人的注意力。CrewDesk 把「人类注意力」当作最稀缺资源来设计交互，同时用 AI-Native 手段打通对话、回放调参、回归评测与知识复利。",
+      "pillars.att.kicker": "支柱 01 · 注意力管理",
+      "pillars.att.title": "把精力只花在不可替代的决策上",
+      "pillars.att.lead":
+        "把冗长的工具日志、Worker 内部来回和原始监控指标挡在视野之外——只在需要你拍板、审批或验收时触达。",
+      "pillars.ai.kicker": "支柱 02 · AI-NATIVE 工程闭环",
+      "pillars.ai.title": "对话操控、回放调参、回归评测与自动调优一气呵成",
+      "pillars.ai.lead":
+        "所有领域对象统一 URI 可寻址、支持对话提案编辑、任意节点回溯调参，并由版本化评测集与回归门守护每一次演化。",
       "model.kicker": "代码级强制的组织边界",
       "model.title": "PA + Worker 团队协作模型",
       "model.desc":
@@ -202,10 +229,10 @@
         "成员、项目、工作流编辑页均内置侧边 PA 面板。输入 <code>/</code> 点名调用按角色分流的渐进式技能，后端按 Run 签发临时 Product MCP token，结束即吊销。",
       "skills.proposeBadge": "提议 ≠ 保存",
       "skills.proposeText":
-        "Agent 永远不会偷偷覆盖你的团队配置、项目绑定或工作流 DAG。每次修改都会生成逐字段对比的 Proposal 卡片：填入表单 → 人工审阅 → 显式保存才落盘。",
-      "skills.filterAll": "全部 (10)",
-      "skills.filterPa": "PA 控制面 (7)",
-      "skills.filterWorker": "Worker 执行面 (4)",
+        "Agent 永远不会偷偷覆盖你的团队配置、项目绑定、工作流 DAG 或 Auto-Tune 调优补丁。每次修改都生成逐字段对比的 Proposal 卡片（成员变更附带 Eval 回归门禁），经你显式保存才落盘。",
+      "skills.filterAll": "全部 (11)",
+      "skills.filterPa": "PA 控制面 (8)",
+      "skills.filterWorker": "Worker 执行面 (5)",
       "arch.kicker": "工程不变量与安全围栏",
       "arch.title": "为长期可靠性而设计，而非 Demo 戏法",
       "arch.desc":
@@ -441,6 +468,69 @@
       en: "Run parallel subagent audits, migrations, multi-source research, and fix-until-pass scripts inside a sandboxed VM.",
       zh: "发起大规模子 Agent 并行扇出（批量审计、迁移、多源调研）或在沙箱 VM 中执行修到通过的编排脚本。",
     },
+    {
+      cmd: "/skills_about",
+      roles: ["pa", "worker"],
+      roleEn: "PA & Worker",
+      roleZh: "PA / Worker",
+      tools: "skill_load · ${SKILL_DIR} progressive index",
+      en: "Inspect how two-stage progressive skill discovery works, load skill bodies on demand, and resolve bundled script paths.",
+      zh: "说明两阶段渐进式技能发现机制，按需调用 skill_load 加载技能正文并解析配套脚本目录。",
+    },
+  ];
+
+  const PILLAR_ATTENTION = [
+    {
+      tagEn: "FRONT DESK",
+      tagZh: "前台防火墙",
+      titleEn: "PA Attention Firewall & /today Triage",
+      titleZh: "PA 注意力防火墙与 /today 待决收件箱",
+      en: "Your PA absorbs multi-worker chatter, answers routine worker escalations from Requirements & Git Wiki, and surfaces only irreducible approvals and Ask Q&A cards in <code>/today</code>.",
+      zh: "PA 替你消化多 Worker 过程噪音，优先查事项与 Git Wiki 回复 Worker 疑问，只在 <code>/today</code> 呈现真正需要你拍板的审批与持久化 Ask 问答卡。",
+    },
+    {
+      tagEn: "ZERO LOGS",
+      tagZh: "零日志巡检",
+      titleEn: "AI Health Brief Instead of Raw Log Scanning",
+      titleZh: "AI 健康摘要取代人工翻日志",
+      en: "Observability compresses each window into the Top 1–3 actionable anomalies (<code>Ask PA to diagnose / tune</code>) with active latency stripping human wait — healthy windows collapse to one green line.",
+      zh: "可观测面板自动将整个时间窗压缩为 Top 1–3 条高价值异常并支持一键唤起 PA 诊断调优，剔除人工等待计算真实耗时；系统健康时收起为一行绿灯摘要。",
+    },
+    {
+      tagEn: "VERIFIED ONLY",
+      tagZh: "先核验再打扰",
+      titleEn: "Two-Agent Delivery Gate & Propose ≠ Save",
+      titleZh: "二号成员交付门与「提议 ≠ 保存」",
+      en: "Coder branches stay stamped <em>Unverified</em> until an independent second worker audits the diff and tests; config, workflow, and Auto-Tune changes land as diffable Proposal Cards guarded by an Eval Regression Gate.",
+      zh: "开发分支未经二号成员独立核验前自动标注「未经核验」；团队配置、工作流与自动调优补丁一律以可对比 Proposal 卡片呈交，附带 Eval 回归门禁后再由你保存。",
+    },
+  ];
+
+  const PILLAR_AINATIVE = [
+    {
+      tagEn: "7 URIS · PREVIEW",
+      tagZh: "7 类协议 · 实时预览",
+      titleEn: "Chat Control Plane, @ Cite URIs & Live HTML Previews",
+      titleZh: "对话控制面、@ Cite 统一协议与内嵌 HTML 预览",
+      en: "Operate every editor from an embedded PA side-panel, cite 7 first-class URIs (<code>artifacts://</code>, <code>requirements://</code>, <code>wiki://</code>, <code>workflows://</code>, <code>projects://</code>, <code>chats://</code>, <code>agents://</code>), paste images, and render sandboxed HTML/SVG previews right in chat.",
+      zh: "每个配置页均内嵌 PA 侧边对话；输入框 <code>@ Cite</code> 直引 7 类领域协议并支持图片粘贴持久化，正文自动渲染紧凑胶囊 Chip 与沙箱 HTML/SVG 实时预览。",
+    },
+    {
+      tagEn: "REWIND → EVAL",
+      tagZh: "回溯调参 → 沉淀用例",
+      titleEn: "Rewind & Replay Knob-Tuning Workbench",
+      titleZh: "Rewind / Replay 旋钮调参工作台",
+      en: "Rewind any chat turn, fork an experiment branch, override model, prompt, reasoning effort, or tool mocks, replay side-by-side, and solidify winning runs straight into versioned <code>*.eval.json</code> suites.",
+      zh: "在任意历史轮次一键分叉回放，现场切换模型、提示词、推理强度或工具 Mock 对比效果，并直接固化为 Git 版本化的 <code>*.eval.json</code> 回归用例。",
+    },
+    {
+      tagEn: "CLOSED LOOP",
+      tagZh: "自进化飞轮",
+      titleEn: "Feedback → Evals → Auto-Tune → Git Wiki Flywheel",
+      titleZh: "反馈 → 评测 → Auto-Tune → Wiki 闭环飞轮",
+      en: "One-click run feedback promotes production misses into regression suites with tool sandboxing and <code>mockAnswers</code>; <code>eval_auto_tune</code> proposes targeted fixes tracked on Experiment Pass-Rate Trends (<code>63% → 100%</code>), while root causes compound in Git Wiki.",
+      zh: "消息反馈一键把线上失误转成带工具沙箱与 <code>mockAnswers</code> 的回归用例；<code>eval_auto_tune</code> 产出可对比调优提案并在趋势图追踪通过率爬坡（<code>63% → 100%</code>），根因持续沉淀到 Git Wiki。",
+    },
   ];
 
   const INVARIANTS = [
@@ -539,10 +629,32 @@
       link.setAttribute("href", lang === "zh" ? "./docs/zh/" : "./docs/");
     }
 
+    renderPillars();
     renderFlowStep(activeStep);
     renderShowcase(activeShot);
     renderSkills();
     renderLists();
+  }
+
+  function renderPillars() {
+    const renderItems = (items) =>
+      items
+        .map(
+          (item) => `
+      <li class="pillar-item">
+        <div class="pillar-item-head">
+          <strong>${lang === "zh" ? item.titleZh : item.titleEn}</strong>
+          <span class="pillar-item-tag">${lang === "zh" ? item.tagZh : item.tagEn}</span>
+        </div>
+        <p>${lang === "zh" ? item.zh : item.en}</p>
+      </li>`,
+        )
+        .join("");
+
+    const attEl = document.getElementById("pillar-attention-list");
+    if (attEl) attEl.innerHTML = renderItems(PILLAR_ATTENTION);
+    const aiEl = document.getElementById("pillar-ainative-list");
+    if (aiEl) aiEl.innerHTML = renderItems(PILLAR_AINATIVE);
   }
 
   function renderFlowStep(index) {

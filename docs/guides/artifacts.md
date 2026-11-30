@@ -1,25 +1,33 @@
 ---
-title: Artifacts & Live Previews
-description: Address deliverables with artifacts://, inspect inline chips and sandboxed HTML/SVG/image previews right inside chat, and manage files in the Evidence Gallery (/artifacts).
+title: Artifacts, Domain URIs & Live Previews
+description: Address every CrewDesk entity with 7 unified domain URIs, inspect inline chips and sandboxed HTML/SVG/image previews right inside chat, and browse the Evidence Gallery (/artifacts).
 ---
 
-# Artifacts & Live Previews
+# Artifacts, Domain URIs & Live Previews
 
 > **Language:** **English** · [简体中文](./artifacts.zh-CN.md)
 
-Workers, PA turns, and workflows publish typed deliverables via `artifact_upload` under `artifacts://<folder>/<filename>`, backed by a SHA-256 content ledger on disk.
+Every durable entity in CrewDesk — artifacts, requirements, workflows, wiki pages, projects, chats, and agents — is addressable through a **unified domain resource URI scheme** shared across the Web UI, Markdown renderer, and the PA's `resource_read` tool.
 
-## Inline Entity Chips in Prose
+## Unified Domain Resource URIs (7 Protocols)
 
-Whenever an agent mentions `artifacts://e2e-demo/status-card.html` inside Markdown prose (bare URL, Markdown link, or inline code span), CrewDesk strips the noisy protocol prefix and renders a compact clickable chip:
+Insert any URI via **`@ Cite`** in the composer or let agents reference it directly in Markdown prose:
 
-- Displays `[TYPE] filename · size` (e.g. `HTML status-card.html 1.1K`) with the full URI preserved in the tooltip.
-- Stays cleanly inline inside paragraphs and bullet lists without breaking reading flow.
-- Clicking any chip opens the full preview in the right-hand **Inspector** drawer.
+| Protocol | Example URI | What It Resolves To |
+|---|---|---|
+| `artifacts://` | `artifacts://reviews/delivery-gate-report.html` | Typed deliverable stored on disk with SHA-256 verification (optional `#L1-L40` line range). |
+| `requirements://` | `requirements://req_demo_idempotency` | Tracked Requirement (goal, constraints, acceptance criteria, linked runs). |
+| `workflows://` | `workflows://nightly-quality-gate` or `.../runs/<execId>` | Workflow DAG definition or specific execution run. |
+| `wiki://` | `wiki://decisions/idempotency-keys.md#overview` | Git-backed Wiki page (optional heading anchor). |
+| `projects://` | `projects://<projectId>` (or `/branch/...`, `/path/...`) | Registered Git project, branch, or repo file path. |
+| `chats://` | `chats://<conversationId>` (optional `#seq=12-18`) | Historical conversation or ledger sequence span. |
+| `agents://` | `agents://default` | Team member definition (PA or Worker). |
+
+Every recognized URI renders as a **compact clickable chip** inline inside paragraphs and bullet lists — stripping noisy protocol boilerplate while preserving the full URI on hover. Clicking a chip opens its live preview in the right-hand **Inspector / Cite Pane** without navigating away from your chat.
 
 ## Live Visual Previews in Chat
 
-Deliverables produced by a turn render directly underneath the reply in the chat timeline:
+Deliverables published via `artifact_upload` (and pasted chat images stored as artifacts) render directly underneath the turn in the chat timeline:
 
 | File Type | In-Chat Display | Inspector Drawer Display |
 |---|---|---|

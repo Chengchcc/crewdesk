@@ -1,40 +1,48 @@
 ---
-title: 产物与实时预览
-description: 使用 artifacts:// 统一寻址交付物，在对话内体验行内胶囊与沙箱 HTML/SVG/图片实时预览，并在 /artifacts 产物画廊溯源管理。
+title: 产物系统、统一资源协议与实时预览
+description: 用 7 类统一领域资源 URI（@ Cite）精准寻址产物与上下文，在对话内嵌沙箱 HTML/SVG/图片实时预览，并在证据库（/artifacts）统一溯源管理。
 ---
 
-# 产物与实时预览
+# 产物系统、统一资源协议与实时预览
 
 > **语言：** [English](./artifacts.md) · **简体中文**
 
-Worker、PA 与工作流均通过 `artifact_upload` 发布 `artifacts://<folder>/<filename>` 交付物，后端自动维护磁盘字节与 SHA-256 完整性账本。
+CrewDesk 中的所有核心领域对象——产物、事项、工作流、Wiki 页面、项目、会话与成员——全部遵循一套**统一领域资源 URI 协议**，在前端 `@ Cite` 选择器、Markdown 渲染器和 PA 的 `resource_read` 工具之间无缝互通。
 
-## 正文行内产物胶囊
+## 7 类统一领域资源 URI
 
-当模型在 Markdown 正文中提到 `artifacts://e2e-demo/status-card.html`（无论是裸链接、Markdown 链接还是反引号代码）时，前端会自动隐藏冗长协议前缀并渲染为可点击的行内胶囊：
+在输入框通过 **`@ Cite`** 插入，或由 Agent 在正文中直接引用：
 
-- 显示 `[类型] 文件名 · 大小`（如 `HTML status-card.html 1.1K`），完整地址保留在悬停 `title` 中。
-- 在段落与列表内自然排版，不打断阅读节奏。
-- 点击任意胶囊直接在右侧 **Inspector** 抽屉展开完整预览。
-
-## 对话流内嵌实时预览
-
-本轮产出的交付物会展示在回复下方，按文件类型自动匹配最合适的预览方式：
-
-| 文件类型 | 对话流内展示 | 右侧 Inspector 抽屉 |
+| 协议 | 示例 URI | 指向对象 |
 |---|---|---|
-| **HTML（`.html` / `.htm`）** | 限高 `280px` 沙箱 `<iframe sandbox="allow-scripts">` 实时渲染，顶栏自带 **Preview / Source** 切换、**Expand** 与下载（`IntersectionObserver` 懒加载）。 | 全高（`72vh`）沙箱实时预览 + **Preview / Source** 切换。 |
-| **SVG 与图片（`.svg` / `.png` / `.jpg` / `.gif` / `.webp`）** | 按自然比例居中内嵌展示（限高 `260px`）+ **Expand** 与下载。 | 居中留白大图预览（限高 `70vh`），完整展示 `image/svg+xml` 等 MIME 信息。 |
-| **JSON（`.json`）** | 紧凑单行卡片（显示 `目录 · 大小`、**Preview**、**Download**）。 | 自动 2 空格缩进美化渲染。 |
-| **Markdown（`.md`）** | 紧凑单行卡片。 | 完整排版 Markdown 渲染。 |
-| **PDF / 音视频 / 纯文本** | 紧凑单行卡片。 | 内嵌 PDF 浏览、原生音视频播放器或等宽文本预览（预览上限 256 KB，下载获取完整字节）。 |
+| `artifacts://` | `artifacts://reviews/delivery-gate-report.html` | 落盘并经 SHA-256 校验的带类型产物（支持 `#L1-L40` 行区间）。 |
+| `requirements://` | `requirements://req_demo_idempotency` | 事项（目标、约束、验收标准及关联运行记录）。 |
+| `workflows://` | `workflows://nightly-quality-gate` 或 `.../runs/<execId>` | 工作流 DAG 定义或某次具体执行记录。 |
+| `wiki://` | `wiki://decisions/idempotency-keys.md#overview` | Git 共享 Wiki 页面（支持小节锚点）。 |
+| `projects://` | `projects://<projectId>`（可附 `/branch/...` 或 `/path/...`） | 已注册 Git 项目、分支或仓内文件路径。 |
+| `chats://` | `chats://<conversationId>`（支持 `#seq=12-18`） | 历史会话或指定账本序号片段。 |
+| `agents://` | `agents://default` | 团队成员配置（PA 或 Worker）。 |
 
-> **安全隔离**：HTML 预览严格使用 `sandbox="allow-scripts"` 且**不授予 `allow-same-origin`**，让交互脚本运行在隔离的透明源中，无法读取控制台 Cookie 或 DOM。
+正文里所有合法的领域 URI 都会自动剥离冗长协议前缀，渲染为**紧凑可点击的行内胶囊（Chip）**（悬停保留完整 URI）。点击任意胶囊即可在右侧 **Inspector / Cite 预览抽屉**中即时查看内容，不打断当前阅读流。
 
-## 产物画廊（`/artifacts`）
+## 对话内嵌实时视觉预览
 
-进入 **Work → Artifacts** 统一检索和管理全工作区产物：
+由 `artifact_upload` 生成的交付物（以及对话中粘贴持久化为产物的截图）会直接展示在对应回复下方：
 
-- 支持按分类（**All** / **Documents** / **Changes** / **Visual** / **Other**）、目录与文件名关键字筛选。
-- 点击 **Upload** 手动上传本地文件，供对话或 Workflow 节点消费。
-- 每份产物都保留完整溯源（产出成员、Run、会话、事项）以及 SHA-256 核验状态。
+| 文件类型 | 对话时间线展示 | Inspector 抽屉展示 |
+|---|---|---|
+| **HTML（`.html` / `.htm`）** | 限高 `280px` 沙箱 `<iframe sandbox="allow-scripts">`，自带行内 **Preview / Source** 切换、**Expand** 与 **Download**（基于 `IntersectionObserver` 懒加载）。 | `72vh` 全高沙箱预览 + **Preview / Source** 源码切换。 |
+| **SVG 与图片（`.svg` / `.png` / `.jpg` / `.gif` / `.webp`）** | 居中按自然比例渲染（`max-h: 260px`），附 **Expand** 与 **Download**。 | 带留白的大图预览（`max-h: 70vh`）与完整 MIME 元信息。 |
+| **JSON（`.json`）** | 紧凑文件卡（目录 · 大小、**Preview**、**Download**）。 | 自动 2 空格格式化高亮展示。 |
+| **Markdown（`.md`）** | 紧凑文件卡。 | 完整排版渲染视图。 |
+| **PDF / 音频 / 视频 / 纯文本** | 紧凑文件卡。 | 内嵌 PDF 阅读框、HTML5 音视频控件或等宽文本阅读器（预览上限 256 KB，下载为完整原文件）。 |
+
+> **安全隔离**：HTML 预览严格使用 `sandbox="allow-scripts"` 且**不开启** `allow-same-origin`，脚本运行在独立 null 源中，无法读取控制台 Cookie 或宿主 DOM。
+
+## 产物证据库（`/artifacts`）
+
+进入 **Work → Artifacts** 浏览全工作区沉淀的所有产物：
+
+- 按类型（**All** / **Documents** / **Changes** / **Visual** / **Other**）、目录或关键字过滤。
+- 点击 **Upload** 手动上传本地文件供会话或 Workflow 引用。
+- 查看完整溯源信息（产出成员、Run、会话、事项）与 SHA-256 完整性校验结果（`GET /api/artifacts/verify`）。

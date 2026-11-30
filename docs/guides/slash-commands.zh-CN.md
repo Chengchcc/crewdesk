@@ -1,49 +1,52 @@
 ---
-title: 斜杠命令与技能速查
-description: 完整速查表：6 个内置会话斜杠命令（/clear、/compact、/stop、/title、/export、/help）与 10 个按角色分流的内置 Skill。
+title: 斜杠命令与技能
+description: 内置会话斜杠命令（/clear、/compact、/stop、/title、/export、/help）、全部 11 个按角色分流的斜杠技能与 PA 诊断/评测工具完整参考。
 ---
 
-# 斜杠命令与技能速查
+# 斜杠命令与技能
 
 > **语言：** [English](./slash-commands.md) · **简体中文**
 
-在输入框开头输入 `/` 或点击底部 **/ Commands** 即可打开命令面板，包含 **内置会话命令** 与 **按角色分流的渐进式技能（Skills）** 两类。
+在输入框开头输入 `/` 或点击 **/ Commands** 即可唤起命令面板。CrewDesk 将**客户端即时会话命令**与基于 Product MCP 的 **11 个按角色分流渐进式技能**统一收口在同一入口。
 
 ## 内置会话命令
 
-内置命令由控制台直接执行（除压缩外不消耗常规对话轮次）：
+这些命令直接作用于当前会话（除 `/compact` 外不额外消耗模型推理轮次）：
 
-| 命令 | 参数 | 作用 |
+| 命令 | 参数 | 说明 |
 |---|---|---|
-| `/clear` | 无 | 清空 Agent 工作记忆，但保留界面可见的聊天历史。 |
-| `/compact` | 无 | 汇总压缩较早的历史消息，释放长会话上下文窗口。 |
-| `/stop` | 无 | 中止当前运行中的 Agent（空闲状态下本地提示，不发无效请求）。 |
-| `/title <新标题>` | 必填 | 立即修改当前会话在顶栏与左侧列表中的标题。 |
-| `/export` | 无 | 将当前完整对话导出为 `.md` 文件下载到本地。 |
-| `/help` | 无 | 弹出全部内置命令速查提示。 |
+| `/clear` | 无 | 清空当前 Agent 的工作记忆，同时保留界面可见的历史对话记录。 |
+| `/compact` | 无 | 将较早轮次压缩为摘要，释放长会话的上下文窗口。 |
+| `/stop` | 无 | 中止正在运行中的 Agent 轮次（空闲时仅弹出本地提示，不发多余请求）。 |
+| `/title <标题>` | 必填 | 立即更新当前会话标题并同步刷新左侧会话列表。 |
+| `/export` | 无 | 将完整会话导出为可下载的 `.md` Markdown 文件。 |
+| `/help` | 无 | 弹出所有内置会话命令的速查提示。 |
 
-## 按角色分流的内置斜杠技能
+## 按角色分流的斜杠技能（11 个内置技能）
 
-内置技能位于 `skills/`，在 `SKILL.md` frontmatter 中声明 `roles: front`（PA）或 `roles: worker`。面板只会列出当前会话角色有权调用的技能。
+内置技能位于仓库 `skills/` 目录，通过 `SKILL.md` frontmatter 中的 `roles: front`（PA）或 `roles: worker` 声明可见范围。命令面板只展示当前会话角色被授权调用的技能。
 
 ### PA 控制面技能（`roles: front`）
 
-| 斜杠技能 | 背后调用的 Product MCP 工具 | 典型用法 |
+| 斜杠技能 | 调用的 Product MCP 工具 | 典型场景 |
 |---|---|---|
-| `/member_manage` | `team_list`、`agent_read`、`agent_write`、`agent_create` | 查看团队花名册，提议新增成员或修改引擎、模型、角色与写路径权限。 |
-| `/project_manage` | `project_list`、`project_detail`、`project_propose`、`project_attach` | 注册或编辑 Git 项目，经人工确认给 Worker 绑定或解绑仓库。 |
-| `/requirement_memory` | `requirement_track`、`requirement_query` | 跨会话创建、更新与召回事项（Requirement）。 |
-| `/team_dispatch` | `dispatch`、`steer_worker`、`cancel_worker`、`answer_worker_request`、`ask_question`、`todo_write`、`artifact_*`、`history_*` | 拆解多步计划、派发或中途纠偏/中止 Worker、凭证据回复阻塞并查看产物。 |
-| `/wiki_manage` | `wiki_query`、`wiki_read`、`wiki_create`、`wiki_patch`、`wiki_lint`、`wiki_source_add` | 检索、沉淀来源引用、带 CAS 版本号更新并巡检共享 Git Wiki。 |
-| `/reminder_manage` | `remind_me`、`reminder_list`、`reminder_cancel` | 在当前会话内创建、查看或取消一次性与 UTC cron 周期提醒。 |
-| `/workflow_design` | `workflow_read`、`workflow_write` | 生成并强校验 `*.workflow.json` 节点图并送进可视化编辑器（PA 与 Worker 均可用）。 |
+| `/member_manage` | `team_list`、`agent_read`、`agent_write`、`agent_create`、`model_list` | 查看花名册，提议新增或修改成员的引擎、模型、角色与写路径权限。 |
+| `/project_manage` | `project_list`、`project_detail`、`project_propose`、`project_attach` | 注册或编辑 Git 项目，提议将仓库绑定到对应 Worker。 |
+| `/requirement_memory` | `requirement_track`、`requirement_query` | 跨会话创建、更新与召回已追踪的事项（Requirement）。 |
+| `/team_dispatch` | `dispatch`、`steer_worker`、`cancel_worker`、`answer_worker_request`、`ask_question`、`resource_read`、`artifact_*`、`history_*` | 拆解多步任务、派单或中途纠偏 Worker、凭 Wiki 回复阻塞并读取 7 类领域资源 URI。 |
+| `/wiki_manage` | `wiki_query`、`wiki_read`、`wiki_create`、`wiki_patch`、`wiki_lint`、`wiki_source_add` | 检索、按来源引用沉淀、带 CAS 版本号安全更新并巡检共享 Git Wiki。 |
+| `/reminder_manage` | `remind_me`、`reminder_list`、`reminder_cancel` | 在会话内安排、查询或取消一次性提醒与 UTC cron 周期巡检。 |
+| `/workflow_design` | `workflow_read`、`workflow_save`、`workflow_run` | 起草并强校验 `*.workflow.json` 节点图，以提案送入可视化编辑器（PA 与 Worker 均可用）。 |
+| `/skills_about` | `skill_load`、`${SKILL_DIR}` 渐进式索引 | 查看两阶段渐进式技能发现机制与配套脚本加载规则（PA 与 Worker 均可用）。 |
+
+> **AI-Native 诊断与评测工具**：除斜杠技能外，PA 还可按需直接调用 `run_diagnose`、`eval_list`、`eval_inspect`、`eval_run`、`eval_diff`、`eval_case_add` 与 `eval_auto_tune`，用自然语言驱动异常排障、回归评测与 Auto-Tune 调优（详见 [可观测性、回归评测与 Auto-Tune](./observability.zh-CN.md)）。
 
 ### Worker 执行面技能（`roles: worker`）
 
-| 斜杠技能 | 能力与工具 | 典型用法 |
+| 斜杠技能 | 工具与能力 | 典型场景 |
 |---|---|---|
-| `/worker_delivery` | `report`、`handback`、`project_push`、`artifact_upload`、`todo_write` | 按核验标准汇报进展、退回越界任务、安全推回 `agent/<runId>` 与产物。 |
-| `/agent_doctor` | 工作区记忆 + 账本对照检查 | 给“失忆/跑偏”的队友做体检并提出定向修复建议（不擅改对方记忆）。 |
-| `/agent_fanout` | `task`（最多 64 项 / 8 并发）、`workflow_run` | 发起批量子 Agent 并行审计/迁移/调研，或在沙箱 VM 跑修到通过的编排脚本。 |
+| `/worker_delivery` | `report`、`handback`、`project_push`、`artifact_upload`、`todo_write` | 附带核验依据汇报进展、退回越界任务、安全推送 `agent/<runId>` 并上传产物。 |
+| `/agent_doctor` | 工作区记忆 + 权威账本比对 | 对“跑偏/失忆”的队友做体检并给出定向修复建议，不擅自改动对方文件。 |
+| `/agent_fanout` | `task`（最多 64 项 / 8 并发）、`workflow_run` | 发起批量子 Agent 并行审计、迁移、多源调研或沙箱编排脚本。 |
 
-了解渐进加载机制与安装自定义技能包，见 [技能包与 `SOUL.md`](./skills.zh-CN.md)。
+关于两阶段渐进式加载原理与自定义技能包安装，详见 [技能包与 `SOUL.md`](./skills.zh-CN.md)。

@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CrewDesk — Self-Hosted AI Engineering Team</title>
+    <title>CrewDesk — AI-Native Engineering Team &amp; Attention Console</title>
     <meta
       name="description"
-      content="Run a self-hosted AI engineering team on Bun + SQLite: one Personal Assistant, specialist coding agents across 4 harnesses (oma, Claude Code, pi, omp), git-backed Wiki, and Web + Lark sync."
+      content="Self-hosted AI-native engineering team built for human attention management on Bun + SQLite: PA front desk, 4 coding harnesses (oma, Claude Code, pi, omp), live previews, rewind/replay eval flywheel, and Web + Lark sync."
     />
-    <meta property="og:title" content="CrewDesk — Self-Hosted AI Engineering Team" />
+    <meta property="og:title" content="CrewDesk — AI-Native Engineering Team &amp; Attention Console" />
     <meta
       property="og:description"
-      content="One Super Assistant at the front desk, specialist coding agents in isolated git workshops across 4 harnesses — zero external database infrastructure."
+      content="Guard your attention at the front desk while an AI-native engineering team builds, reviews, evaluates, and compounds knowledge in isolated workshops."
     />
     <meta
       property="og:image"
@@ -36,6 +36,7 @@
         </a>
 
         <nav class="nav-links" aria-label="Primary">
+          <a href="#pillars" data-i18n="nav.pillars">Product Model</a>
           <a href="#team-model" data-i18n="nav.model">Team Model</a>
           <a href="#showcase" data-i18n="nav.showcase">Showcase</a>
           <a href="#skills" data-i18n="nav.skills">Skills &amp; MCP</a>
@@ -74,18 +75,22 @@
           <div class="hero-copy">
             <div class="kicker-pill">
               <span class="pulse-dot" aria-hidden="true"></span>
-              <span data-i18n="hero.kicker">SELF-HOSTED AI ENGINEERING TEAM · BUN + SQLITE</span>
+              <span data-i18n="hero.kicker"
+                >AI-NATIVE ENGINEERING TEAM · ATTENTION MANAGEMENT · BUN + SQLITE</span
+              >
             </div>
 
             <h1 class="hero-title" data-i18n="hero.title">
-              One Assistant at the Front Desk.<br />Specialist Agents in the Workshop.
+              Guard Your Attention at the Front Desk.<br />Run an AI-Native Team in the Workshop.
             </h1>
 
             <p class="hero-lead" data-i18n="hero.lead">
-              Most coding agents live in an isolated terminal tab. CrewDesk turns them into a
-              coordinated, auditable team on a single Bun + SQLite stack — mixing
+              Stop babysitting isolated terminal tabs or scanning raw agent logs. CrewDesk pairs a
+              <strong>Personal Assistant</strong> that triages blockers and surfaces only
+              high-leverage decisions with an <strong>AI-native engineering loop</strong> — mixing
               <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP
-              rail, with tracked Requirements, a git-backed Wiki, and real-time Web + Lark sync.
+              rail, with <code>@ Cite</code> live previews, Rewind/Replay knob-tuning, and
+              Auto-Tune eval regression gates.
             </p>
 
             <div class="install-bar" role="region" aria-label="Install command">
@@ -165,13 +170,13 @@
                 >
               </div>
               <div class="metric">
-                <span class="metric-num">1</span>
-                <span class="metric-label" data-i18n="metric.sqlite"
-                  >SQLite Ledger · Zero Postgres or Redis</span
+                <span class="metric-num">7</span>
+                <span class="metric-label" data-i18n="metric.uris"
+                  >Domain Resource URIs (@ Cite &amp; Live Previews)</span
                 >
               </div>
               <div class="metric">
-                <span class="metric-num">10</span>
+                <span class="metric-num">11</span>
                 <span class="metric-label" data-i18n="metric.skills"
                   >Role-Scoped Slash Skills over Product MCP</span
                 >
@@ -179,10 +184,51 @@
               <div class="metric">
                 <span class="metric-num">0</span>
                 <span class="metric-label" data-i18n="metric.silent"
-                  >Silent Config Writes (Propose ≠ Save)</span
+                  >Silent Writes (Propose ≠ Save + Eval Gate)</span
                 >
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Section 0: Two Pillars — Attention Management × AI-Native Loop ── -->
+      <section class="section section-alt" id="pillars">
+        <div class="container">
+          <div class="section-head">
+            <p class="kicker" data-i18n="pillars.kicker">PRODUCT MODEL · TWO CORE PILLARS</p>
+            <h2 data-i18n="pillars.title">Attention Management Meets an AI-Native Loop</h2>
+            <p class="section-desc" data-i18n="pillars.desc">
+              Scaling from one coding agent to an engineering team breaks human attention first —
+              not token limits. CrewDesk treats operator attention as a scarce resource while
+              closing the loop from chat execution to self-improving evaluations.
+            </p>
+          </div>
+
+          <div class="two-col">
+            <article class="card pillar-card pillar-attention">
+              <div class="card-kicker" data-i18n="pillars.att.kicker">
+                PILLAR 01 · ATTENTION MANAGEMENT
+              </div>
+              <h3 data-i18n="pillars.att.title">Spend Attention Only on Irreducible Decisions</h3>
+              <p class="card-body" data-i18n="pillars.att.lead">
+                Keep noisy tool output, worker back-and-forth, and raw telemetry out of your way —
+                surface only goals, approvals, and verified deliveries.
+              </p>
+              <ul class="pillar-list" id="pillar-attention-list"></ul>
+            </article>
+
+            <article class="card pillar-card pillar-ainative">
+              <div class="card-kicker kicker-violet" data-i18n="pillars.ai.kicker">
+                PILLAR 02 · AI-NATIVE ENGINEERING LOOP
+              </div>
+              <h3 data-i18n="pillars.ai.title">Operate, Replay, Evaluate &amp; Auto-Tune in One Loop</h3>
+              <p class="card-body" data-i18n="pillars.ai.lead">
+                Every resource is addressable by URI, editable via chat proposals, replayable with
+                knob overrides, and guarded by versioned regression suites.
+              </p>
+              <ul class="pillar-list" id="pillar-ainative-list"></ul>
+            </article>
           </div>
         </div>
       </section>
@@ -406,13 +452,13 @@
 
           <div class="filter-row" role="group" aria-label="Filter skills by role">
             <button type="button" class="tab-pill active" data-skill-filter="all" data-i18n="skills.filterAll">
-              All (10)
+              All (11)
             </button>
             <button type="button" class="tab-pill" data-skill-filter="pa" data-i18n="skills.filterPa">
-              PA Control Plane (7)
+              PA Control Plane (8)
             </button>
             <button type="button" class="tab-pill" data-skill-filter="worker" data-i18n="skills.filterWorker">
-              Worker Execution (4)
+              Worker Execution (5)
             </button>
           </div>
 
