@@ -60,3 +60,6 @@ scripts/*.report.json
 # Local lark-cli credentials/config (must never be committed)
 .lark-cli/
 .local/
+
+# Built static website output (scripts/build-site.ts)
+_site/

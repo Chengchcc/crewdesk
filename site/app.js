@@ -10,6 +10,7 @@
       "nav.skills": "Skills & MCP",
       "nav.architecture": "Architecture",
       "nav.quickstart": "Quick Start",
+      "nav.docs": "Docs",
       "btn.copy": "Copy",
       "btn.copied": "Copied ✓",
       "btn.expand": "Expand ↗",
@@ -19,7 +20,7 @@
         "Most coding agents live in an isolated terminal tab. CrewDesk turns them into a coordinated, auditable team on a single Bun + SQLite stack — mixing <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP rail, with tracked Requirements, a git-backed Wiki, and real-time Web + Lark sync.",
       "hero.ctaStart": "Quick Start",
       "hero.ctaDemo": "Watch HD Walkthrough",
-      "hero.ctaDocs": "Architecture Wiki ↗",
+      "hero.ctaDocs": "User Guide →",
       "hero.windowTitle":
         "crewdesk — Today · Chat · Requirements · 4-Harness Team · Workflow DAG · Git Wiki",
       "hero.playMp4": "▶ HD MP4",
@@ -123,6 +124,7 @@
       "nav.skills": "Skills 与 MCP",
       "nav.architecture": "架构与安全",
       "nav.quickstart": "快速开始",
+      "nav.docs": "使用文档",
       "btn.copy": "复制",
       "btn.copied": "已复制 ✓",
       "btn.expand": "放大查看 ↗",
@@ -132,7 +134,7 @@
         "大多数 Coding Agent 困在各自的终端标签页里。CrewDesk 用单机 Bun + SQLite 技术栈，把 <code>oma</code>、Claude Code、<code>pi</code>、<code>omp</code> 四个引擎统一接入一条 ACP 协议轨，配合事项追踪、Git 共享 Wiki 与 Web / 飞书实时同步，无需外部数据库与消息队列。",
       "hero.ctaStart": "两分钟启动",
       "hero.ctaDemo": "观看高清主流程演示",
-      "hero.ctaDocs": "架构 Wiki ↗",
+      "hero.ctaDocs": "使用指南 →",
       "hero.windowTitle":
         "crewdesk — Today · 对话与产物 · 事项追踪 · 四引擎团队 · Workflow DAG · Git Wiki",
       "hero.playMp4": "▶ 播放高清 MP4",
@@ -509,6 +511,10 @@
 
     for (const btn of document.querySelectorAll("[data-lang-btn]")) {
       btn.setAttribute("aria-pressed", String(btn.getAttribute("data-lang-btn") === lang));
+    }
+
+    for (const link of document.querySelectorAll("[data-docs-link]")) {
+      link.setAttribute("href", lang === "zh" ? "./docs/zh/" : "./docs/");
     }
 
     renderFlowStep(activeStep);

@@ -5,7 +5,10 @@ on:
     branches: ["master"]
     paths:
       - "site/**"
+      - "docs/guides/**"
+      - "docs/architecture/design-philosophy*.md"
       - "docs/screenshots/**"
+      - "scripts/build-site.ts"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -25,13 +28,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Assemble static site
-        run: |
-          rm -rf _site
-          mkdir -p _site/screenshots
-          cp -r site/. _site/
-          cp -r docs/screenshots/. _site/screenshots/
-          touch _site/.nojekyll
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Build static site and Markdown docs
+        run: bun run scripts/build-site.ts
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

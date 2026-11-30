@@ -4,8 +4,9 @@
 
 **自托管的 AI 工程团队工作台：一个超级助理统筹多位专职 Agent，统一接入 `oma` / Claude Code / `pi` / `omp` 四种引擎，共享 Git Wiki 与 Web / 飞书实时同步。**
 
-[English](README.md) · **简体中文**
+[English](README.md) · **简体中文** · [官方网站](https://chengchcc.github.io/crewdesk/?lang=zh) · [使用文档](https://chengchcc.github.io/crewdesk/docs/zh/)
 
+[![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-crewdesk-203b30?style=flat-square&labelColor=101214&color=b4f1d1)](https://chengchcc.github.io/crewdesk/?lang=zh)
 [![Bun](https://img.shields.io/badge/runtime-Bun-14151a?style=flat-square&logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Next.js](https://img.shields.io/badge/web-Next.js_15-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
@@ -332,6 +333,7 @@ bun run quality:mutate  # 按需变异测试探针
 
 | 文档 | 内容 |
 |---|---|
+| [官方网站与使用指南](https://chengchcc.github.io/crewdesk/docs/zh/) | 产品介绍与端到端使用手册（源码位于 [`docs/guides/user-guide.zh-CN.md`](docs/guides/user-guide.zh-CN.md)） |
 | [项目 Wiki](docs/README.md) | 架构现状、ADR 决策记录、开发指南与路线图 |
 | [架构总览](docs/architecture/system-overview.md) | 唯一执行链、模块所有权与核心不变量 |
 | [设计哲学](docs/architecture/design-philosophy.md) | 指导本仓库架构决策的八条原则 |

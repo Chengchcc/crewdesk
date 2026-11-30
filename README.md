@@ -4,8 +4,9 @@
 
 **Run a self-hosted AI engineering team — one Super Assistant, specialist coding agents across 4 harnesses (`oma` · Claude Code · `pi` · `omp`), a git-backed Wiki, and real-time Web + Lark sync.**
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md) · [Website](https://chengchcc.github.io/crewdesk/) · [User Guide](https://chengchcc.github.io/crewdesk/docs/)
 
+[![Website](https://img.shields.io/badge/website-crewdesk-203b30?style=flat-square&labelColor=101214&color=b4f1d1)](https://chengchcc.github.io/crewdesk/)
 [![Bun](https://img.shields.io/badge/runtime-Bun-14151a?style=flat-square&logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Next.js](https://img.shields.io/badge/web-Next.js_15-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
@@ -332,6 +333,7 @@ bun run quality:mutate  # On-demand mutation testing probe
 
 | Document | Contents |
 |---|---|
+| [Website & User Guide](https://chengchcc.github.io/crewdesk/docs/) | Product overview and end-to-end usage guide (also in [`docs/guides/user-guide.md`](docs/guides/user-guide.md)) |
 | [Project Wiki](docs/README.md) | Current-state architecture, ADRs, guides, and roadmap |
 | [System Overview](docs/architecture/system-overview.md) | Execution pipeline, ownership boundaries, and invariants |
 | [Design Philosophy](docs/architecture/design-philosophy.md) | 8 architectural principles behind the codebase |
