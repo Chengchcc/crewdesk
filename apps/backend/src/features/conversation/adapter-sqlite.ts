@@ -1,7 +1,19 @@
 import type { Database } from "bun:sqlite";
 import { needleSegments } from "@chengchenccc/embedding";
 import { deserializeLedgerContent, extractText } from "@chengchenccc/message";
-import { and, desc, eq, gt, inArray, isNotNull, like, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import * as schema from "../../infra/db/schema.js";
 import { ConflictError } from "../../infra/domain-errors.js";
@@ -121,6 +133,18 @@ export function sqliteConversationAdapter(db: Database): ConversationPort {
         .limit(1)
         .get();
       return row !== undefined;
+    },
+
+    setConversationProject(conversationId: string, projectId: string): void {
+      d.update(schema.conversation)
+        .set({ projectId })
+        .where(
+          and(
+            eq(schema.conversation.conversationId, conversationId),
+            isNull(schema.conversation.projectId),
+          ),
+        )
+        .run();
     },
 
     listConversations(): ConversationSummary[] {

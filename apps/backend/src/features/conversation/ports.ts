@@ -63,6 +63,9 @@ export interface ConversationPort {
   listConversations(): ConversationSummary[];
   /** C2: any conversation bound to this project (delete guard). */
   hasProjectBinding?(projectId: string): boolean;
+  /** Backfill a room's `project_id` if currently unset (e.g. when a requirement
+   *  created in the room is later bound to a newly-adopted project). */
+  setConversationProject?(conversationId: string, projectId: string): void;
   listConversationsByAgent(agentId: string): ConversationSummary[];
   /** ADR 0070: the rooms this one dispatched into, oldest first. */
   listChildConversations?(parentConversationId: string): ConversationRow[];

@@ -1313,6 +1313,9 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
         originConversationId: run.conversationId,
         createdByAgentId: run.agentId,
       });
+      if (typeof projectId === "string") {
+        conversationPort.setConversationProject?.(run.conversationId, projectId);
+      }
       return { content: JSON.stringify(row) };
     }
     const projectId = resolveProjectRef(args.project);
@@ -1339,6 +1342,9 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
         ? { acceptanceCriteria: optStr(args.acceptance_criteria) }
         : {}),
     });
+    if (typeof projectId === "string") {
+      conversationPort.setConversationProject?.(run.conversationId, projectId);
+    }
     return { content: JSON.stringify(row) };
   }
 

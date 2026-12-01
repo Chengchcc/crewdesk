@@ -396,6 +396,10 @@ export function ConversationCanvas({
     api.cancelAgentRun(currentRunId).then(() => toast.success(t("Stopped")));
   }, [currentRunId]);
 
+  const currentRequirementProjectId =
+    sessionRequirements.find((req) => req.requirementId === currentRequirementId)?.projectId ??
+    sessionRequirements.find((req) => req.projectId)?.projectId ??
+    null;
   const roomProjectId =
     (titleRow?.projectId ??
       (snapshot !== null &&
@@ -404,7 +408,8 @@ export function ConversationCanvas({
       typeof snapshot.projectId === "string" &&
       snapshot.projectId !== ""
         ? snapshot.projectId
-        : null)) ||
+        : null) ??
+      currentRequirementProjectId) ||
     null;
   const projectById = new Map(
     (projectsData?.projects ?? []).map((p) => [p.projectId, p.name] as const),

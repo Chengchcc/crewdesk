@@ -485,19 +485,38 @@ export function readDispatcherPlan(db: Database, dispatcherConversationId: strin
 
 /** Extract `artifacts://` URLs uploaded by a run from the product_tool_call ledger. */
 export function readRunArtifactUrls(db: Database, runId: string): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  // Primary source: `artifact` table (written directly by `artifact_upload`).
+  try {
+    const artifactRows = db
+      .query("SELECT url FROM artifact WHERE run_id = ? ORDER BY created_at ASC")
+      .all(runId) as Array<{ url: string | null }>;
+    for (const row of artifactRows) {
+      if (typeof row.url === "string" && row.url.startsWith("artifacts://") && !seen.has(row.url)) {
+        seen.add(row.url);
+        urls.push(row.url);
+      }
+    }
+  } catch {
+    /* in-memory tests without artifact table fall through to product_tool_call */
+  }
+  // Legacy / fallback source: `product_tool_call` records if present.
   const rows = db
     .query(
       "SELECT result FROM product_tool_call WHERE run_id = ? AND tool_name = 'artifact_upload'",
     )
     .all(runId) as Array<{ result: string | null }>;
-  const urls: string[] = [];
   for (const row of rows) {
     if (row.result === null) continue;
     try {
       const parsed: unknown = JSON.parse(row.result);
       if (typeof parsed === "object" && parsed !== null && "url" in parsed) {
         const url = parsed.url;
-        if (typeof url === "string" && url.startsWith("artifacts://")) urls.push(url);
+        if (typeof url === "string" && url.startsWith("artifacts://") && !seen.has(url)) {
+          seen.add(url);
+          urls.push(url);
+        }
       }
     } catch {
       /* a malformed row is skipped, never fatal */

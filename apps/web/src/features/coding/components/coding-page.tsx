@@ -13,6 +13,7 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page";
@@ -87,9 +88,7 @@ interface Landing {
   tabHint: string | null;
 }
 
-function readLanding(): Landing {
-  if (typeof window === "undefined") return { entry: null, tabHint: null };
-  const params = new URLSearchParams(window.location.search);
+function parseLanding(params: { get(name: string): string | null }): Landing {
   const tabHint = params.get("t");
   const agentId = params.get("agent");
   const project = params.get("project");
@@ -217,7 +216,12 @@ export function CodingPage() {
   const agentsQuery = useAgentList();
   const projectsQuery = useProjectList();
   const conversationsQuery = useAllConversations();
-  const [landing] = useState(readLanding);
+  const searchParams = useSearchParams();
+  // Read initial intent via Next.js `useSearchParams()` (works on BOTH SSR and
+  // client hydration, avoiding the `typeof window === "undefined"` drop that
+  // caused `/coding?locate=1&requirement=...` to fall back to localStorage's
+  // last workspace). Frozen in state so `history.replaceState` never overwrites it.
+  const [landing] = useState(() => parseLanding(searchParams));
   const [contextFilter, setContextFilter] = useState<{
     conversationId: string | null;
     requirementId: string | null;
@@ -451,6 +455,7 @@ export function CodingPage() {
 
   // Keep the URL in sync WITHOUT erasing dual-view context params (ADR 0083 D5).
   useEffect(() => {
+    if (miss !== null) return;
     const url = buildCodingUrl({
       terminalId: active?.terminalId ?? null,
       requirementId: contextFilter.requirementId ?? activeWorkspace?.requirementId ?? null,
@@ -459,6 +464,7 @@ export function CodingPage() {
     });
     window.history.replaceState(null, "", url);
   }, [
+    miss,
     active?.terminalId,
     contextFilter.requirementId,
     contextFilter.conversationId,
@@ -653,15 +659,21 @@ export function CodingPage() {
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button
-            onClick={() =>
+            onClick={() => {
+              const reqProjectId = isRequirementDetail(reqDetail.data)
+                ? (reqDetail.data.requirement.projectId ?? undefined)
+                : undefined;
               openNew({
                 agentId: entry.agentId ?? activeWorkspace?.defaultAgentId,
-                projectId: entry.projectId === null ? activeWorkspace?.projectId : entry.projectId,
+                projectId:
+                  entry.projectId === null
+                    ? (activeWorkspace?.projectId ?? reqProjectId)
+                    : entry.projectId,
                 workspaceId: activeWorkspace?.workspaceId,
                 conversationId: entry.conversationId ?? undefined,
                 requirementId: entry.requirementId ?? undefined,
-              })
-            }
+              });
+            }}
           >
             {t("Create terminal")}
           </Button>

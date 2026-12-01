@@ -167,6 +167,17 @@ describe("readDispatcherPlan & readRunArtifactUrls", () => {
 
       expect(readRunArtifactUrls(db, "run-1")).toEqual(["artifacts://reports/a.md"]);
       expect(readRunArtifactUrls(db, "run-empty")).toEqual([]);
+      // Primary source: artifact table rows written directly by artifact_upload.
+      db.query(
+        `INSERT INTO artifact (
+           url, folder, filename, size, mime_type, encoding, sha256,
+           run_id, conversation_id, created_at, updated_at
+         ) VALUES (?, 'ai-novel', 'ch1.md', 100, 'text/markdown', 'utf8', 'abc', ?, 'conv-1', 10, 10)`,
+      ).run("artifacts://ai-novel/ch1.md", "run-1");
+      expect(readRunArtifactUrls(db, "run-1")).toEqual([
+        "artifacts://ai-novel/ch1.md",
+        "artifacts://reports/a.md",
+      ]);
     } finally {
       db.close();
     }
