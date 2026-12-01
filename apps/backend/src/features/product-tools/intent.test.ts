@@ -356,4 +356,30 @@ describe("ADR 0076 H3: the brief names the worker's own directory", () => {
     expect(framed).toContain('object="auth &quot;login&quot; &lt;v2&gt;"');
     expect(framed).toContain("&lt;/original_request&gt;");
   });
+
+  test("verb=write accepts deliverable=change so project writing lands in the worktree", () => {
+    const parsed = parseBrief({
+      verb: "write",
+      deliverable: "change",
+      object: "第 1 章正文",
+      objectKind: "doc",
+      slots: {},
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(missingSlots(parsed.brief)).toEqual([]);
+    const framed = frameBrief({
+      fromAgentId: "default",
+      brief: parsed.brief,
+      instruction: "把第 1 章正文写入 chapters/vol1-ch01.md",
+      workspace: {
+        root: "/data/agents/author",
+        worktree: "/data/workspaces/req-1/ai-novel",
+      },
+    });
+    expect(framed).toContain('verb="write" deliverable="change"');
+    expect(framed).toContain("项目工作副本：/data/workspaces/req-1/ai-novel");
+    expect(framed).toContain("project_push");
+    expect(framed).toContain("代码、文档、章节等");
+  });
 });

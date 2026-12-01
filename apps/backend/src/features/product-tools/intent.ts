@@ -38,7 +38,7 @@ const ALLOWED_DELIVERABLES: Record<Verb, readonly Deliverable[]> = {
   build: ["change"],
   review: ["report"],
   investigate: ["report"],
-  write: ["report"],
+  write: ["change", "report"],
   operate: ["state-change"],
   answer: ["answer"],
 };
@@ -264,7 +264,7 @@ export function frameBrief(input: {
       ...(workspace.worktree !== undefined
         ? [
             `项目工作副本：${workspace.worktree}（你的改动落在这里）`,
-            "所有代码改动和写入都必须落在项目工作副本目录内；brief 里出现的其它绝对路径是【人的】路径，不是你该写的地方。",
+            "所有项目文件改动和写入（代码、文档、章节等）都必须落在项目工作副本目录内；brief 里出现的其它绝对路径是【人的】路径，不是你该写的地方。",
           ]
         : [
             "所有写入都必须在这个目录内；brief 里出现的其它绝对路径是【人的】路径，不是你该写的地方。",
@@ -282,7 +282,7 @@ export function frameBrief(input: {
   } else if (brief.deliverable === "change") {
     lines.push(
       "<delivery>",
-      "代码改动在工作副本中完成后，验证结果并用 project_push 推送到 agent/<runId> 分支；若有补充文档/报告成品，可用 artifact_upload 上传并附上 artifacts:// 路径。",
+      "项目文件改动（代码、文档、章节等）直接落在项目工作副本中，验证结果后用 project_push 提交并推送到 agent/<runId> 分支，并在最终回答里写明新增/修改的相对路径；仅对独立评审单或临时报告使用 artifact_upload。",
       "</delivery>",
     );
   } else if (brief.deliverable === "state-change") {

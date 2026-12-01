@@ -336,7 +336,8 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
         deliverable: {
           type: "string",
           enum: ["answer", "change", "report", "state-change"],
-          description: "What the human gets back.",
+          description:
+            'What the human gets back. Use "change" when files belong in the bound project repo (code, chapters, outlines, specs, docs — including verb="write"); use "report" only for standalone/ephemeral documents or review notes uploaded as artifacts://.',
         },
         object: { type: "string", description: "What the work acts on, in the requester's words." },
         objectKind: { type: "string", enum: ["code", "doc", "service", "data", "other"] },
