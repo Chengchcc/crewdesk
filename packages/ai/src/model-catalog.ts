@@ -403,6 +403,17 @@ export const BUILTIN_CATALOG: CatalogSpec = {
           thinking: { mode: "effort", efforts: ["off", "high"], defaultLevel: "off" },
           compat: { thinkingFormat: "zai", maxTokensField: "max_tokens" },
         },
+        {
+          id: "glm-5.4",
+          name: "GLM-5.4",
+          reasoning: true,
+          input: ["text", "image"],
+          contextWindow: 1000000,
+          maxTokens: 131072,
+          cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+          thinking: { mode: "effort", efforts: ["off", "high"], defaultLevel: "off" },
+          compat: { thinkingFormat: "zai", maxTokensField: "max_tokens" },
+        },
       ],
     },
     // ── Groq — fast inference, auto-activates with GROQ_API_KEY ──

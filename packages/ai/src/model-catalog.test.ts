@@ -202,6 +202,7 @@ describe("the Z.AI provider is the GLM Coding Plan, not the PAYG API", () => {
         "glm-5.3",
         "glm-5.3-flash",
         "glm-5.3-flashx",
+        "glm-5.4",
       ].sort(),
     );
   });
