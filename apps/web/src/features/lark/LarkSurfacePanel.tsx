@@ -73,6 +73,7 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
   const [accessMode, setAccessMode] = useState<"everyone" | "selected" | "nobody">("nobody");
   const [sendersText, setSendersText] = useState("");
   const [groupPolicy, setGroupPolicy] = useState<"disabled" | "open" | "allowlist">("disabled");
+  const [replyMode, setReplyMode] = useState<"direct" | "thread">("direct");
   const [requireMention, setRequireMention] = useState(true);
   const [respondAll, setRespondAll] = useState(false);
   // ADR 0067: the host Lark cards link to. Deployment fact, so it lives here.
@@ -89,6 +90,11 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
   // policy default (an open chat does not need a mention).
   const [chatMention, setChatMention] = useState<
     Record<string, "inherit" | "required" | "optional">
+  >({});
+  // Per-chat reply mode override for plain groups: "inherit" follows the agent's
+  // replyMode default ("direct" = cards directly in chat, "thread" = reply in thread).
+  const [chatReplyMode, setChatReplyMode] = useState<
+    Record<string, "inherit" | "direct" | "thread">
   >({});
   const [savingChats, setSavingChats] = useState(false);
   const [chatsSaved, setChatsSaved] = useState(false);
@@ -117,18 +123,24 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
       setSendersText(senders.join(", "));
     }
     setGroupPolicy(agent.lark?.groupPolicy ?? "disabled");
+    setReplyMode(agent.lark?.replyMode ?? "direct");
     setRequireMention(agent.lark?.requireMention ?? true);
     setRespondAll(agent.lark?.respondToMentionAll ?? false);
     setWebUrl(agent.lark?.webUrl ?? "");
     const overrides: Record<string, "open" | "allowlist" | "disabled" | "inherit"> = {};
     const mentions: Record<string, "inherit" | "required" | "optional"> = {};
+    const replyModes: Record<string, "inherit" | "direct" | "thread"> = {};
     for (const group of agent.lark?.groups ?? []) {
       overrides[group.chatId] = group.policy ?? "inherit";
       if (group.requireMention === true) mentions[group.chatId] = "required";
       else if (group.requireMention === false) mentions[group.chatId] = "optional";
+      if (group.replyMode === "direct" || group.replyMode === "thread") {
+        replyModes[group.chatId] = group.replyMode;
+      }
     }
     setChatPolicy(overrides);
     setChatMention(mentions);
+    setChatReplyMode(replyModes);
   }, [agent]);
 
   // The link, the countdown and the outcome all come from the surface view,
@@ -213,6 +225,7 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
           botDisplayName: botName,
           allowedSenders,
           groupPolicy,
+          replyMode,
           requireMention,
           respondToMentionAll: respondAll,
           webUrl: webUrl.trim(),
@@ -244,21 +257,37 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
           policy?: "open" | "allowlist" | "disabled";
           allowedSenders?: string[];
           requireMention?: boolean;
+          replyMode?: "direct" | "thread";
         }
       > = {};
-      for (const [chatId, policy] of Object.entries(chatPolicy)) {
+      const allChatIds = new Set([
+        ...Object.keys(chatPolicy),
+        ...Object.keys(chatMention),
+        ...Object.keys(chatReplyMode),
+        ...allowed.keys(),
+      ]);
+      for (const chatId of allChatIds) {
+        const policy = chatPolicy[chatId] ?? "inherit";
         const senders = allowed.get(chatId) ?? null;
         const entry: {
           policy?: "open" | "allowlist" | "disabled";
           allowedSenders?: string[];
           requireMention?: boolean;
+          replyMode?: "direct" | "thread";
         } = {};
         if (policy !== "inherit") entry.policy = policy;
         if (senders && senders.length > 0) entry.allowedSenders = senders;
         const mention = chatMention[chatId] ?? "inherit";
         if (mention === "required") entry.requireMention = true;
         if (mention === "optional") entry.requireMention = false;
-        if (entry.policy || entry.allowedSenders || entry.requireMention !== undefined) {
+        const chatReply = chatReplyMode[chatId] ?? "inherit";
+        if (chatReply === "direct" || chatReply === "thread") entry.replyMode = chatReply;
+        if (
+          entry.policy ||
+          entry.allowedSenders ||
+          entry.requireMention !== undefined ||
+          entry.replyMode !== undefined
+        ) {
           groups[chatId] = entry;
         }
       }
@@ -391,6 +420,29 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
           <Checkbox checked={respondAll} onCheckedChange={(v) => setRespondAll(v === true)} />
           Also answer @all
         </label>
+        <div className="space-y-1 pt-1">
+          <Label>Group reply mode</Label>
+          <Select
+            value={replyMode}
+            items={[
+              { value: "direct", label: "Direct cards in chat (1 chat = 1 conversation)" },
+              { value: "thread", label: "Reply in thread (1 thread = 1 conversation)" },
+            ]}
+            onValueChange={(v) => setReplyMode(v as typeof replyMode)}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="direct">Direct cards in chat (1 chat = 1 conversation)</SelectItem>
+              <SelectItem value="thread">Reply in thread (1 thread = 1 conversation)</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Applies to standard group chats. Native Feishu topic chats always reply in threads; DMs
+            always reply directly.
+          </p>
+        </div>
       </div>
 
       <div className="flex items-center gap-2">
@@ -488,6 +540,29 @@ export function LarkSurfacePanel({ agentId }: { agentId: string }) {
                     <SelectItem value="inherit">Inherit @ rule</SelectItem>
                     <SelectItem value="required">Require @</SelectItem>
                     <SelectItem value="optional">No @ needed</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={chatReplyMode[chatId] ?? "inherit"}
+                  items={[
+                    { value: "inherit", label: "Inherit reply mode" },
+                    { value: "direct", label: "Direct card" },
+                    { value: "thread", label: "In thread" },
+                  ]}
+                  onValueChange={(v) =>
+                    setChatReplyMode((prev) => ({
+                      ...prev,
+                      [chatId]: v as "inherit" | "direct" | "thread",
+                    }))
+                  }
+                >
+                  <SelectTrigger className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="inherit">Inherit reply mode</SelectItem>
+                    <SelectItem value="direct">Direct card</SelectItem>
+                    <SelectItem value="thread">In thread</SelectItem>
                   </SelectContent>
                 </Select>
               </li>

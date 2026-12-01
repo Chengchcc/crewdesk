@@ -67,8 +67,10 @@ import { imageBytesFromArtifact } from "./image-upload.js";
 import {
   authorizeChatActor,
   type LarkAccessConfig,
+  type LarkReplyMode,
   matchesAllowlist,
   normalizeGroups,
+  resolveReplyMode,
 } from "./inbound-policy.js";
 import { ingest } from "./ingest.js";
 import { ingestComment } from "./ingest-comment.js";
@@ -119,6 +121,23 @@ const args = parseArgs(process.argv.slice(2));
  *  further down the file is in its temporal dead zone at that moment
  *  (ReferenceError, live 2026-11-19). */
 let cardHost: string | null = args.webUrl ?? null;
+/** Live snapshot of the agent's Lark access/reply config (refreshed on boot,
+ *  on every inbound ingest, and on demand after 15s TTL for Web-originated
+ *  sends). Declared here to stay above all restored card/watcher paths. */
+let cachedLarkAccessConfig: LarkAccessConfig | null = null;
+let cachedLarkAccessConfigAt = 0;
+
+function replyModeForChat(chatId: string): LarkReplyMode {
+  return resolveReplyMode(cachedLarkAccessConfig, chatId);
+}
+
+async function freshReplyModeForChat(chatId: string): Promise<LarkReplyMode> {
+  if (!cachedLarkAccessConfig || Date.now() - cachedLarkAccessConfigAt > 15_000) {
+    await fetchLarkAccessConfig();
+  }
+  return replyModeForChat(chatId);
+}
+
 const state = await bootstrap(args);
 
 const profile = args.larkProfile ?? `agent:${safeAgentId(args.agentId)}`;
@@ -496,8 +515,9 @@ async function syncConversationProposals(
     const parsed = ProposalListSchema.safeParse(await res.json().catch(() => null));
     if (!parsed.success) return;
     const binding = getConversationBinding(state.db, conversationId);
-    const replyTo = binding?.topicRootMessageId ?? undefined;
-    const replyInThread = binding ? replyInThreadFor(binding.chatMode) : false;
+    const replyMode = await freshReplyModeForChat(larkChatId);
+    const replyInThread = binding ? replyInThreadFor(binding.chatMode, replyMode) : false;
+    const replyTo = replyInThread ? (binding?.topicRootMessageId ?? undefined) : undefined;
 
     for (const item of parsed.data.proposals) {
       proposalItemCache.set(item.id, item);
@@ -587,6 +607,7 @@ function ensureWatcher(
         conversationId,
         text,
         idempotencyKey,
+        replyMode: await freshReplyModeForChat(chatId),
       });
       if (!result.ok) {
         const msg = result.error ?? "unknown lark send error";
@@ -654,6 +675,7 @@ function ensureWatcher(
         chatId,
         conversationId: targetConvId,
         text,
+        replyMode: await freshReplyModeForChat(chatId),
       });
       if (!result.ok) {
         console.error(`[lark-bot] sendTextOnly failed for ${chatId}: ${result.error}`);
@@ -698,6 +720,7 @@ function ensureWatcher(
         bytes: image.bytes,
         filename,
         mediaType: image.mediaType,
+        replyMode: await freshReplyModeForChat(chatId),
       });
       if (!result.ok) throw new Error(result.error ?? "unknown lark image send error");
       console.log(`[lark-bot] image delivered into topic: ${filename} → ${result.messageId}`);
@@ -787,12 +810,13 @@ async function startRunCard(
       chatMode = await cardClient.getChatMode(larkChatId);
       if (chatMode) updateChatMode(state.db, conversationId, chatMode);
     }
-    const isDirect = chatMode === "p2p" || binding?.chatType === "p2p";
+    const replyMode = await freshReplyModeForChat(larkChatId);
+    // Reply targeting: native topic chats always use threads (ADR 0037); plain
+    // groups obey the configurable `replyMode` (default `"direct"` = cards in
+    // chat, `"thread"` = in-thread replies); DMs always stay direct (ADR 0067 D4).
+    const replyInThread = replyInThreadFor(chatMode, replyMode);
+    const isDirect = chatMode === "p2p" || binding?.chatType === "p2p" || !replyInThread;
     const replyTo = isDirect ? null : ensureTopicRoot(state.db, larkChatId, conversationId);
-    // Reply targeting: a topic chat must carry `reply_in_thread` or the card
-    // lands outside the topic; a plain group asks for it too (a rejection falls
-    // back to a flat send, see sendCard); a DM never does.
-    const replyInThread = replyInThreadFor(chatMode);
     const handle = await watchRunCard(runId, conversationId, larkChatId, {
       db: state.db,
       backendUrl: args.backendUrl,
@@ -838,15 +862,17 @@ function startRestoredWatchers(): void {
     const row = getInputCard(state.db, inputId);
     if (!row) continue;
     const binding = getConversationBinding(state.db, row.conversationId);
+    const replyInThread = replyInThreadFor(
+      binding?.chatMode ?? null,
+      replyModeForChat(row.larkChatId),
+    );
     startQueuedCard(inputId, row.conversationId, row.larkChatId, {
       db: state.db,
       backendUrl: args.backendUrl,
       backendAuthToken: args.backendAuthToken,
       cardClient,
-      // A DM is a flat room (ADR 0067 D4): no reply target, even for a binding
-      // restored from before the rule changed.
-      replyTo: binding?.chatMode === "p2p" ? null : (binding?.topicRootMessageId ?? null),
-      replyInThread: replyInThreadFor(binding?.chatMode ?? null),
+      replyTo: replyInThread ? (binding?.topicRootMessageId ?? null) : null,
+      replyInThread,
       onPromoted: (promotedInput, runId, cardKitId, larkMessageId) => {
         if (!cardKitId || !larkMessageId) return;
         console.log(`[lark-bot] queued card promoted (restored): ${promotedInput} → run ${runId}`);
@@ -996,15 +1022,17 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
       const holdKey = `${conversationId}:${event.sender_id}`;
       merger.hold(holdKey);
       const binding = getConversationBinding(state.db, conversationId);
+      const replyInThread = replyInThreadFor(
+        binding?.chatMode ?? null,
+        replyModeForChat(event.chat_id),
+      );
       startQueuedCard(inputId, conversationId, event.chat_id, {
         db: state.db,
         backendUrl: args.backendUrl,
         backendAuthToken: args.backendAuthToken,
         cardClient,
-        // A DM is a flat room (ADR 0067 D4): no reply target, even for a binding
-        // restored from before the rule changed.
-        replyTo: binding?.chatMode === "p2p" ? null : (binding?.topicRootMessageId ?? null),
-        replyInThread: replyInThreadFor(binding?.chatMode ?? null),
+        replyTo: replyInThread ? (binding?.topicRootMessageId ?? null) : null,
+        replyInThread,
         onPromoted: (promotedInput, runId, cardKitId, larkMessageId) => {
           // The queued input is now a run: whatever accumulated behind it ships
           // as its own input (queued, as it should be, behind this run).
@@ -1081,6 +1109,10 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
     },
     setCardHost: (url) => {
       cardHost = url ?? args.webUrl ?? null;
+    },
+    onLarkConfigLoaded: (cfg) => {
+      cachedLarkAccessConfig = cfg;
+      cachedLarkAccessConfigAt = Date.now();
     },
     // ADR 0067: a stranger's DM becomes a request the operator answers. The
     // stranger is told once; the operator gets one line per person, with the
@@ -1173,6 +1205,7 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
             chatId,
             conversationId: targetConversation,
             text,
+            replyMode: replyModeForChat(chatId),
           })
         : await sendTextOnly(profile, chatId, text);
       if (!result.ok) {
@@ -1291,6 +1324,7 @@ const AgentLarkConfigSchema = z.object({
       groups: z.unknown().optional(),
       requireMention: z.boolean().optional(),
       respondToMentionAll: z.boolean().optional(),
+      replyMode: z.enum(["direct", "thread"]).optional(),
     })
     .optional(),
 });
@@ -1302,7 +1336,7 @@ async function fetchLarkAccessConfig(): Promise<LarkAccessConfig | null> {
     const parsed = AgentLarkConfigSchema.safeParse(resp.data);
     if (!parsed.success || !parsed.data.lark) return null;
     const lk = parsed.data.lark;
-    return {
+    const cfg: LarkAccessConfig = {
       allowedSenders: lk.allowedSenders ?? [],
       ...(lk.ownerIds ? { ownerIds: lk.ownerIds } : {}),
       ...(lk.groupPolicy ? { groupPolicy: lk.groupPolicy } : {}),
@@ -1311,7 +1345,11 @@ async function fetchLarkAccessConfig(): Promise<LarkAccessConfig | null> {
       ...(lk.respondToMentionAll !== undefined
         ? { respondToMentionAll: lk.respondToMentionAll }
         : {}),
+      ...(lk.replyMode ? { replyMode: lk.replyMode } : {}),
     };
+    cachedLarkAccessConfig = cfg;
+    cachedLarkAccessConfigAt = Date.now();
+    return cfg;
   } catch {
     return null;
   }
@@ -1787,6 +1825,9 @@ console.log(
   `[lark-bot] channel connected app=${appId} status=${JSON.stringify(channel.getConnectionStatus())}`,
 );
 
+// Preload the agent's live Lark config (including replyMode) before starting
+// restored watchers and queued cards.
+await fetchLarkAccessConfig();
 // Start restored watchers/cards only after credentials & channel are live.
 startRestoredWatchers();
 

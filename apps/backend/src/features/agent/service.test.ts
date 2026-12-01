@@ -229,4 +229,49 @@ describe("AgentService", () => {
     // Should not throw
     await svc.hardDelete("agent-free");
   });
+
+  test("persists top-level and per-group lark replyMode and requireMention", async () => {
+    const svc = createAgentService({
+      port: makeInMemoryPort(),
+      idGen: () => "agent-pa-lark",
+      workspaceRoot: "/tmp/ws",
+      materializeWorkspace: async () => {
+        const dir = "/tmp/ws/agent-pa-lark";
+        mkdirSync(dir, { recursive: true });
+        return dir;
+      },
+      purgeWorkspace: async () => {},
+      assertNoActiveRun: () => {},
+    });
+
+    const created = await svc.create({
+      name: "PA Lark",
+      role: "front",
+      harness: "oma",
+      model: "anthropic/x",
+      lark: {
+        enabled: false,
+        groupPolicy: "open",
+        replyMode: "thread",
+        groups: {
+          oc_direct_1: { policy: "open", requireMention: false, replyMode: "direct" },
+        },
+      },
+    });
+    expect(created.config.lark?.reply_mode).toBe("thread");
+    expect(created.config.lark?.groups?.oc_direct_1?.require_mention).toBe(false);
+    expect(created.config.lark?.groups?.oc_direct_1?.reply_mode).toBe("direct");
+
+    const updated = await svc.update("agent-pa-lark", {
+      lark: {
+        replyMode: "direct",
+        groups: {
+          oc_direct_1: { policy: "allowlist", requireMention: true, replyMode: "thread" },
+        },
+      },
+    });
+    expect(updated.config.lark?.reply_mode).toBe("direct");
+    expect(updated.config.lark?.groups?.oc_direct_1?.require_mention).toBe(true);
+    expect(updated.config.lark?.groups?.oc_direct_1?.reply_mode).toBe("thread");
+  });
 });

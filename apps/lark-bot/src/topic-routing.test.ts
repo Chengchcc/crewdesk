@@ -55,17 +55,20 @@ describe("topic routing keys (ADR 0037)", () => {
     expect(topicRootMessageId(event)).toBe("om_self");
   });
 
-  test("reply in thread: topic and plain group, never a DM", () => {
+  test("reply in thread: topic always, plain group per replyMode, never a DM", () => {
     expect(replyInThreadFor("topic")).toBe(true);
-    // DM stays flat (2026-11-19): a thread reply would make the DM a topic
-    // chat for good, which is not what a private chat is.
+    expect(replyInThreadFor("topic", "direct")).toBe(true);
+    expect(replyInThreadFor("topic", "thread")).toBe(true);
+    // DM stays flat (ADR 0067 D4) regardless of configured group replyMode.
     expect(replyInThreadFor("p2p")).toBe(false);
+    expect(replyInThreadFor("p2p", "thread")).toBe(false);
     // Unknown mode stays flat: threading creates state that cannot be undone.
     expect(replyInThreadFor(null)).toBe(false);
-    // A plain group asks for threads too (2026-11-19): answers then sit in a
-    // thread instead of flooding the chat. The send path retries flat when the
-    // platform rejects the flag, so asking costs nothing.
-    expect(replyInThreadFor("group")).toBe(true);
+    expect(replyInThreadFor(null, "thread")).toBe(false);
+    // Plain group defaults to direct cards in chat; explicit "thread" enables in-thread replies.
+    expect(replyInThreadFor("group")).toBe(false);
+    expect(replyInThreadFor("group", "direct")).toBe(false);
+    expect(replyInThreadFor("group", "thread")).toBe(true);
   });
 
   test("p2p: the first reply to our card carries only root_id, and is taught its thread later", () => {

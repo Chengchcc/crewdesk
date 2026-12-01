@@ -97,5 +97,18 @@ describe("project mirror & generated excludes", () => {
     expect(head.length).toBeGreaterThan(10);
     // Idempotent: second call does not re-init.
     expect(await bootstrapLocalRepoIfEmpty(`file://${repoDir}`)).toBe(false);
+
+    // Existing `.git` with 0 commits (unborn HEAD) gets an empty root commit
+    // without touching working-tree files.
+    const unbornDir = join(base, "unborn-repo");
+    mkdirSync(unbornDir, { recursive: true });
+    await Bun.$`git init -b main ${unbornDir}`.quiet();
+    await Bun.write(join(unbornDir, "draft.md"), "keep me");
+    expect(await bootstrapLocalRepoIfEmpty(`file://${unbornDir}`)).toBe(true);
+    expect(await Bun.file(join(unbornDir, "draft.md")).text()).toBe("keep me");
+    const unbornHead = (
+      await Bun.$`git -C ${unbornDir} rev-parse --verify HEAD`.quiet().nothrow().text()
+    ).trim();
+    expect(unbornHead.length).toBeGreaterThan(10);
   });
 });

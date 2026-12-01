@@ -27,7 +27,23 @@ export function localRepoPathOf(repoUrl: string): string | null {
 export async function bootstrapLocalRepoIfEmpty(repoUrl: string): Promise<boolean> {
   const localPath = localRepoPathOf(repoUrl);
   if (localPath === null) return false;
-  if (existsSync(join(localPath, ".git"))) return false;
+  const hasGit = existsSync(join(localPath, ".git"));
+  if (hasGit) {
+    // Already has a commit → leave untouched.
+    const hasHead =
+      (await Bun.$`git -C ${localPath} rev-parse --verify HEAD`.nothrow().quiet()).exitCode === 0;
+    if (hasHead) return false;
+    // Initialized `.git` with 0 commits (unborn HEAD): add an empty root commit
+    // without touching any working-tree files so `git clone --mirror` / `worktree add` works.
+    const who = await resolveGitIdentity();
+    const name = who?.name ?? "my-agent-team";
+    const email = who?.email ?? "agent@local";
+    const committed =
+      await Bun.$`git -C ${localPath} -c user.name=${name} -c user.email=${email} commit --allow-empty -m "chore: initialize local repository"`
+        .nothrow()
+        .quiet();
+    return committed.exitCode === 0;
+  }
   if (existsSync(localPath)) {
     try {
       if (readdirSync(localPath).length > 0) return false;

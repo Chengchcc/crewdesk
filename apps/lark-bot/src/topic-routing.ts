@@ -1,4 +1,5 @@
 import type { LarkMessageEvent } from "./event-parser.js";
+import type { LarkReplyMode } from "./inbound-policy.js";
 
 /** Topic routing (ADR 0037): a backend conversation is one Lark TOPIC, not one
  *  chat. This module owns the pure half — which Lark objects identify a
@@ -38,20 +39,24 @@ export function topicRootMessageId(event: LarkMessageEvent): string {
 /** Does an answer have to be sent as a THREAD reply (which is what creates or
  *  joins a Lark topic)?
  *
- *  - topic chat ("topic"): required, otherwise the answer lands in the main
- *    stream instead of the conversation's topic;
- *  - plain group ("group"): requested (2026-11-19) so answers sit in a thread
- *    instead of flooding the chat. Lark is not documented to accept
- *    `reply_in_thread` here, so the send path treats a rejection as "this chat
- *    does not thread" and retries flat - a failed send would lose the answer,
- *    which is worse than an answer in the main stream;
- *  - p2p: NOT used. A thread reply here would turn the DM into a topic chat for
- *    good (`thread_id` comes back and the topic then exists), which is not what
- *    a private chat is;
+ *  - topic chat ("topic"): always required (ADR 0037), otherwise the answer
+ *    lands in the main stream instead of the conversation's topic;
+ *  - plain group ("group"): configurable via `replyMode` (default `"direct"`):
+ *    - `"direct"`: send cards/replies directly in the chat stream (1 chat = 1
+ *      conversation, matching `/bind` and avoiding unexpected topic spawns);
+ *    - `"thread"`: reply in-thread (1 thread = 1 conversation; send path falls
+ *      back flat if Feishu rejects `reply_in_thread`);
+ *  - p2p: NOT used (ADR 0067 D4). A thread reply here would turn the DM into a
+ *    topic chat for good, which is not what a private chat is;
  *  - unknown (`null`, a lookup that failed): flat. Threading creates state that
  *    cannot be undone; a flat answer can be re-sent into a topic. */
-export function replyInThreadFor(chatMode: string | null): boolean {
-  return chatMode === "topic" || chatMode === "group";
+export function replyInThreadFor(
+  chatMode: string | null,
+  replyMode: LarkReplyMode = "direct",
+): boolean {
+  if (chatMode === "topic") return true;
+  if (chatMode === "group") return replyMode === "thread";
+  return false;
 }
 
 /** Keys to remember for the conversation this message belongs to.

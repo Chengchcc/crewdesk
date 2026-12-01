@@ -290,14 +290,14 @@ describe("ingest slash commands", () => {
     expect(replies[2]).toBe(SLASH_HELP_TEXT);
   });
 
-  test("group /bind attaches existing Web conversation with skipInitialHistory and routes replies there", async () => {
+  test("group /bind in default direct mode binds flat and routes top-level messages to the bound conversation", async () => {
     const db = makeDb();
     const replies: Array<{ chatId: string; text: string; convId?: string }> = [];
     const bindings: Array<{ convId: string; chatId: string; skip?: boolean }> = [];
     const seen = mockFetch([
       AGENT_CFG,
       { body: { conversationId: "conv_web_novel", agentId: "agent-slash", title: "小说总控" } },
-      // Follow-up reply in the same topic
+      // Follow-up top-level message in the same plain group (no thread_id / root_id)
       AGENT_CFG,
       { body: { seq: 12, triggeredRuns: [] } },
     ]);
@@ -335,16 +335,13 @@ describe("ingest slash commands", () => {
     expect(bindings).toEqual([{ convId: "conv_web_novel", chatId: "oc_group_novel", skip: true }]);
     expect(replies[0]?.convId).toBe("conv_web_novel");
     expect(replies[0]?.text).toContain("小说总控");
-    expect(getConversationBinding(db, "conv_web_novel")?.topicRootMessageId).toBe("om_bind_root");
-    expect(findConversationByTopicKey(db, "oc_group_novel", "om_bind_root")).toBe("conv_web_novel");
+    expect(getConversationBinding(db, "conv_web_novel")?.topicRootMessageId).toBeNull();
 
-    // Follow-up message inside the topic routes directly to conv_web_novel
+    // Subsequent top-level message in the group stays in conv_web_novel (no new conversation spawned)
     const followRes = await ingest(
       dmEvent({
         event_id: "e_bind_follow",
         message_id: "om_follow_1",
-        root_id: "om_bind_root",
-        thread_id: "omt_novel_1",
         chat_id: "oc_group_novel",
         chat_type: "group",
         content: "@_user_1 帮我把第一章细纲发出来",
@@ -355,6 +352,90 @@ describe("ingest slash commands", () => {
 
     expect(followRes.conversationId).toBe("conv_web_novel");
     expect(seen.some((r) => r.url.includes("/api/conversations/conv_web_novel/messages"))).toBe(
+      true,
+    );
+  });
+
+  test("group /bind in thread replyMode roots a topic and keeps topic replies bound", async () => {
+    const db = makeDb();
+    const THREAD_CFG = {
+      body: {
+        lark: {
+          allowedSenders: ["*"],
+          groupPolicy: "open",
+          requireMention: true,
+          replyMode: "thread",
+          groups: [],
+        },
+      },
+    };
+    const seen = mockFetch([
+      THREAD_CFG,
+      { body: { conversationId: "conv_web_thread", agentId: "agent-slash", title: "话题绑定" } },
+      THREAD_CFG,
+      { body: { seq: 5, triggeredRuns: [] } },
+      // A separate top-level message in thread mode opens a distinct conversation
+      THREAD_CFG,
+      { body: { conversationId: "conv_separate_topic" } },
+      { body: { seq: 1, triggeredRuns: [] } },
+    ]);
+
+    const ctx = {
+      db,
+      selfAgentId: "agent-slash",
+      selfAgentName: "TestBot",
+      botDisplayName: "TestBot",
+      backendUrl: "http://localhost",
+      backendAuthToken: null,
+      profile: "test",
+    };
+
+    const bindRes = await ingest(
+      dmEvent({
+        event_id: "e_bind_t1",
+        message_id: "om_bind_troot",
+        chat_id: "oc_group_thread",
+        chat_type: "group",
+        content: "@_user_1 /bind conv_web_thread",
+        mentions: [{ key: "@_user_1", name: "TestBot" }],
+      }),
+      ctx,
+    );
+
+    expect(bindRes.conversationId).toBe("conv_web_thread");
+    expect(getConversationBinding(db, "conv_web_thread")?.topicRootMessageId).toBe("om_bind_troot");
+    expect(findConversationByTopicKey(db, "oc_group_thread", "om_bind_troot")).toBe(
+      "conv_web_thread",
+    );
+
+    const inThread = await ingest(
+      dmEvent({
+        event_id: "e_bind_t2",
+        message_id: "om_follow_t1",
+        root_id: "om_bind_troot",
+        thread_id: "omt_thread_1",
+        chat_id: "oc_group_thread",
+        chat_type: "group",
+        content: "@_user_1 继续这个话题",
+        mentions: [{ key: "@_user_1", name: "TestBot" }],
+      }),
+      ctx,
+    );
+    expect(inThread.conversationId).toBe("conv_web_thread");
+
+    const topLevel = await ingest(
+      dmEvent({
+        event_id: "e_bind_t3",
+        message_id: "om_top_other",
+        chat_id: "oc_group_thread",
+        chat_type: "group",
+        content: "@_user_1 开启另一个话题",
+        mentions: [{ key: "@_user_1", name: "TestBot" }],
+      }),
+      ctx,
+    );
+    expect(topLevel.conversationId).toBe("conv_separate_topic");
+    expect(seen.some((r) => r.url.includes("/api/conversations/conv_web_thread/messages"))).toBe(
       true,
     );
   });

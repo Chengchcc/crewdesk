@@ -120,9 +120,17 @@ export const agentConfigSchema = z
               /** Per-chat mention requirement. Absent = the agent's setting,
                *  then the policy default (an `open` chat does not need an @). */
               require_mention: z.boolean().optional(),
+              /** Per-chat reply style override for plain groups:
+               *  `direct` = send cards flat in the chat (1 chat = 1 conversation);
+               *  `thread` = reply in a thread (1 thread = 1 conversation, ADR 0037). */
+              reply_mode: z.enum(["direct", "thread"]).optional(),
             }),
           )
           .default({}),
+        /** Default reply mode for plain group chats (`direct` = flat cards in
+         *  chat, `thread` = open a topic thread per conversation). Native
+         *  Feishu `topic` chats always reply in-thread; DMs always stay flat. */
+        reply_mode: z.enum(["direct", "thread"]).default("direct"),
         /** Require a real @mention in groups (openclaw's `requireMention`,
          *  default true). */
         require_mention: z.boolean().default(true),
@@ -209,8 +217,14 @@ export function buildAgentConfig(input: {
     /** Per-chat overrides keyed by Lark chat id. */
     groups?: Record<
       string,
-      { policy?: "open" | "allowlist" | "disabled"; allowedSenders?: string[] }
+      {
+        policy?: "open" | "allowlist" | "disabled";
+        allowedSenders?: string[];
+        requireMention?: boolean;
+        replyMode?: "direct" | "thread";
+      }
     >;
+    replyMode?: "direct" | "thread";
     requireMention?: boolean;
     respondToMentionAll?: boolean;
   };
@@ -260,10 +274,13 @@ export function buildAgentConfig(input: {
                 {
                   policy: g.policy,
                   allowed_senders: g.allowedSenders,
+                  ...(g.requireMention !== undefined ? { require_mention: g.requireMention } : {}),
+                  ...(g.replyMode !== undefined ? { reply_mode: g.replyMode } : {}),
                 },
               ]),
             )
           : (prev?.lark.groups ?? {}),
+      reply_mode: input.lark?.replyMode ?? prev?.lark.reply_mode ?? "direct",
       require_mention: input.lark?.requireMention ?? prev?.lark.require_mention ?? true,
       respond_to_mention_all:
         input.lark?.respondToMentionAll ?? prev?.lark.respond_to_mention_all ?? false,
@@ -320,6 +337,7 @@ export function serializeAgentYaml(config: AgentConfig): string {
     "  allowed_senders:",
     ...lk.allowed_senders.map((s) => `    - ${q(s)}`),
     `  group_policy: ${q(lk.group_policy ?? "disabled")}`,
+    `  reply_mode: ${q(lk.reply_mode ?? "direct")}`,
     `  require_mention: ${lk.require_mention}`,
     `  respond_to_mention_all: ${lk.respond_to_mention_all}`,
     `  policy_rev: ${lk.policy_rev}`,
@@ -327,6 +345,8 @@ export function serializeAgentYaml(config: AgentConfig): string {
     ...Object.entries(lk.groups).flatMap(([chatId, g]) => [
       `    ${q(chatId)}:`,
       ...(g.policy ? [`      policy: ${q(g.policy)}`] : []),
+      ...(g.require_mention !== undefined ? [`      require_mention: ${g.require_mention}`] : []),
+      ...(g.reply_mode ? [`      reply_mode: ${q(g.reply_mode)}`] : []),
       ...(g.allowed_senders
         ? ["      allowed_senders:", ...g.allowed_senders.map((s) => `        - ${q(s)}`)]
         : []),

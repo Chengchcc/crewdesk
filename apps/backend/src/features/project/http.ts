@@ -5,6 +5,7 @@ import {
   NotFoundError,
 } from "../../infra/domain-errors.js";
 import { ProjectNotFoundError, type ProjectService, ValidationError } from "./service.js";
+import { bootstrapLocalRepoIfEmpty } from "./worktree.js";
 import type { WorktreeOps } from "./worktree-ops.js";
 
 export function projectRoutes(svc: ProjectService, worktreeOps?: WorktreeOps) {
@@ -12,9 +13,12 @@ export function projectRoutes(svc: ProjectService, worktreeOps?: WorktreeOps) {
     .get("/api/projects", () => ({ projects: svc.list() }))
     .post(
       "/api/projects",
-      ({ body, set }) => {
+      async ({ body, set }) => {
         try {
           const project = svc.createProject(body);
+          if (project.repoUrl) {
+            await bootstrapLocalRepoIfEmpty(project.repoUrl).catch(() => {});
+          }
           set.status = 201;
           return { project };
         } catch (err) {
@@ -44,9 +48,12 @@ export function projectRoutes(svc: ProjectService, worktreeOps?: WorktreeOps) {
     })
     .patch(
       "/api/projects/:id",
-      ({ params: { id }, body }) => {
+      async ({ params: { id }, body }) => {
         try {
           const project = svc.update(id, body);
+          if (typeof body.repoUrl === "string" && body.repoUrl.trim() !== "") {
+            await bootstrapLocalRepoIfEmpty(body.repoUrl.trim()).catch(() => {});
+          }
           return { project };
         } catch (err) {
           if (err instanceof ProjectNotFoundError)

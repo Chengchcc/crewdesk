@@ -24,7 +24,12 @@ import { createClient } from "./client.js";
 import type { LarkMessageEvent } from "./event-parser.js";
 import { isBotMentioned, isMentionAll } from "./event-parser.js";
 import { larkImageKeysOf, stripImageMarkers } from "./image-fetch.js";
-import { decideInbound, type LarkAccessConfig, normalizeGroups } from "./inbound-policy.js";
+import {
+  decideInbound,
+  type LarkAccessConfig,
+  normalizeGroups,
+  resolveReplyMode,
+} from "./inbound-policy.js";
 import type { WorkflowCardState } from "./run-card/workflow-card.js";
 import { parseSlashCommand, SLASH_HELP_TEXT } from "./slash-commands.js";
 import { topicKeysToRemember, topicLookupKeys, topicRootMessageId } from "./topic-routing.js";
@@ -54,6 +59,9 @@ export interface IngestContext {
   /** ADR 0067: the agent's Web-configured host for card links (null = none),
    *  recorded per event so a card carries an address the operator can reach. */
   setCardHost?: (url: string | null) => void;
+  /** Notify the caller whenever the agent's live Lark access/reply config is
+   *  read so outbound card/reply paths reuse the latest replyMode. */
+  onLarkConfigLoaded?: (cfg: LarkAccessConfig) => void;
   /** Create + send the workflow progress card for this chat; null = no card
    *  (not configured or the platform refused) and the watcher falls back to
    *  plain text lines. */
@@ -373,6 +381,16 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
   // per-chat rules key the way decideInbound expects (they were inert before).
   const wireLark = agentData.lark as LarkAccessConfig & { groups?: unknown };
   const larkCfg: LarkAccessConfig = { ...wireLark, groups: normalizeGroups(wireLark.groups) };
+  ctx.onLarkConfigLoaded?.(larkCfg);
+  const replyMode = resolveReplyMode(larkCfg, event.chat_id);
+  const latestChatConvId = newestConversationForChat(db, event.chat_id);
+  const latestChatBinding = latestChatConvId ? getConversationBinding(db, latestChatConvId) : null;
+  // Plain groups default to direct cards (1 chat = 1 conversation); native
+  // Feishu topic chats (carrying `thread_id` or `chatMode === "topic"`) and
+  // groups explicitly configured with `replyMode: "thread"` use topic routing.
+  const useThread =
+    event.chat_type === "group" &&
+    (Boolean(event.thread_id) || latestChatBinding?.chatMode === "topic" || replyMode === "thread");
   // ADR 0067: the operator configures the card host in the Web; the bot flag is
   // only the fallback. Recorded here because this is where the config is read.
   const configuredHost = (wireLark as { webUrl?: unknown }).webUrl;
@@ -672,10 +690,10 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
           alreadySameChat && existingBinding.chatMode
             ? existingBinding.chatMode
             : (prevBinding?.chatMode ?? null),
-        topicRootMessageId: event.chat_type === "group" ? topicRootMessageId(event) : null,
+        topicRootMessageId: useThread ? topicRootMessageId(event) : null,
         createdAt: nextCreatedAt,
       });
-      if (event.chat_type === "group") {
+      if (useThread) {
         assignTopicKeys(db, event.chat_id, targetConvId, bindRememberKeys, nextCreatedAt);
       }
     })();
@@ -688,11 +706,12 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
         ? convRecord.title.trim()
         : null;
     const label = rawTitle ? `「${rawTitle}」（${targetConvId}）` : `\`${targetConvId}\``;
+    const scopeLabel = useThread ? "此话题" : "当前飞书群";
     const replyText = movedFromOtherChat
       ? `已将会话 ${label} 改绑至当前飞书群（原群已解绑），后续新消息与审批卡将在此同步。`
       : alreadySameChat
-        ? `会话 ${label} 已绑定当前飞书群，已同步到此话题。`
-        : `已绑定会话 ${label}，后续新消息与审批卡将在此话题同步（历史消息不重复刷屏）。`;
+        ? `会话 ${label} 已绑定当前飞书群，已同步到${scopeLabel}。`
+        : `已绑定会话 ${label}，后续新消息与审批卡将在${scopeLabel}同步（历史消息不重复刷屏）。`;
     await ctx.onCommandReply?.(event.chat_id, replyText, targetConvId);
     return {
       action: "consumed",
@@ -724,9 +743,10 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
       putMemberBinding(db, event.chat_id, event.sender_id, mid);
     }
 
-    if (event.chat_type !== "group") {
-      // DM single-room model (ADR 0067 D4): insert a strictly newer binding so
-      // `newestConversationForChat` routes all subsequent messages here.
+    if (!useThread) {
+      // Single-room model (DM per ADR 0067 D4, or plain group in direct replyMode):
+      // insert a strictly newer binding so `newestConversationForChat` routes all
+      // subsequent messages here.
       const prevId = newestConversationForChat(db, event.chat_id);
       const prevBinding = prevId ? getConversationBinding(db, prevId) : null;
       const nextCreatedAt = Math.max(Date.now(), (prevBinding?.createdAt ?? 0) + 1);
@@ -847,11 +867,10 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     }
     memberId = mid;
 
-    // ADR 0067 D4: a DM is ONE conversation. The chat is the boundary, not a
-    // topic - a private chat is one continuous room, whatever thread Lark may
-    // have assigned to an older answer. (Groups keep the topic boundary: there
-    // one thread IS one conversation.)
-    if (event.chat_type !== "group") {
+    // Single-room chats (DMs per ADR 0067 D4, or plain groups in `"direct"`
+    // replyMode): the chat itself is the conversation boundary (1 chat = 1 room).
+    // Topic chats and `"thread"`-mode groups keep the per-thread boundary (ADR 0037).
+    if (!useThread) {
       const existing = newestConversationForChat(db, event.chat_id);
       if (existing) {
         conversationId = existing;
@@ -914,35 +933,34 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
 
   /** Bind this Lark context to a room: the next message must resolve here. */
   function bindRoom(roomId: string): void {
+    const prevId = newestConversationForChat(db, event.chat_id);
+    const prevBinding = prevId ? getConversationBinding(db, prevId) : null;
+    const nextCreatedAt = Math.max(Date.now(), (prevBinding?.createdAt ?? 0) + 1);
     db.transaction(() => {
       putConversationBinding(db, {
         conversationId: roomId,
         larkChatId: event.chat_id,
         chatType: event.chat_type,
-        chatMode: null,
-        // The message this conversation's topic hangs off: the topic's first
-        // message when we are already inside one, otherwise THIS message -
-        // because the answer replies to it in-thread, and that reply is what
-        // creates the topic (probed: the API returns a `thread_id`).
-        topicRootMessageId: event.chat_type === "group" ? topicRootMessageId(event) : null,
-        createdAt: Date.now(),
+        chatMode: prevBinding?.chatMode ?? null,
+        // Topic/thread mode roots the topic on this message; direct mode & DMs
+        // stay flat with no topic root.
+        topicRootMessageId: useThread ? topicRootMessageId(event) : null,
+        createdAt: nextCreatedAt,
       });
-      // A DM has no topic: no root to reply into and no keys to remember.
-      if (event.chat_type === "group") {
-        rememberTopicKeys(db, event.chat_id, roomId, rememberKeys, Date.now());
+      if (useThread) {
+        rememberTopicKeys(db, event.chat_id, roomId, rememberKeys, nextCreatedAt);
       }
       putMemberBinding(db, event.chat_id, event.sender_id, memberId);
     })();
     onNewBinding?.(roomId, event.chat_id);
   }
 
-  const scopeKey =
-    event.chat_type !== "group"
-      ? `dm:${event.chat_id}`
-      : `topic:${event.chat_id}:${lookupKeys[0] ?? event.message_id}`;
+  const scopeKey = !useThread
+    ? `flat:${event.chat_id}`
+    : `topic:${event.chat_id}:${lookupKeys[0] ?? event.message_id}`;
 
   function findExistingBoundRoom(): string | null {
-    if (event.chat_type !== "group") {
+    if (!useThread) {
       return newestConversationForChat(db, event.chat_id);
     }
     for (const key of lookupKeys) {
@@ -957,7 +975,7 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     const resolved = await withScopeLock(scopeKey, async () => {
       const existing = findExistingBoundRoom();
       if (existing) {
-        if (event.chat_type === "group") {
+        if (useThread) {
           rememberTopicKeys(db, event.chat_id, existing, rememberKeys, Date.now());
           if (lookupKeys.length > 0) setTopicRoot(db, existing, topicRootMessageId(event));
         }

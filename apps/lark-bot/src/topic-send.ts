@@ -6,23 +6,13 @@ import {
   sendImageToChat,
   uploadLarkImage,
 } from "./image-upload.js";
+import type { LarkReplyMode } from "./inbound-policy.js";
 import type { TokenProvider } from "./lark-api.js";
 import { type LarkSendResult, sendViaLarkCli } from "./lark-send.js";
 import { replyInThreadFor } from "./topic-routing.js";
 
-/** Send one message into its conversation's topic (ADR 0037).
- *
- *  EVERY outbound path goes through here — bridge delivery, run-card fallback
- *  text, control replies — because "post to the chat" is not "post to the
- *  topic": in a TOPIC chat a top-level message OPENS A NEW TOPIC. A path that
- *  forgets its reply target therefore scatters one conversation across many
- *  topics instead of failing loudly, which is exactly what happened when only
- *  the control-reply path had been taught the target and every bridge delivery
- *  still went top level.
- *
- *  Where the message landed is registered as a topic key: the user can reply to
- *  THIS message, and its id is also what makes the send auditable (and, when a
- *  probe goes wrong, withdrawable). */
+/** Send one message into its conversation's topic (ADR 0037) or directly into
+ *  the chat when the binding is flat (DM or plain group in `"direct"` mode). */
 export async function sendIntoTopic(input: {
   db: Database;
   profile: string;
@@ -30,17 +20,24 @@ export async function sendIntoTopic(input: {
   conversationId: string;
   text: string;
   idempotencyKey?: string;
+  replyMode?: LarkReplyMode;
 }): Promise<LarkSendResult> {
   const binding = getConversationBinding(input.db, input.conversationId);
-  // ADR 0067 D4: a DM is one flat room - no reply target, nothing to remember.
-  const flat = binding?.chatMode === "p2p";
+  const replyInThread = replyInThreadFor(binding?.chatMode ?? null, input.replyMode ?? "direct");
+  // Flat when DM, when plain group is configured for direct replies, or when
+  // chatMode is unknown and there is no topic root to reply into.
+  const flat =
+    binding?.chatMode === "p2p" ||
+    binding?.chatType === "p2p" ||
+    (binding?.chatMode === "group" && !replyInThread) ||
+    (!replyInThread && !binding?.topicRootMessageId);
   const result = await sendViaLarkCli({
     profile: input.profile,
     chatId: input.chatId,
     text: input.text,
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     replyTo: flat ? null : ensureTopicRoot(input.db, input.chatId, input.conversationId),
-    replyInThread: replyInThreadFor(binding?.chatMode ?? null),
+    replyInThread,
   });
   if (result.ok && result.messageId && !flat) {
     const keys = result.threadId ? [result.messageId, result.threadId] : [result.messageId];
@@ -49,12 +46,8 @@ export async function sendIntoTopic(input: {
   return result;
 }
 
-/** Send one PRODUCED IMAGE into its conversation's topic (#65 output direction).
- *
- *  Same discipline as the text sender above, and for the same reason: a
- *  top-level image in a topic chat opens a new topic. Upload-then-reply is
- *  Feishu's two-step shape, so the upload lives here rather than being
- *  sprinkled over callers. */
+/** Send one PRODUCED IMAGE into its conversation's topic (#65 output direction)
+ *  or directly into the chat when flat (DM or plain group in `"direct"` mode). */
 export async function sendImageIntoTopic(input: {
   db: Database;
   provider: TokenProvider;
@@ -63,9 +56,15 @@ export async function sendImageIntoTopic(input: {
   bytes: Buffer;
   filename: string;
   mediaType: string;
+  replyMode?: LarkReplyMode;
 }): Promise<ImageReplyResult> {
   const binding = getConversationBinding(input.db, input.conversationId);
-  const flat = binding?.chatMode === "p2p" || binding?.chatType === "p2p";
+  const replyInThread = replyInThreadFor(binding?.chatMode ?? null, input.replyMode ?? "direct");
+  const flat =
+    binding?.chatMode === "p2p" ||
+    binding?.chatType === "p2p" ||
+    (binding?.chatMode === "group" && !replyInThread) ||
+    (binding?.chatMode === null && !replyInThread && !binding?.topicRootMessageId);
   const rootMessageId = flat ? null : ensureTopicRoot(input.db, input.chatId, input.conversationId);
   // Check reply target BEFORE uploading bytes so a missing topic root never
   // wastes Feishu upload quota in an infinite retry loop.
@@ -84,7 +83,7 @@ export async function sendImageIntoTopic(input: {
   const result = await replyImageToMessage(input.provider, {
     rootMessageId: rootMessageId!,
     imageKey,
-    replyInThread: replyInThreadFor(binding?.chatMode ?? null),
+    replyInThread,
   });
   if (result.ok && result.messageId) {
     const keys = result.threadId ? [result.messageId, result.threadId] : [result.messageId];

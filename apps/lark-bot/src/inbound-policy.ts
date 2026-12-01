@@ -20,6 +20,12 @@
 /** Group admission/sender policy. `disabled` = don't answer this chat. */
 export type GroupPolicy = "open" | "allowlist" | "disabled";
 
+/** How the bot replies in plain group chats (`chatMode === "group"`).
+ *  - `"direct"` (default): send cards/replies directly in the chat stream (1 chat = 1 conversation).
+ *  - `"thread"`: reply in-thread so each top-level message opens its own conversation (ADR 0037).
+ *  Native Feishu topic chats (`chatMode === "topic"`) always use threads; DMs always stay direct. */
+export type LarkReplyMode = "direct" | "thread";
+
 export interface LarkGroupEntry {
   policy?: GroupPolicy;
   /** Only meaningful with `policy: "allowlist"`; falls back to the agent's
@@ -27,6 +33,8 @@ export interface LarkGroupEntry {
   allowedSenders?: readonly string[];
   /** Per-chat override of the agent's `requireMention`. */
   requireMention?: boolean;
+  /** Per-chat override of the agent's `replyMode` for plain group chats. */
+  replyMode?: LarkReplyMode;
 }
 
 /** The part of the agent's lark config this module needs. */
@@ -38,6 +46,7 @@ export interface LarkAccessConfig {
   readonly groups?: Readonly<Record<string, LarkGroupEntry>>;
   readonly requireMention?: boolean;
   readonly respondToMentionAll?: boolean;
+  readonly replyMode?: LarkReplyMode;
 }
 
 const WILDCARD = "*";
@@ -78,7 +87,21 @@ function readEntry(row: object): LarkGroupEntry {
   }
   const requireMention = "requireMention" in row ? row.requireMention : undefined;
   if (typeof requireMention === "boolean") entry.requireMention = requireMention;
+  const replyMode = "replyMode" in row ? row.replyMode : undefined;
+  if (replyMode === "direct" || replyMode === "thread") entry.replyMode = replyMode;
   return entry;
+}
+
+/** Resolve the effective plain-group reply mode for one chat: per-chat entry
+ *  wins, then the agent's default, then `"direct"`. */
+export function resolveReplyMode(
+  cfg: LarkAccessConfig | null | undefined,
+  chatId: string,
+): LarkReplyMode {
+  const explicit = cfg?.groups?.[chatId]?.replyMode;
+  if (explicit === "direct" || explicit === "thread") return explicit;
+  if (cfg?.replyMode === "direct" || cfg?.replyMode === "thread") return cfg.replyMode;
+  return "direct";
 }
 
 /** Whether a sender is on an allowlist. Empty denies; `"*"` grants;

@@ -66,8 +66,11 @@ export interface CreateAgentInput {
         policy?: "open" | "allowlist" | "disabled";
         allowedSenders?: string[];
         requireMention?: boolean;
+        replyMode?: "direct" | "thread";
       }
     >;
+    /** Default reply mode for plain group chats (`direct` | `thread`). */
+    replyMode?: "direct" | "thread";
     /** Groups require a real @mention. */
     requireMention?: boolean;
     /** Whether an `@everyone` addresses the bot. */
@@ -117,8 +120,11 @@ export interface UpdateAgentInput {
         policy?: "open" | "allowlist" | "disabled";
         allowedSenders?: string[];
         requireMention?: boolean;
+        replyMode?: "direct" | "thread";
       }
     >;
+    /** Default reply mode for plain group chats (`direct` | `thread`). */
+    replyMode?: "direct" | "thread";
     /** Groups require a real @mention. */
     requireMention?: boolean;
     /** Whether an `@everyone` addresses the bot. */
