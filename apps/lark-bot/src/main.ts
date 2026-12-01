@@ -30,6 +30,7 @@ import {
   getCommentSubscription,
   getConversationBinding,
   getInputCard,
+  getProposalCardByProposalId,
   getRunCard,
   isApprovedAccessRequester,
   listBoundChats,
@@ -37,9 +38,11 @@ import {
   listNonTerminalRunCards,
   newestConversationForChat,
   putCommentSubscription,
+  putProposalCard,
   putWorkflowCard,
   recordAccessRequest,
   updateChatMode,
+  updateProposalCardState,
   updateRunCard,
 } from "./bindings-sqlite.js";
 import { bootstrap } from "./bootstrap.js";
@@ -78,9 +81,9 @@ import { MergeHold, renderMergedMessages } from "./merge-hold.js";
 import { type CardActionDeps, handleCardActionLine } from "./run-card/card-actions.js";
 import { createCardKitClient } from "./run-card/card-kit.js";
 import {
+  type RunCardMeta,
   renderRunCard,
   roomPageUrl,
-  type RunCardMeta,
   runPageUrl,
 } from "./run-card/card-renderer.js";
 import {
@@ -90,6 +93,7 @@ import {
   type RunCardState,
 } from "./run-card/card-state.js";
 import { isOwnAgentRun } from "./run-card/ownership.js";
+import { type LarkProposalItem, renderProposalCard } from "./run-card/proposal-card.js";
 import {
   liveQueuedInputCards,
   markQueuedCardCancelled,
@@ -450,6 +454,97 @@ const cardWatchers = new Map<string, RunCardWatcherHandle>();
  *  the same runId (e.g. onTriggeredRun racing onChatState) from creating two cards. */
 const startingCards = new Set<string>();
 
+/** Proposal sync state: caches latest proposal shapes for in-place card updates
+ *  and throttles per-conversation fetches triggered by live AHP state frames. */
+const proposalItemCache = new Map<string, LarkProposalItem>();
+const proposalSyncInFlight = new Set<string>();
+const proposalSyncLastAt = new Map<string, number>();
+
+const ProposalListSchema = z.object({
+  proposals: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(["agent_config", "workflow_definition", "project_creation", "project_update"]),
+      targetId: z.string(),
+      conversationId: z.string().nullable(),
+      payload: z.unknown(),
+      status: z.enum(["pending", "adopted", "discarded"]),
+      resolutionSummary: z.string().nullable(),
+    }),
+  ),
+});
+
+async function syncConversationProposals(
+  conversationId: string,
+  larkChatId: string,
+): Promise<void> {
+  if (proposalSyncInFlight.has(conversationId)) return;
+  const now = Date.now();
+  const last = proposalSyncLastAt.get(conversationId) ?? 0;
+  if (now - last < 2_500) return;
+  proposalSyncInFlight.add(conversationId);
+  proposalSyncLastAt.set(conversationId, now);
+  try {
+    const res = await fetch(
+      `${args.backendUrl}/api/conversations/${encodeURIComponent(conversationId)}/proposals`,
+      {
+        headers: { "x-auth-token": args.backendAuthToken ?? "" },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!res.ok) return;
+    const parsed = ProposalListSchema.safeParse(await res.json().catch(() => null));
+    if (!parsed.success) return;
+    const binding = getConversationBinding(state.db, conversationId);
+    const replyTo = binding?.topicRootMessageId ?? undefined;
+    const replyInThread = binding ? replyInThreadFor(binding.chatMode) : false;
+
+    for (const item of parsed.data.proposals) {
+      proposalItemCache.set(item.id, item);
+      const existing = getProposalCardByProposalId(state.db, item.id);
+      if (!existing) {
+        if (item.status !== "pending") continue;
+        const created = await cardClient
+          .createCard(renderProposalCard(item, { webUrl: cardHost }))
+          .catch(() => null);
+        if (!created?.ok) continue;
+        const sent = await cardClient
+          .sendCard(larkChatId, created.cardId, {
+            ...(replyTo ? { replyTo, replyInThread } : {}),
+          })
+          .catch(() => null);
+        if (!sent?.ok) continue;
+        putProposalCard(state.db, {
+          proposalId: item.id,
+          larkMessageId: sent.messageId,
+          larkChatId,
+          cardKitId: created.cardId,
+          status: item.status,
+          sequence: 1,
+        });
+      } else if (existing.status !== item.status && existing.cardKitId) {
+        const nextSeq = existing.sequence + 1;
+        const updated = await cardClient
+          .updateCard(existing.cardKitId, renderProposalCard(item, { webUrl: cardHost }), nextSeq)
+          .catch(() => null);
+        if (updated?.ok) {
+          updateProposalCardState(state.db, item.id, {
+            status: item.status,
+            sequence: nextSeq,
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn(
+      `[lark-bot] proposal sync failed for ${conversationId}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  } finally {
+    proposalSyncInFlight.delete(conversationId);
+  }
+}
+
 function activeTurnAuthorAgentId(chat: ChatState): string | undefined {
   for (const part of chat.activeTurn?.responseParts ?? []) {
     if ("_meta" in part && typeof part._meta === "object" && part._meta !== null) {
@@ -533,6 +628,7 @@ function ensureWatcher(
       // go into the thread itself. The state is read through the SAME
       // projection the card uses, so the two cannot disagree about the ask.
       if (isCommentChatId(larkChatId)) void surfaceCommentPending(conversationId, chat);
+      else void syncConversationProposals(conversationId, larkChatId);
     },
     // M15.1: Handle conversation rebind from surface.control
     onRebind: (oldConvId, newConvId) => {
@@ -1328,6 +1424,52 @@ const cardActionDeps: CardActionDeps = {
       return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
     }
   },
+  resolveProposal: async (proposalId, decision) => {
+    try {
+      const res = await fetch(
+        `${args.backendUrl}/api/proposal-decisions/${encodeURIComponent(proposalId)}`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-auth-token": args.backendAuthToken ?? "",
+          },
+          body: JSON.stringify({ decision }),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        return { error: { status: res.status, body: body.slice(0, 120) } };
+      }
+      const parsedResp = z
+        .object({ summary: z.string().optional() })
+        .safeParse(await res.json().catch(() => null));
+      const summary = parsedResp.success ? parsedResp.data.summary : undefined;
+      const existing = getProposalCardByProposalId(state.db, proposalId);
+      const cached = proposalItemCache.get(proposalId);
+      if (existing?.cardKitId && cached) {
+        const nextSeq = existing.sequence + 1;
+        const updatedItem: LarkProposalItem = {
+          ...cached,
+          status: decision,
+          resolutionSummary: summary ?? cached.resolutionSummary,
+        };
+        proposalItemCache.set(proposalId, updatedItem);
+        await cardClient
+          .updateCard(
+            existing.cardKitId,
+            renderProposalCard(updatedItem, { webUrl: cardHost }),
+            nextSeq,
+          )
+          .catch(() => null);
+        updateProposalCardState(state.db, proposalId, { status: decision, sequence: nextSeq });
+      }
+      return {};
+    } catch (err) {
+      return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
+    }
+  },
   resolveAsk: async ({ runId, callId, questionId, selectedValue, freeText }) => {
     const { error } = await actionBackendClient.api["product-tools"].ask.resolve.post({
       runId,
@@ -1485,6 +1627,9 @@ function cardActionToast(outcome: string): CardActionResponse {
     denied: "已拒绝",
     "rejected-always": "已拒绝本轮同类操作",
     "workflow-human-resolved": "已提交审批决定",
+    "proposal-adopted": "已采纳并应用提案",
+    "proposal-discarded": "已丢弃该提案",
+    "proposal-failed": "提案处理失败，请前往 Web 查看",
     "input-cancelled": "已取消这条排队消息",
     "input-steered": "已作为追加指示发送",
     "feedback-up": "已记录点赞",
@@ -1504,6 +1649,8 @@ function cardActionToast(outcome: string): CardActionResponse {
     outcome === "denied" ||
     outcome === "rejected-always" ||
     outcome === "workflow-human-resolved" ||
+    outcome === "proposal-adopted" ||
+    outcome === "proposal-discarded" ||
     outcome === "input-cancelled" ||
     outcome === "input-steered" ||
     outcome === "feedback-up" ||

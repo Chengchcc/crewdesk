@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 
 /** ADR 0037: one backend conversation, delivered to one Lark chat. Keyed by
  *  the CONVERSATION, not the chat: a chat now holds one conversation per
@@ -194,3 +194,20 @@ export const workflowCard = sqliteTable("workflow_card", {
   cardKitId: text("card_kit_id"),
   createdAt: integer("created_at", { mode: "number" }).notNull(),
 });
+
+/** Proposal approval cards sent into a chat: binds one proposal to its Lark
+ *  message + CardKit id so button callbacks validate ownership and Web/Lark
+ *  decisions update the card in place without duplicates. */
+export const proposalCard = sqliteTable(
+  "proposal_card",
+  {
+    proposalId: text("proposal_id").primaryKey(),
+    larkMessageId: text("lark_message_id").notNull(),
+    larkChatId: text("lark_chat_id").notNull(),
+    cardKitId: text("card_kit_id"),
+    status: text("status").notNull().default("pending"),
+    sequence: integer("sequence", { mode: "number" }).notNull().default(1),
+    createdAt: integer("created_at", { mode: "number" }).notNull(),
+  },
+  (t) => [index("idx_proposal_card_msg").on(t.larkMessageId)],
+);

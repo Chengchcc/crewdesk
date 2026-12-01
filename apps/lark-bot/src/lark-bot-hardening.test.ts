@@ -18,6 +18,7 @@ import {
   openBindings,
   putCommentBinding,
   putConversationBinding,
+  putProposalCard,
   putWorkflowCard,
   recordAccessRequest,
 } from "./bindings-sqlite.js";
@@ -132,6 +133,63 @@ describe("card-actions security & invariants", () => {
       "workflow-human-resolved",
     );
     expect(resolved).toBe(1);
+  });
+
+  test("proposal_decision rejects forged cards without a matching proposal_card row and enforces operator auth", async () => {
+    const db = makeDb();
+    const decisions: Array<[string, string]> = [];
+    const baseDeps: CardActionDeps = {
+      db,
+      authorizeOperator: async ({ operatorId }) => operatorId === "ou_owner",
+      cancelRun: async () => ({}),
+      resolveApproval: async () => ({}),
+      resolveAsk: async () => ({}),
+      resolveWorkflowHuman: async () => ({}),
+      resolveProposal: async (proposalId, decision) => {
+        decisions.push([proposalId, decision]);
+        return {};
+      },
+      cancelQueuedInput: async () => ({}),
+      steerQueuedInput: async () => ({}),
+      log: () => {},
+    };
+    const mkLine = (
+      eventId: string,
+      operatorId: string,
+      msgId: string,
+      decision: "adopted" | "discarded",
+    ) =>
+      JSON.stringify({
+        event_id: eventId,
+        operator_id: operatorId,
+        chat_id: "oc_prop",
+        message_id: msgId,
+        action_tag: "button",
+        action_value: JSON.stringify({
+          action: "proposal_decision",
+          proposalId: "prop-1",
+          decision,
+        }),
+      });
+
+    expect(
+      await handleCardActionLine(mkLine("e-p-unauth", "ou_stranger", "om_p1", "adopted"), baseDeps),
+    ).toBe("unauthorized");
+    expect(
+      await handleCardActionLine(mkLine("e-p-forged", "ou_owner", "om_p1", "adopted"), baseDeps),
+    ).toBe("rejected");
+    expect(decisions).toEqual([]);
+
+    putProposalCard(db, {
+      proposalId: "prop-1",
+      larkMessageId: "om_p1",
+      larkChatId: "oc_prop",
+      cardKitId: "ck-1",
+    });
+    expect(
+      await handleCardActionLine(mkLine("e-p-ok", "ou_owner", "om_p1", "adopted"), baseDeps),
+    ).toBe("proposal-adopted");
+    expect(decisions).toEqual([["prop-1", "adopted"]]);
   });
 
   test("valid reject click returns 'denied' and transient failure releases eventId for retry", async () => {

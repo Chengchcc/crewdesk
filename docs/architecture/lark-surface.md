@@ -1,6 +1,6 @@
 ---
 title: Lark Surface
-description: Lark/Feishu integration (apps/lark-bot + backend lark-bot feature) — official channel SDK inbound & doc comments, 3-layer access gate, 10 local SQLite tables, CardKit streaming run cards, systemd supervision, setup read model, and E2E flow
+description: Lark/Feishu integration (apps/lark-bot + backend lark-bot feature) — official channel SDK inbound & doc comments, 3-layer access gate, 12 local SQLite tables, CardKit streaming run cards, proposal/workflow cards, Web-Lark feature boundary, systemd supervision, setup read model, and E2E flow
 tags: [lark, surfaces, backend, cards]
 ---
 
@@ -13,9 +13,9 @@ tags: [lark, surfaces, backend, cards]
 - `apps/lark-bot/src/main.ts` & `channel-adapters.ts` — `@larksuite/channel` WebSocket connection, inbound adapters (`toLarkMessageEvent`, `toCardActionLine`, `toCommentTrigger`)
 - `apps/lark-bot/src/inbound-policy.ts` & `access-requests.ts` & `ingest.ts` — 3-layer access gate, stranger `/approve` & `/deny`, `/stop`, `/run`
 - `apps/lark-bot/src/ingest-comment.ts` & `comment-scope.ts` & `comment-approval.ts` & `doc-subscription.ts` — Cloud-doc comment threads (`comment:<fileToken>:<commentId>`)
-- `apps/lark-bot/src/db/schema.ts` & `bindings-sqlite.ts` — 10 per-agent SQLite tables (`bindings.sqlite`)
+- `apps/lark-bot/src/db/schema.ts` & `bindings-sqlite.ts` — 12 per-agent SQLite tables (`bindings.sqlite`)
 - `apps/lark-bot/src/ahp-watcher.ts` & `ahp-delivery.ts` — `/ws/ahp` subscription, voice guard, card-dedup seam, at-least-once text/image delivery
-- `apps/lark-bot/src/run-card/card-kit.ts` & `card-pacer.ts` & `card-updater.ts` & `run-card-watcher.ts` & `card-actions.ts` & `queued-card.ts` — Direct Feishu CardKit streaming, 1s/chat pacer, interactive callbacks, 5s terminal watchdog
+- `apps/lark-bot/src/run-card/card-kit.ts` & `card-pacer.ts` & `card-updater.ts` & `run-card-watcher.ts` & `card-actions.ts` & `queued-card.ts` & `proposal-card.ts` & `workflow-card.ts` — Direct Feishu CardKit streaming, 1s/chat pacer, interactive callbacks, queued input / proposal / workflow human-gate cards, 5s terminal watchdog
 - `apps/lark-bot/src/topic-routing.ts` & `topic-send.ts` & `merge-hold.ts` — DM flat vs group/topic thread routing and `MergeHold` coalescing
 - `apps/backend/src/features/lark-bot/lark-bot-registry-factory.ts` & `systemd-registry.ts` & `registry.ts` — `systemd` vs dev process supervision (ADR 0068)
 - `apps/backend/src/features/lark-bot/setup-manager.ts` & `provisioner.ts` & `apps/backend/src/features/agent/lark-surface.ts` — `LarkSetupManager` and `LarkSurfaceView` read model
@@ -30,7 +30,7 @@ tags: [lark, surfaces, backend, cards]
 - **Slash commands (`ingest.ts`):** `/stop` cancels active `run_card` runs in the chat; `/run` lists runnable workflows; `/run <workflowId> [prompt]` starts an execution and streams progress/human-gate replies.
 - **Doc comment threads (`ingest-comment.ts`, `comment-scope.ts`):** ignores `fromAgent === true`; checks `maybeResolveCommentPending()` for natural approval replies before requiring `@bot`; subscribes the file once (`comment_subscription`); maps each thread to synthetic chat ID `comment:<fileToken>:<commentId>` so `conversation_binding`, `ahp-watcher`, and `message_delivery` reuse the exact IM pipeline. *(Note: `commentAckReplyIds`, `commentRunIds`, and `commentPending` are in-memory only and reset across bot restarts.)*
 
-## Local SQLite State (10 Tables)
+## Local SQLite State (12 Tables)
 
 Each bot stores its own WAL SQLite DB at `<stateRoot>/lark-bot/<safeAgentId>/bindings.sqlite` (guarded by a sibling `pid` lock):
 
@@ -45,6 +45,8 @@ Each bot stores its own WAL SQLite DB at `<stateRoot>/lark-bot/<safeAgentId>/bin
 | `run_card` | CardKit run-card state (`run_id` PK, `card_kit_id`, `lark_message_id`, `card_seq`, `ack_reaction_id`, `status`, `degraded`, failure flags). |
 | `comment_binding` / `comment_subscription` | Maps cloud-doc comment threads to conversations and tracks subscribed file tokens. |
 | `access_request` | Tracks stranger DM requests (`open_id` PK, `pending \| approved \| denied`, `decided_by`). |
+| `workflow_card` | Tracks workflow execution / human-gate interactive cards (`execution_id` PK, `lark_message_id`, `lark_chat_id`, `state`). |
+| `proposal_card` | Tracks conversation proposal cards (`proposal_id` PK, `conversation_id`, `lark_message_id`, `lark_chat_id`, `state: pending \| adopted \| rejected`, `card_json`) for deduplicated push and in-place resolution updates. |
 
 ## Outbound AHP Watcher, CardKit Run Cards & Interactive Callbacks (ADRs 0031, 0032, 0035, 0071)
 
@@ -59,8 +61,19 @@ Each bot stores its own WAL SQLite DB at `<stateRoot>/lark-bot/<safeAgentId>/bin
   - Flushes deltas every `150 ms` or `120 chars` (1s elapsed ticker). Marks card `degraded = 1` after **3 consecutive failures** (except 1 fresh attempt per `callId` for interactive approval/ask frames). Once an interactive frame closes streaming mode on a card, subsequent updates use full `updateCard` replaces.
   - **Terminal watchdog & seal:** polls `GET /api/agent-runs/:runId` every `5_000 ms` so dropped AHP terminal frames still seal; fetches canonical `finalAnswerText` (retries `[200, 500, 1000] ms`), replaces the card within a `180_000 ms` congestion budget, and closes streaming. If unreplaceable, sends plain text (3 retries with idempotency key) and sets `status = "fallback_text"`.
   - **Queued cards & `MergeHold`:** queued inputs render an `input_card` (Cancel + Steer buttons) and activate a `30_000 ms` `MergeHold` coalescing follow-up text; when promoted, `startRunCard(..., adopt)` reuses the same card.
-- **Interactive button callbacks (`card-actions.ts`):** LRU-deduped (`512` IDs), validated against local `run_card`/`input_card` rows (`messageId` + `chatId` + `runId`/`inputId`), returning synchronous `cardActionToast` responses while invoking backend `/cancel`, `/approval`, `/product-tools/ask/resolve`, `/inputs/:id/{cancel,steer}`, or `/workflow-executions/human-tasks/batch-resolve`.
+- **Interactive button callbacks (`card-actions.ts`):** LRU-deduped (`512` IDs), validated against local `run_card`/`input_card`/`proposal_card` rows (`messageId` + `chatId` + `runId`/`inputId`/`proposalId`) and the agent's `allowedSenders` allowlist, returning synchronous `cardActionToast` responses while invoking backend `/cancel`, `/approval`, `/product-tools/ask/resolve`, `/inputs/:id/{cancel,steer}`, `/proposal-decisions/:id`, `/workflow-executions/human-tasks/batch-resolve`, or `/evals/feedback`.
+- **Proposal cards (`proposal-card.ts`):** synced whenever `onChatState` receives `_meta.proposals` for a bound conversation. Low-risk single-record proposals (`agent_config`, `project_creation`, `project_update`) render a structured summary with inline **Approve** and **Discard** buttons; once resolved (from either Lark or Web), `proposal_card` updates the card in place to a finalized badge. High-risk `workflow_definition` proposals omit the inline **Approve** button and render a script/cron safety note, a **Discard** button, and a Web deep-link (`open_url`) so operators inspect the DAG/scripts before adopting.
 - **Topic vs DM routing (`topic-routing.ts`):** DMs (`p2p`, ADR 0067) stay flat in one conversation (`replyInThread = false`); groups/topics bind one conversation per `(thread_id | root_id)` (`replyInThread = true`).
+
+## Web ↔ Lark Feature Adaptation Boundary
+
+Web (`apps/web`) is the full workbench; Lark (`apps/lark-bot`) is a mobile-first notification and quick-decision surface. New Web chat features MUST be placed in one of three tiers rather than blindly mirroring complex Web UIs into Feishu Card JSON:
+
+| Tier | Criteria | Adaptation Pattern | Concrete Features |
+|---|---|---|---|
+| **Tier 1 — Native Lark Card Loop** | Low input bandwidth, binary/enum decisions, high frequency, safe to judge from a concise summary. | Render native CardKit / Card JSON 2.0 controls, validate callback ownership + `allowedSenders`, and seal/update the card in place. | `ask_question` prompts, tool permission approvals, `agent_config` / `project_creation` / `project_update` proposals (`proposal-card.ts`), workflow human-gate nodes (`workflow-card.ts`), queued input Cancel/Steer (`queued-card.ts`), subtle run-card feedback. |
+| **Tier 2 — Card Summary + Deep-Link to Web** | Code, DAG, long-form persona/document diff, or multi-field review where blind 1-click IM approval is unsafe or unreadable. | Render a concise summary card (key fields + risk/diff notice) with an `open_url` deep-link to the exact Web route (`/chat/<id>`, `/workflows/<id>`, etc.), plus low-risk actions such as **Discard** when applicable. | `workflow_definition` proposals (DAG/script/cron review required before adoption), full `SOUL.md` / prompt editing, long artifact or diagram review, Rewind & Replay branch comparison. |
+| **Tier 3 — Web Workbench Only** | Interactive canvases, live terminals, bulk tables, or system administration. | Do **not** build Lark card UI; deliver completion notifications or summary links to Lark only when triggered from a conversation or scheduled job. | Coding PTY terminals (`/ws/coding/:id`), visual Workflow DAG editor, Eval Suite batch runs & Auto-Tune, Provider/Model/MCP/Lark administration pages. |
 
 ## Supervision & Setup Read Model (`features/lark-bot/`, `agent/lark-surface.ts`)
 

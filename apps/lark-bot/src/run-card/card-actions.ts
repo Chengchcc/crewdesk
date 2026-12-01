@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import {
   getActiveRunCardByLarkMessage,
   getInputCardByLarkMessage,
+  getProposalCardByLarkMessage,
   getRunCardByLarkMessage,
   getWorkflowCardByLarkMessage,
 } from "../bindings-sqlite.js";
@@ -122,6 +123,7 @@ export type RunCardAction =
   | { action: "feedback_tag"; runId: string; tag: RunFeedbackTag }
   | { action: "undo_req_close"; runId: string; requirementId: string }
   | { action: "workflow_human"; executionId: string; nodeId: string; approved: boolean }
+  | { action: "proposal_decision"; proposalId: string; decision: "adopted" | "discarded" }
   /** ADR 0037: drop a message that is still waiting. Cancels THAT input — the
    *  turn already running is untouched. */
   | { action: "cancel_input"; inputId: string }
@@ -162,6 +164,16 @@ export function decodeActionValue(raw: string): RunCardAction | null {
   const inputId = "inputId" in parsed ? parsed.inputId : undefined;
   const executionId = "executionId" in parsed ? parsed.executionId : undefined;
   const wfNodeId = "nodeId" in parsed ? parsed.nodeId : undefined;
+  const proposalId = "proposalId" in parsed ? parsed.proposalId : undefined;
+  const proposalDecision = "decision" in parsed ? parsed.decision : undefined;
+  if (
+    action === "proposal_decision" &&
+    typeof proposalId === "string" &&
+    proposalId.length > 0 &&
+    (proposalDecision === "adopted" || proposalDecision === "discarded")
+  ) {
+    return { action: "proposal_decision", proposalId, decision: proposalDecision };
+  }
   if (action === "cancel_input" && typeof inputId === "string" && inputId.length > 0) {
     return { action: "cancel_input", inputId };
   }
@@ -266,6 +278,11 @@ export interface CardActionDeps {
     nodeId: string,
     approved: boolean,
   ) => Promise<{ error?: unknown }>;
+  /** Adopt or discard a conversation proposal from its Lark card. */
+  resolveProposal?: (
+    proposalId: string,
+    decision: "adopted" | "discarded",
+  ) => Promise<{ error?: unknown }>;
   /** Cancel a queued input (the message only, never the running turn). */
   cancelQueuedInput: (inputId: string) => Promise<{ error?: unknown }>;
   /** Steer a queued input into the running turn (#64). keepIfIdle: if the turn
@@ -351,6 +368,30 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       return "workflow-human-failed";
     }
     return "workflow-human-resolved";
+  }
+  // Proposal cards validate card/chat/proposal ownership against the local
+  // `proposal_card` table (same trust boundary as `workflow_card` / `run_card`).
+  if (action.action === "proposal_decision") {
+    const pCard = getProposalCardByLarkMessage(deps.db, event.messageId);
+    if (!pCard || pCard.larkChatId !== event.chatId || pCard.proposalId !== action.proposalId) {
+      deps.log(
+        `card proposal rejected: operator=${event.operatorId} msg=${event.messageId} chat=${event.chatId} proposal=${action.proposalId} (no matching proposal card)`,
+      );
+      return "rejected";
+    }
+    if (!deps.resolveProposal) {
+      return "proposal-failed";
+    }
+    deps.log(
+      `card proposal decision: operator=${event.operatorId} proposal=${action.proposalId} decision=${action.decision}`,
+    );
+    const { error } = await deps.resolveProposal(action.proposalId, action.decision);
+    if (error) {
+      releaseEventId(event.eventId);
+      deps.log(`card proposal decision failed: ${JSON.stringify(error).slice(0, 120)}`);
+      return "proposal-failed";
+    }
+    return action.decision === "adopted" ? "proposal-adopted" : "proposal-discarded";
   }
   if (action.action === "cancel_input") {
     const queued = getInputCardByLarkMessage(deps.db, event.messageId);

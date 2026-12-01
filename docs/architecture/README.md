@@ -69,7 +69,7 @@ Find the exact pages to read before editing a subsystem:
 ### Surfaces
 - [AHP Surface Contract](./ahp-surface-contract.md) — `@chengchenccc/ahp-client` WS transport, ticket auth, `ahp-chat:/` snapshot & action streams, `_meta` extensions, `EntityLabelResolver`
 - [Web Surface](./web-surface.md) — Next.js 15 console, BFF proxy & `maw_session`, Eden Treaty, navigation IA, English-source i18n skin, split inspector, PTY terminal, E2E message flow
-- [Lark Surface](./lark-surface.md) — `@larksuite/channel` inbound & doc comments, 3-layer access gate, 10 local SQLite tables, CardKit streaming run cards, systemd supervision, E2E flow
+- [Lark Surface](./lark-surface.md) — `@larksuite/channel` inbound & doc comments, 3-layer access gate, 12 local SQLite tables, CardKit streaming run cards, proposal/workflow cards, Web-Lark feature boundary, systemd supervision, E2E flow
 
 ### Security, Operations & Archives
 - [Security Model](./security-model.md) — Single-operator threat model, auth, path jail, URL guard, OS sandboxes (`bwrap`/`sandbox-exec`), allowlist proxy, open security debt register

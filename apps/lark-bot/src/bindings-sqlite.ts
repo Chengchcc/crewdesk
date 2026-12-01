@@ -1062,3 +1062,95 @@ export function getWorkflowCardByLarkMessage(
     createdAt: row.createdAt,
   };
 }
+
+// ─── proposal_card (ownership validation + Web/Lark sync for proposal cards) ─
+
+export interface ProposalCardRecord {
+  proposalId: string;
+  larkMessageId: string;
+  larkChatId: string;
+  cardKitId: string | null;
+  status: string;
+  sequence: number;
+  createdAt: number;
+}
+
+export function putProposalCard(
+  db: Database,
+  rec: {
+    proposalId: string;
+    larkMessageId: string;
+    larkChatId: string;
+    cardKitId?: string | null;
+    status?: string;
+    sequence?: number;
+  },
+): void {
+  d(db)
+    .insert(schema.proposalCard)
+    .values({
+      proposalId: rec.proposalId,
+      larkMessageId: rec.larkMessageId,
+      larkChatId: rec.larkChatId,
+      cardKitId: rec.cardKitId ?? null,
+      status: rec.status ?? "pending",
+      sequence: rec.sequence ?? 1,
+      createdAt: Date.now(),
+    })
+    .onConflictDoNothing()
+    .run();
+}
+
+export function getProposalCardByProposalId(
+  db: Database,
+  proposalId: string,
+): ProposalCardRecord | null {
+  const row = d(db)
+    .select()
+    .from(schema.proposalCard)
+    .where(eq(schema.proposalCard.proposalId, proposalId))
+    .get();
+  if (!row) return null;
+  return {
+    proposalId: row.proposalId,
+    larkMessageId: row.larkMessageId,
+    larkChatId: row.larkChatId,
+    cardKitId: row.cardKitId ?? null,
+    status: row.status,
+    sequence: row.sequence,
+    createdAt: row.createdAt,
+  };
+}
+
+export function getProposalCardByLarkMessage(
+  db: Database,
+  larkMessageId: string,
+): ProposalCardRecord | null {
+  const row = d(db)
+    .select()
+    .from(schema.proposalCard)
+    .where(eq(schema.proposalCard.larkMessageId, larkMessageId))
+    .get();
+  if (!row) return null;
+  return {
+    proposalId: row.proposalId,
+    larkMessageId: row.larkMessageId,
+    larkChatId: row.larkChatId,
+    cardKitId: row.cardKitId ?? null,
+    status: row.status,
+    sequence: row.sequence,
+    createdAt: row.createdAt,
+  };
+}
+
+export function updateProposalCardState(
+  db: Database,
+  proposalId: string,
+  patch: { status: string; sequence: number },
+): void {
+  d(db)
+    .update(schema.proposalCard)
+    .set({ status: patch.status, sequence: patch.sequence })
+    .where(eq(schema.proposalCard.proposalId, proposalId))
+    .run();
+}
