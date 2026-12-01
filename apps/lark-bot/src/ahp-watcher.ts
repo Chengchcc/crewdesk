@@ -17,7 +17,11 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "@microsoft/agent-host-protocol";
 import { AhpClient, type AhpTransport } from "@microsoft/agent-host-protocol/client";
-import { type AhpDeliveryDeps, deliverChatState } from "./ahp-delivery.js";
+import {
+  type AhpDeliveryDeps,
+  deliverChatState,
+  markSettledTurnsDelivered,
+} from "./ahp-delivery.js";
 
 export interface AhpWatcherDeps extends AhpDeliveryDeps {
   readonly backendUrl: string;
@@ -30,6 +34,9 @@ export interface AhpWatcherDeps extends AhpDeliveryDeps {
     signal?: AbortSignal,
   ) => Promise<{ ticket: string; wsBase: string }>;
   readonly reconnectDelayMs?: number;
+  /** When true, mark pre-existing settled turns on the initial snapshot as
+   *  already delivered before running `deliverChatState` (anti-flood for `/bind`). */
+  readonly skipInitialHistory?: boolean;
   /** Called once when the backend reports the conversation no longer exists
    *  (JSON-RPC -32008) and the watcher terminates permanently instead of
    *  spinning in the reconnect loop. */
@@ -61,6 +68,7 @@ export function watchConversationOverAhp(
   const uri = chatUri(conversationId);
   const target = { conversationId, larkChatId };
   let closed = false;
+  let skippedInitial = false;
   let active: AhpClientLike | undefined;
   const closeController = new AbortController();
 
@@ -97,6 +105,10 @@ export function watchConversationOverAhp(
         | ChatState
         | undefined;
       if (state) {
+        if (deps.skipInitialHistory && !skippedInitial) {
+          markSettledTurnsDelivered(state, target, deps.db);
+          skippedInitial = true;
+        }
         await deliverChatState(state, target, deps);
       } else {
         console.error(`[ahp-watcher] no snapshot for ${uri}; waiting for actions`);

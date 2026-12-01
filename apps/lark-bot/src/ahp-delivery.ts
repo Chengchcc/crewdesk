@@ -44,6 +44,45 @@ export interface AhpDeliveryDeps {
   readonly onChatState?: (state: ChatState, target: AhpDeliveryTarget) => void | Promise<void>;
 }
 
+/** Mark every already-settled turn in `state.turns` as delivered for `target`
+ *  without sending to Lark. Used when `/bind` attaches a pre-existing Web
+ *  conversation to a Lark chat so historical messages do not flood the group
+ *  while `state.activeTurn` and all future turns still deliver normally. */
+export function markSettledTurnsDelivered(
+  state: ChatState,
+  target: AhpDeliveryTarget,
+  db: Database,
+): number {
+  let marked = 0;
+  const now = Date.now();
+  for (const turn of state.turns) {
+    for (const part of turn.responseParts) {
+      let key: string | undefined;
+      if ((part.kind as string) === "markdown") {
+        key = messageIdOf(part);
+      } else if ((part.kind as string) === "contentRef") {
+        const ct = contentTypeOf(part);
+        if (ct?.startsWith("image/")) key = uriOf(part);
+      }
+      if (!key) continue;
+      const existing = getMessageDelivery(db, target.conversationId, key, target.larkChatId);
+      if (existing && isSucceededMessageState(MessageStateSchema.parse(existing.lastState))) {
+        continue;
+      }
+      upsertMessageDelivery(db, {
+        conversationId: target.conversationId,
+        messageId: key,
+        larkChatId: target.larkChatId,
+        lastState: "done",
+        lastSeq: 0,
+        updatedAt: now,
+      });
+      marked++;
+    }
+  }
+  return marked;
+}
+
 /** Sends whatever the state says has not been sent yet. Safe to re-run. */
 export async function deliverChatState(
   state: ChatState,

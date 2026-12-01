@@ -111,6 +111,32 @@ export function putConversationBinding(db: Database, binding: ConversationBindin
     .run();
 }
 
+/** Insert or replace a conversation's Lark binding (used by explicit `/bind`
+ *  so attaching an existing Web conversation updates its target chat/topic). */
+export function upsertConversationBinding(db: Database, binding: ConversationBinding): void {
+  d(db)
+    .insert(schema.conversationBinding)
+    .values({
+      conversationId: binding.conversationId,
+      larkChatId: binding.larkChatId,
+      chatType: binding.chatType,
+      chatMode: binding.chatMode,
+      topicRootMessageId: binding.topicRootMessageId,
+      createdAt: binding.createdAt,
+    })
+    .onConflictDoUpdate({
+      target: schema.conversationBinding.conversationId,
+      set: {
+        larkChatId: binding.larkChatId,
+        chatType: binding.chatType,
+        chatMode: binding.chatMode,
+        topicRootMessageId: binding.topicRootMessageId,
+        createdAt: binding.createdAt,
+      },
+    })
+    .run();
+}
+
 // ─── comment_binding / comment_subscription (ADR 0044) ─────────────
 
 /** One comment line (document + comment thread) and the conversation it owns. */
@@ -341,6 +367,28 @@ export function rememberTopicKeys(
       .insert(schema.topicBinding)
       .values({ larkChatId, topicKey: key, conversationId, createdAt })
       .onConflictDoNothing()
+      .run();
+  }
+}
+
+/** Explicitly assign topic keys to a conversation, overwriting any prior owner
+ *  (used by `/bind` when rebinding an existing group topic to a Web session). */
+export function assignTopicKeys(
+  db: Database,
+  larkChatId: string,
+  conversationId: string,
+  keys: readonly string[],
+  createdAt: number,
+): void {
+  for (const key of keys) {
+    if (!key) continue;
+    d(db)
+      .insert(schema.topicBinding)
+      .values({ larkChatId, topicKey: key, conversationId, createdAt })
+      .onConflictDoUpdate({
+        target: [schema.topicBinding.larkChatId, schema.topicBinding.topicKey],
+        set: { conversationId, createdAt },
+      })
       .run();
   }
 }

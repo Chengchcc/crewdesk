@@ -213,4 +213,9 @@ export const chatZh: Record<string, string> = {
     "临时提示词补丁（仅追加到本次重跑的 SOUL.md，不改线上成员）",
   "e.g. Dispatch repository investigations to coder immediately instead of guessing.":
     "例如：遇到仓库排查问题先调 dispatch 派给 coder，不要自己空猜。",
+  "Copy Lark /bind command": "复制飞书 /bind 绑定命令",
+  "Copy /bind command for Lark group": "复制飞书群绑定命令（/bind）",
+  "Copied {cmd} — @mention the bot in any Lark group to bind this session":
+    "已复制 {cmd} — 在任意飞书群中 @机器人 发送即可绑定此会话",
+  "Send {cmd} in a Lark group to bind this session": "在飞书群中 @机器人 发送 {cmd} 即可绑定此会话",
 };

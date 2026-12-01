@@ -10,6 +10,7 @@ import {
   FlaskConical,
   FolderOpen,
   GitFork,
+  Link2,
   PanelRight,
   PanelRightClose,
   Play,
@@ -427,6 +428,18 @@ export function ConversationCanvas({
   const terminalHref = `/coding?${terminalParams.toString()}`;
   const artifactsHref = `/artifacts?conversation=${encodeURIComponent(conversationId)}`;
   const requirementsHref = `/requirements?conversation=${encodeURIComponent(conversationId)}`;
+
+  const handleCopyLarkBind = useCallback(async () => {
+    const cmd = `/bind ${conversationId}`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      toast.success(
+        t("Copied {cmd} — @mention the bot in any Lark group to bind this session", { cmd }),
+      );
+    } catch {
+      toast.info(t("Send {cmd} in a Lark group to bind this session", { cmd }));
+    }
+  }, [conversationId]);
 
   // ADR 0082 D7: replace the redundant 1:1 Members card with live Session Context.
   const contextPanels = (
@@ -860,6 +873,16 @@ export function ConversationCanvas({
               <FlaskConical className="size-4" />
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={handleCopyLarkBind}
+            aria-label={t("Copy Lark /bind command")}
+            title={t("Copy /bind command for Lark group")}
+            className="text-(--mute) hover:text-(--ink)"
+          >
+            <Link2 className="size-4" />
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"

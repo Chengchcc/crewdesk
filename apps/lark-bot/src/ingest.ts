@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { parseOwnerCommand } from "./access-requests.js";
 import {
+  assignTopicKeys,
   chatHasConversations,
   confirmInbound,
   findConversationByTopicKey,
@@ -17,6 +18,7 @@ import {
   rememberTopicKeys,
   reserveInbound,
   setTopicRoot,
+  upsertConversationBinding,
 } from "./bindings-sqlite.js";
 import { createClient } from "./client.js";
 import type { LarkMessageEvent } from "./event-parser.js";
@@ -35,9 +37,10 @@ export interface IngestContext {
   backendUrl: string;
   backendAuthToken: string | null;
   profile: string;
-  /** Reply to a control command (/stop) — direct text send, not a
-   * conversation message. */
-  onCommandReply?: (chatId: string, text: string) => Promise<void>;
+  /** Reply to a control command (/stop, /bind) — direct text send, not a
+   * conversation message. Optional `conversationId` pins the reply into that
+   * conversation's topic instead of guessing the chat's newest topic. */
+  onCommandReply?: (chatId: string, text: string, conversationId?: string) => Promise<void>;
   /** ADR 0067: a DM from someone outside the allowlist is an access request.
    *  The caller persists it and tells both sides; ingest only decides that it
    *  IS one (the policy stays pure). */
@@ -60,9 +63,13 @@ export interface IngestContext {
     executionId?: string,
   ) => Promise<{ update: (state: WorkflowCardState) => Promise<boolean> } | null>;
   /** Called when a new conversation is bound (one per topic) — allows
-   *  dynamic SSE subscription. The chat id travels with it so the caller does
-   *  not have to look the binding up again. */
-  onNewBinding?: (conversationId: string, larkChatId: string) => void;
+   *  dynamic AHP subscription. `skipInitialHistory` suppresses re-sending
+   *  pre-existing Web turns when `/bind` attaches an existing conversation. */
+  onNewBinding?: (
+    conversationId: string,
+    larkChatId: string,
+    opts?: { skipInitialHistory?: boolean },
+  ) => void;
   /** Called when a stale binding is forgotten (404 from backend) so the caller
    *  closes and deletes its orphaned AHP watcher. */
   onForgetBinding?: (conversationId: string) => void;
@@ -594,6 +601,105 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
       });
     }
     return { action: "consumed", triggered: false, triggeredRuns: [] };
+  }
+  if (slashCmd?.kind === "bind") {
+    if (!slashCmd.conversationId) {
+      await ctx.onCommandReply?.(
+        event.chat_id,
+        "用法：/bind <会话ID>（支持直接粘贴 Web 会话链接或点击 Web 顶栏「绑定飞书」复制命令）。",
+      );
+      return { action: "consumed", triggered: false, triggeredRuns: [] };
+    }
+    if (inboundExists(db, event.event_id, event.message_id)) {
+      return { action: "skipped", triggered: false, triggeredRuns: [] };
+    }
+    reserveInbound(db, event.event_id, event.message_id, event.chat_id);
+
+    const targetConvId = slashCmd.conversationId;
+    const { data: convData, error: convError } = await client.api
+      .conversations({ id: targetConvId })
+      .get();
+    if (convError || typeof convData !== "object" || convData === null) {
+      confirmInbound(db, event.event_id, null, null);
+      await ctx.onCommandReply?.(
+        event.chat_id,
+        `未找到会话 \`${targetConvId}\`，请确认会话 ID 是否正确。`,
+      );
+      return { action: "consumed", triggered: false, triggeredRuns: [] };
+    }
+    const convRecord = convData as Record<string, unknown>;
+    const convAgentId =
+      typeof convRecord.agentId === "string" && convRecord.agentId.length > 0
+        ? convRecord.agentId
+        : null;
+    if (convAgentId && convAgentId !== selfAgentId) {
+      confirmInbound(db, event.event_id, null, null);
+      await ctx.onCommandReply?.(
+        event.chat_id,
+        `会话 \`${targetConvId}\` 属于成员 \`${convAgentId}\`，与当前机器人（\`${selfAgentId}\`）不匹配，无法绑定。`,
+      );
+      return { action: "consumed", triggered: false, triggeredRuns: [] };
+    }
+
+    const existingBinding = getConversationBinding(db, targetConvId);
+    const movedFromOtherChat =
+      existingBinding !== null && existingBinding.larkChatId !== event.chat_id;
+    const alreadySameChat =
+      existingBinding !== null && existingBinding.larkChatId === event.chat_id;
+
+    if (movedFromOtherChat) {
+      forgetConversationBinding(db, targetConvId);
+      ctx.onForgetBinding?.(targetConvId);
+    }
+
+    let mid = getMemberBinding(db, event.chat_id, event.sender_id);
+    if (!mid) {
+      mid = `human:lark:${event.sender_id}`;
+      putMemberBinding(db, event.chat_id, event.sender_id, mid);
+    }
+
+    const prevId = newestConversationForChat(db, event.chat_id);
+    const prevBinding = prevId ? getConversationBinding(db, prevId) : null;
+    const nextCreatedAt = Math.max(Date.now(), (prevBinding?.createdAt ?? 0) + 1);
+    const bindRememberKeys = topicKeysToRemember(event);
+
+    db.transaction(() => {
+      upsertConversationBinding(db, {
+        conversationId: targetConvId,
+        larkChatId: event.chat_id,
+        chatType: event.chat_type,
+        chatMode:
+          alreadySameChat && existingBinding.chatMode
+            ? existingBinding.chatMode
+            : (prevBinding?.chatMode ?? null),
+        topicRootMessageId: event.chat_type === "group" ? topicRootMessageId(event) : null,
+        createdAt: nextCreatedAt,
+      });
+      if (event.chat_type === "group") {
+        assignTopicKeys(db, event.chat_id, targetConvId, bindRememberKeys, nextCreatedAt);
+      }
+    })();
+
+    onNewBinding?.(targetConvId, event.chat_id, { skipInitialHistory: !alreadySameChat });
+    confirmInbound(db, event.event_id, targetConvId, null);
+
+    const rawTitle =
+      typeof convRecord.title === "string" && convRecord.title.trim().length > 0
+        ? convRecord.title.trim()
+        : null;
+    const label = rawTitle ? `「${rawTitle}」（${targetConvId}）` : `\`${targetConvId}\``;
+    const replyText = movedFromOtherChat
+      ? `已将会话 ${label} 改绑至当前飞书群（原群已解绑），后续新消息与审批卡将在此同步。`
+      : alreadySameChat
+        ? `会话 ${label} 已绑定当前飞书群，已同步到此话题。`
+        : `已绑定会话 ${label}，后续新消息与审批卡将在此话题同步（历史消息不重复刷屏）。`;
+    await ctx.onCommandReply?.(event.chat_id, replyText, targetConvId);
+    return {
+      action: "consumed",
+      conversationId: targetConvId,
+      triggered: false,
+      triggeredRuns: [],
+    };
   }
   if (slashCmd?.kind === "new") {
     if (inboundExists(db, event.event_id, event.message_id)) {

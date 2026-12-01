@@ -449,7 +449,11 @@ function activeTurnAuthorAgentId(chat: ChatState): string | undefined {
   return undefined;
 }
 
-function ensureWatcher(conversationId: string, larkChatId: string) {
+function ensureWatcher(
+  conversationId: string,
+  larkChatId: string,
+  opts?: { skipInitialHistory?: boolean },
+) {
   if (watchers.has(conversationId)) return;
   const handle = watchConversationOverAhp(conversationId, larkChatId, {
     db: state.db,
@@ -458,6 +462,7 @@ function ensureWatcher(conversationId: string, larkChatId: string) {
     selfAgentId: args.agentId,
     backendUrl: args.backendUrl,
     backendAuthToken: args.backendAuthToken,
+    skipInitialHistory: opts?.skipInitialHistory,
     onSend: async (chatId, text, idempotencyKey) => {
       // A comment lane answers into its own thread (ADR 0044): the synthetic
       // chat id is where that identity travels.
@@ -806,11 +811,11 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
     profile,
     // #65: image messages download with the same tenant token CardKit uses.
     fetchImage: (messageId, fileKey) => fetchLarkImage(cardTokens, messageId, fileKey),
-    onNewBinding: (conversationId, larkChatId) => {
+    onNewBinding: (conversationId, larkChatId, opts) => {
       // A new topic opened: watch its conversation (each topic is its own
       // conversation now, so this is the only place watchers are created at
       // runtime — startup restores the rest).
-      ensureWatcher(conversationId, larkChatId);
+      ensureWatcher(conversationId, larkChatId, opts);
     },
     onForgetBinding: (oldConversationId) => {
       const oldWatcher = watchers.get(oldConversationId);
@@ -1005,11 +1010,11 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         toUserId: operatorId,
       });
     },
-    onCommandReply: async (chatId, text) => {
-      // Chat-wide notice ("nothing to stop"), but it must not open a topic of
-      // its own: answer in this chat's newest topic, or plainly when the chat
-      // has no topic yet.
-      const targetConversation = newestConversationForChat(state.db, chatId);
+    onCommandReply: async (chatId, text, conversationId) => {
+      // Chat-wide notice ("nothing to stop"), or topic-pinned notice (`/bind`),
+      // answered in the target topic (or chat's newest topic) rather than
+      // spawning an orphan topic.
+      const targetConversation = conversationId ?? newestConversationForChat(state.db, chatId);
       const result = targetConversation
         ? await sendIntoTopic({
             db: state.db,

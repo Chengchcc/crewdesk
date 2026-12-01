@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatState } from "@microsoft/agent-host-protocol";
-import { deliverChatState } from "./ahp-delivery.js";
+import { deliverChatState, markSettledTurnsDelivered } from "./ahp-delivery.js";
 import { getMessageDelivery, openBindings, upsertMessageDelivery } from "./bindings-sqlite.js";
 
 let db: Database;
@@ -241,5 +241,51 @@ describe("AHP delivery of produced images (#65 output direction)", () => {
   test("a text-only channel skips image parts without recording them", async () => {
     await deliverChatState(stateWith([imagePart(uri)]), target, { db, onSend: async () => {} });
     expect(getMessageDelivery(db, "c1", uri, "chat-1")).toBeNull();
+  });
+
+  test("markSettledTurnsDelivered suppresses historical turns & images while delivering activeTurn", async () => {
+    const sentText: string[] = [];
+    const sentImg: string[] = [];
+    const state: ChatState = {
+      resource: "ahp-chat:/c1",
+      title: "t",
+      status: 1 as never,
+      modifiedAt: new Date(0).toISOString(),
+      turns: [
+        {
+          id: "run-old",
+          startedAt: new Date(0).toISOString(),
+          message: { text: "old", origin: { kind: "user" as never } },
+          responseParts: [
+            { kind: "markdown", content: "old reply", _meta: { messageId: "m-old" } },
+            imagePart(uri),
+          ] as never,
+        },
+      ],
+      activeTurn: {
+        id: "run-live",
+        startedAt: new Date(0).toISOString(),
+        message: { text: "live", origin: { kind: "user" as never } },
+        responseParts: [
+          { kind: "markdown", content: "live reply", _meta: { messageId: "m-live" } },
+        ] as never,
+      },
+    };
+
+    const marked = markSettledTurnsDelivered(state, target, db);
+    expect(marked).toBe(2);
+
+    await deliverChatState(state, target, {
+      db,
+      onSend: async (_chat, text) => {
+        sentText.push(text);
+      },
+      onSendImage: async (_chat, u) => {
+        sentImg.push(u);
+      },
+    });
+
+    expect(sentText).toEqual(["live reply"]);
+    expect(sentImg).toEqual([]);
   });
 });

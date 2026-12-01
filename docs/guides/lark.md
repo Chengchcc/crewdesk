@@ -28,4 +28,5 @@ Because CrewDesk follows a single-operator trust model, inbound Lark messages ar
 ## Multi-Surface Handoff
 
 - Conversations started from Lark appear immediately under **Work sessions** (`/chat`) in the Web console.
+- **Bind an existing Web session to a Lark group**: click the link icon (**Copy /bind command**) in the Web chat top bar and send `@Bot /bind <conversationId>` (or paste the full Web `/chat/<id>` URL or `chats://<id>` URI) inside any authorized Lark group or topic. The bot verifies the session belongs to the same agent, attaches that topic to the Web session, skips already-settled history to avoid flooding the group, and syncs all new turns and approval cards bidirectionally.
 - Delivery notices, reminders, and settled answers stay in sync across both surfaces while avoiding cross-agent misattribution (the Lark surface only delivers front-desk PA replies, never raw worker noise).

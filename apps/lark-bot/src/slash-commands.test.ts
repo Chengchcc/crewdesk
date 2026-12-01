@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   findConversationByTopicKey,
+  getConversationBinding,
   newestConversationForChat,
   openBindings,
   putConversationBinding,
@@ -99,6 +100,35 @@ describe("parseSlashCommand & stripLeadingMentions", () => {
     });
     // Without matching mentions, literal @text is NOT stripped.
     expect(parseSlashCommand("@TestBot /new", [])).toBeNull();
+  });
+
+  test("parses /bind with plain ID, chats:// URI, full Web URL, or bare usage", () => {
+    expect(parseSlashCommand("/bind")).toEqual({ kind: "bind", conversationId: null });
+    expect(parseSlashCommand("/bind conv_web_42")).toEqual({
+      kind: "bind",
+      conversationId: "conv_web_42",
+    });
+    expect(parseSlashCommand("/bind chats://conv_web_42")).toEqual({
+      kind: "bind",
+      conversationId: "conv_web_42",
+    });
+    expect(
+      parseSlashCommand("/bind https://console.local:3001/chat/conv_web_42?foo=1#bottom"),
+    ).toEqual({
+      kind: "bind",
+      conversationId: "conv_web_42",
+    });
+    expect(
+      parseSlashCommand("@TestBot /bind conv_web_42", [{ key: "@_user_1", name: "TestBot" }]),
+    ).toEqual({
+      kind: "bind",
+      conversationId: "conv_web_42",
+    });
+    expect(parseSlashCommand("/bind bad id with spaces")).toEqual({
+      kind: "bind",
+      conversationId: "bad",
+    });
+    expect(parseSlashCommand("/bind ???")).toEqual({ kind: "bind", conversationId: null });
   });
 });
 
@@ -258,5 +288,149 @@ describe("ingest slash commands", () => {
     expect(replies[0]).toContain("BACKEND_SUMMARY_MODEL");
     expect(replies[1]).toContain("已压缩");
     expect(replies[2]).toBe(SLASH_HELP_TEXT);
+  });
+
+  test("group /bind attaches existing Web conversation with skipInitialHistory and routes replies there", async () => {
+    const db = makeDb();
+    const replies: Array<{ chatId: string; text: string; convId?: string }> = [];
+    const bindings: Array<{ convId: string; chatId: string; skip?: boolean }> = [];
+    const seen = mockFetch([
+      AGENT_CFG,
+      { body: { conversationId: "conv_web_novel", agentId: "agent-slash", title: "小说总控" } },
+      // Follow-up reply in the same topic
+      AGENT_CFG,
+      { body: { seq: 12, triggeredRuns: [] } },
+    ]);
+
+    const ctx = {
+      db,
+      selfAgentId: "agent-slash",
+      selfAgentName: "TestBot",
+      botDisplayName: "TestBot",
+      backendUrl: "http://localhost",
+      backendAuthToken: null,
+      profile: "test",
+      onNewBinding: (convId: string, chatId: string, opts?: { skipInitialHistory?: boolean }) => {
+        bindings.push({ convId, chatId, skip: opts?.skipInitialHistory });
+      },
+      onCommandReply: async (chatId: string, text: string, convId?: string) => {
+        replies.push({ chatId, text, convId });
+      },
+    };
+
+    const bindRes = await ingest(
+      dmEvent({
+        event_id: "e_bind_1",
+        message_id: "om_bind_root",
+        chat_id: "oc_group_novel",
+        chat_type: "group",
+        content: "@_user_1 /bind conv_web_novel",
+        mentions: [{ key: "@_user_1", name: "TestBot" }],
+      }),
+      ctx,
+    );
+
+    expect(bindRes.action).toBe("consumed");
+    expect(bindRes.conversationId).toBe("conv_web_novel");
+    expect(bindings).toEqual([{ convId: "conv_web_novel", chatId: "oc_group_novel", skip: true }]);
+    expect(replies[0]?.convId).toBe("conv_web_novel");
+    expect(replies[0]?.text).toContain("小说总控");
+    expect(getConversationBinding(db, "conv_web_novel")?.topicRootMessageId).toBe("om_bind_root");
+    expect(findConversationByTopicKey(db, "oc_group_novel", "om_bind_root")).toBe("conv_web_novel");
+
+    // Follow-up message inside the topic routes directly to conv_web_novel
+    const followRes = await ingest(
+      dmEvent({
+        event_id: "e_bind_follow",
+        message_id: "om_follow_1",
+        root_id: "om_bind_root",
+        thread_id: "omt_novel_1",
+        chat_id: "oc_group_novel",
+        chat_type: "group",
+        content: "@_user_1 帮我把第一章细纲发出来",
+        mentions: [{ key: "@_user_1", name: "TestBot" }],
+      }),
+      ctx,
+    );
+
+    expect(followRes.conversationId).toBe("conv_web_novel");
+    expect(seen.some((r) => r.url.includes("/api/conversations/conv_web_novel/messages"))).toBe(
+      true,
+    );
+  });
+
+  test("/bind rejects missing conversation (404), mismatched agentId, and moves across chats cleanly", async () => {
+    const db = makeDb();
+    const replies: string[] = [];
+    const forgotten: string[] = [];
+    const bindings: Array<{ convId: string; chatId: string; skip?: boolean }> = [];
+
+    // Pre-existing binding on chat A
+    putConversationBinding(db, {
+      conversationId: "conv_move",
+      larkChatId: "oc_group_old",
+      chatType: "group",
+      chatMode: "group",
+      topicRootMessageId: "om_old_root",
+      createdAt: 1000,
+    });
+    // Pre-existing topic in chat B pointing to another conversation
+    rememberTopicKeys(db, "oc_group_new", "conv_other", ["omt_topic_b"], 900);
+
+    mockFetch([
+      // 1) 404
+      AGENT_CFG,
+      { status: 404, body: { error: "Not found" } },
+      // 2) wrong agent
+      AGENT_CFG,
+      { body: { conversationId: "conv_worker", agentId: "other-agent", title: "Worker" } },
+      // 3) move from oc_group_old -> oc_group_new inside existing topic omt_topic_b
+      AGENT_CFG,
+      { body: { conversationId: "conv_move", agentId: "agent-slash", title: "改绑测试" } },
+    ]);
+
+    const ctx = {
+      db,
+      selfAgentId: "agent-slash",
+      selfAgentName: "TestBot",
+      botDisplayName: "TestBot",
+      backendUrl: "http://localhost",
+      backendAuthToken: null,
+      profile: "test",
+      onForgetBinding: (id: string) => forgotten.push(id),
+      onNewBinding: (convId: string, chatId: string, opts?: { skipInitialHistory?: boolean }) =>
+        bindings.push({ convId, chatId, skip: opts?.skipInitialHistory }),
+      onCommandReply: async (_c: string, text: string) => {
+        replies.push(text);
+      },
+    };
+
+    await ingest(dmEvent({ event_id: "e_404", message_id: "m_404", content: "/bind nope" }), ctx);
+    await ingest(
+      dmEvent({ event_id: "e_wrong", message_id: "m_wrong", content: "/bind conv_worker" }),
+      ctx,
+    );
+    await ingest(
+      dmEvent({
+        event_id: "e_move",
+        message_id: "om_move_msg",
+        root_id: "om_topic_b_root",
+        thread_id: "omt_topic_b",
+        chat_id: "oc_group_new",
+        chat_type: "group",
+        content: "@_user_1 /bind conv_move",
+        mentions: [{ key: "@_user_1", name: "TestBot" }],
+      }),
+      ctx,
+    );
+
+    expect(replies[0]).toContain("未找到会话");
+    expect(replies[1]).toContain("不匹配");
+    expect(replies[2]).toContain("改绑");
+    expect(forgotten).toEqual(["conv_move"]);
+    expect(getConversationBinding(db, "conv_move")?.larkChatId).toBe("oc_group_new");
+    // Existing topic key omt_topic_b was overwritten to point at conv_move
+    expect(findConversationByTopicKey(db, "oc_group_new", "omt_topic_b")).toBe("conv_move");
+    expect(bindings).toEqual([{ convId: "conv_move", chatId: "oc_group_new", skip: true }]);
   });
 });
