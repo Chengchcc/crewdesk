@@ -2,7 +2,7 @@
 
 # CrewDesk
 
-**自托管的 AI 工程团队工作台：一个超级助理统筹多位专职 Agent，统一接入 `oma` / Claude Code / `pi` / `omp` 四种引擎，共享 Git Wiki 与 Web / 飞书实时同步。**
+**前台守住你的注意力，后台跑起 AI-Native 工程团队——单机 Bun + SQLite 统一接入 `oma` / Claude Code / `pi` / `omp` 四引擎，内置实时 HTML 预览、Rewind/Replay 评测飞轮、Git Wiki 与 Web / 飞书实时同步。**
 
 [English](README.md) · **简体中文** · [官方网站](https://chengchcc.github.io/crewdesk/?lang=zh) · [使用文档](https://chengchcc.github.io/crewdesk/docs/zh/)
 
@@ -16,25 +16,28 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![CI](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml)
 
-[PA + Worker 协作模型](#-pa--worker-团队协作模型) · [Skills + MCP 操控](#-用对话操控整个工作台skills--product-mcp) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [架构设计](#-架构设计) · [安全模型](#-安全模型) · [文档入口](#-文档入口)
+[产品模型](#-双核心支柱注意力管理--ai-native-工程闭环) · [PA + Worker](#-pa--worker-团队协作模型) · [Skills + MCP](#-用对话操控整个工作台skills--product-mcp) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [架构设计](#-架构设计) · [安全模型](#-安全模型) · [文档入口](#-文档入口)
 
 <br />
 
 <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">
-  <img src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp" alt="CrewDesk 主流程演示：Today、对话与产物、事项追踪、多引擎团队、Workflow DAG 与 Git Wiki" width="100%" />
+  <img src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp" alt="CrewDesk 主流程演示：Today、对话实时 HTML 预览与问答、事项追踪、多引擎团队、Workflow DAG、可观测与回归评测及 Git Wiki" width="100%" />
 </a>
 
-<sub>主流程演示：Today → 对话与产物预览 → 事项追踪 → 四引擎团队 → Workflow DAG → Git Wiki · <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">下载高清 MP4</a></sub>
+<sub>主流程演示：Today → 对话（Ask 问答与实时 HTML 预览）→ 事项追踪 → 四引擎团队 → Workflow DAG → 可观测与回归评测 → Git Wiki · <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">下载高清 MP4</a></sub>
 
 </div>
 
 ---
 
-大多数 Coding Agent 都困在各自的终端标签页里。**CrewDesk** 用单机 Bun + SQLite 技术栈，把它们组织成一支可协作、可审计、可自托管的 AI 工程团队：
+当研发从单个 Coding Agent 扩展成一支多引擎团队，最先到达瓶颈的不是 Token 额度，而是**人的注意力**。**CrewDesk** 在单机 Bun + SQLite 技术栈上，把零散终端里的 Agent 组织成一支可审计、可自进化的工程团队：
 
-- 在 Web 控制台或飞书里直接找你的**超级助理（PA）**沟通。
-- PA 把真实目标沉淀为**事项（Requirement）**，拆解派单给专职成员（开发 / 调研 / 评审）在独立 Git 副本里干活，并把长期经验沉淀进 **Git 驱动的共享 Wiki**。
-- 同一支团队可混用 **`oma`**、**Claude Code**、**`pi`**、**`omp`** 四个引擎，走同一条 ACP 协议轨，自带 fail-closed 人工审批与进程沙箱，无需 Docker Compose、Postgres 或 Redis。
+## 🧭 双核心支柱：注意力管理 × AI-Native 工程闭环
+
+| 核心支柱 | 解决什么问题 | 内置关键能力 |
+|---|---|---|
+| **注意力管理** | 把多终端工具噪音、Worker 内部来回与原始日志挡在视野之外，让你只把精力花在不可替代的决策上。 | **PA 注意力防火墙**与 `/today` 待决分诊 · 持久化 **Ask 问答卡**与 Fail-Closed 审批 · **二号成员交付门** · `提议 ≠ 保存` + **提案 Eval 回归门禁** · 零日志 **AI 健康摘要**（自动压缩 Top 1–3 异常，取代人工翻仪表盘）。 |
+| **AI-Native 工程闭环** | 让每一次对话、回放、故障与交付都可寻址、可调参复现、可沉淀为回归用例并持续自进化。 | **四引擎统一 ACP 接入**（`oma` · Claude Code · `pi` · `omp`） · **7 类 `@ Cite` 领域资源协议** + 对话内嵌沙箱 HTML/SVG 预览与图片粘贴 · **Rewind / Replay** 旋钮调参工作台 → 一键固化 `*.eval.json` · 带工具沙箱与 `mockAnswers` 的 **Functional Evals** + **`eval_auto_tune`** · **Git Wiki** 知识飞轮。 |
 
 ## 👥 PA + Worker 团队协作模型
 
@@ -75,35 +78,36 @@ flowchart LR
 
 在 CrewDesk 里，会话不只是用来写代码——**你可以直接通过对话操控整个控制台的功能**。
 
-成员、项目、工作流等编辑页都内置了侧边 PA 会话面板。输入 `/` 即可点名调用 `skills/` 目录下的内置 **Skill**，PA 经由后端按次注入的三个 **Product MCP** 服务（`product-tools`、`agent-config`、`workflow`，每次 Run 独立临时 token，结束即吊销）读取真实状态并生成改动建议。
+成员、项目、工作流与评测编辑页均内置侧边 PA 会话面板。输入 `/` 即可点名调用 `skills/` 目录下的 **11 个渐进式 Skill**，PA 经由后端按次注入的 **Product MCP** 服务（`product-tools`、`agent-config`、`workflow`，每次 Run 独立临时 token，结束即吊销）读取真实状态并生成改动建议。
 
-**提议 ≠ 保存**：Agent 永远不会偷偷覆盖你的团队配置、项目绑定或工作流定义。所有修改都会渲染为逐字段对比的 **Proposal 卡片**（点击「填入表单」→ 人工审阅 → 显式「保存」才落盘）。
+**提议 ≠ 保存 + 提案 Eval 回归门禁**：Agent 永远不会偷偷覆盖你的团队配置、项目绑定、工作流定义或 Auto-Tune 调优补丁。所有修改均渲染为逐字段对比的 **Proposal 卡片**（成员变更附带回归门禁校验），由你显式「保存」后才落盘。
 
 | 斜杠技能 | 适用角色 | 背后调用的 Product MCP 工具 | 在会话里能直接做什么 |
 |---|---|---|---|
-| `/member_manage` | PA | `team_list`、`agent_read`、`agent_write`、`agent_create` | 查看团队花名册与能力，提议新增成员或修改某个成员的引擎、模型、角色与路径权限。 |
+| `/member_manage` | PA | `team_list`、`agent_read`、`agent_write`、`agent_create`、`model_list` | 查看团队花名册与能力，提议新增成员或修改某个成员的引擎、模型、角色与路径权限。 |
 | `/project_manage` | PA | `project_list`、`project_detail`、`project_propose`、`project_attach` | 注册或修改 Git 项目，经人工批准给 Worker 绑定或解绑代码仓库。 |
 | `/requirement_memory` | PA | `requirement_track`、`requirement_query` | 跨会话持续记录、更新与召回**事项（Requirement）**的目标、约束与验收标准。 |
-| `/team_dispatch` | PA | `dispatch`、`steer_worker`、`cancel_worker`、`answer_worker_request`、`ask_question`、`todo_write`、`artifact_*`、`history_*` | 拆解多步计划、派发与中途纠偏/中止运行中的 Worker、凭证据回答 Worker 阻塞问题并查看产物。 |
+| `/team_dispatch` | PA | `dispatch`、`steer_worker`、`cancel_worker`、`answer_worker_request`、`ask_question`、`resource_read`、`artifact_*`、`history_*` | 拆解多步计划、派发与中途纠偏/中止运行中的 Worker、凭 Wiki 回复阻塞并读取 7 类领域资源 URI。 |
 | `/wiki_manage` | PA | `wiki_query`、`wiki_read`、`wiki_create`、`wiki_patch`、`wiki_lint`、`wiki_source_add` | 检索、按来源引用沉淀、带 CAS 版本号安全更新并巡检共享 Git Wiki。 |
 | `/reminder_manage` | PA | `remind_me`、`reminder_list`、`reminder_cancel` | 在当前会话中创建、查看或取消一次性提醒与 UTC cron 周期巡检。 |
-| `/workflow_design` | PA & Worker | `workflow_read`、`workflow_write` | 生成并经 `parseWorkflow` 强校验 `*.workflow.json` 节点图，以未保存提案形式直接送进可视化编辑器。 |
+| `/workflow_design` | PA & Worker | `workflow_read`、`workflow_save`、`workflow_run` | 生成并经 `parseWorkflow` 强校验 `*.workflow.json` 节点图，以未保存提案形式直接送进可视化编辑器。 |
+| `/skills_about` | PA & Worker | `skill_load`、`${SKILL_DIR}` 渐进式索引 | 查看两阶段渐进式技能发现机制与配套脚本加载规则。 |
 | `/worker_delivery` | Worker | `report`、`handback`、`project_push`、`artifact_upload`、`todo_write` | 按四态核验标准汇报进展/阻塞、退回越界任务、安全推回 `agent/<runId>` 分支与交付产物。 |
 | `/agent_doctor` | Worker | 工作区记忆 + 对话账本对照检查 | 给“跑偏/失忆”的队友做体检，对比账本事实指出记忆漂移并提出具体修复建议（不擅自篡改对方记忆）。 |
 | `/agent_fanout` | Worker | `task`（单批最多 64 项 / 8 并发）、`workflow_run` | 发起大规模子 Agent 并行扇出（批量审计、迁移、多源调研）或在沙箱 VM 中跑修到通过的编排脚本。 |
 
-> 内置技能按角色自动分流（`SKILL.md` frontmatter 声明 `roles: front | worker`）：PA 只加载自己有权执行的控制面技能，Worker 只加载执行与交付技能，且在 `oma`、Claude Code、`pi`、`omp` 四个引擎上一致生效。技能采用两段式渐进加载（`skill_load` + `${SKILL_DIR}`），同时支持按 Agent 挂载外部 MCP Server 与 Git/ZIP 自定义技能包。
+> **AI-Native 诊断与评测工具**：PA 还可按需直接调用 `run_diagnose`、`eval_list`、`eval_inspect`、`eval_run`、`eval_diff`、`eval_case_add` 与 `eval_auto_tune`，用自然语言完成异常排障、用例沉淀与自动调优。内置技能按角色自动分流（`roles: front | worker`），在 `oma`、Claude Code、`pi`、`omp` 四个引擎上一致生效。
 
 ## ✨ 核心能力
 
 | 能力 | 具体解决什么问题 |
 |---|---|
-| **一条 ACP 轨，四个 Coding 引擎** | 每个 Agent 可自由选择 **`oma`**（内置 CLI/TUI 运行时）、**Claude Code**、**`pi`** 或 **`omp`**。四个引擎在统一 ACP 子进程边界下各自续接原生 session——切换底层引擎，不影响 Web 控制台、飞书机器人或审批流。 |
-| **工作区即配置 & Git Wiki** | 每个 Agent 的身份（`SOUL.md` / `USER.md`）、技能、MCP 服务与记忆都是工作区里的普通文件，人可直接编辑与版本管理。长期知识沉淀在产品级 Git **Wiki**（`raw/` 引用 + 编译后的主题页），不再随聊天记录流失。 |
-| **单一账本，多端实时同步** | Web 控制台、飞书机器人、Oma TUI 以及浏览器内的 **Coding** worktree 终端共用同一份 SQLite 对话账本。手机飞书里发需求，电脑 Web 里点审批看产物，一键跳进对应 Agent 的工作区终端。 |
-| **人在环审批与权限围栏** | 按 Agent 配置工具策略（`ask` / `auto` / `deny`）与路径/命令护栏（`deny_write_paths`、`allow_write_paths`、`deny_commands`）；审批与提问持久化在 `pending_action`，超时默认拒绝（fail-closed）。 |
-| **声明式 Agentic Workflow** | 可视化 DAG 编排器，支持 `agent`、`script`（bubblewrap 沙箱）、`human` 三类节点、JSON-Logic 条件路由、cron 定时触发以及带类型的 `artifacts://` 产物接力。 |
-| **零额外基础设施自托管** | 单机 Bun + SQLite 即可运行，无外部数据库与消息队列依赖。 |
+| **注意力管理优先** | PA 替你消化多 Worker 过程噪音、先查事项与 Wiki 回复常规阻塞，只在 `/today` 呈现不可替代的人工决策，并在 `/system` 以零日志 **AI 健康摘要** 压缩异常。 |
+| **统一 `@ Cite` 协议与实时预览** | 通过 `@ Cite` 统一寻址 `artifacts://`、`requirements://`、`workflows://`、`wiki://`、`projects://`、`chats://`、`agents://` 7 类对象；正文渲染紧凑胶囊、图片粘贴落盘（附视觉模型缺失一键切换提醒）及对话内嵌沙箱 HTML/SVG 实时预览。 |
+| **Rewind / Replay → 回归评测 → Auto-Tune** | 在任意历史轮次分叉回放、覆盖模型/提示词/推理强度/工具 Mock，一键固化为 Git 版本化 `*.eval.json` 评测用例（带工具沙箱与 `mockAnswers`），在趋势图追踪通过率爬坡并通过回归门禁审阅 **`eval_auto_tune`** 提案。 |
+| **一条 ACP 轨，四个 Coding 引擎** | 每个 Agent 可自由选择 **`oma`**、**Claude Code**、**`pi`** 或 **`omp`**，在统一 ACP 子进程边界下各自续接原生 session，切换引擎不影响 Web、飞书或审批流。 |
+| **工作区即配置 & Git Wiki** | 成员人设（`SOUL.md` / `USER.md`）、技能、MCP 与记忆都是普通文件；长期经验按来源引用沉淀在 Git **Wiki** 中，不再随聊天记录流失。 |
+| **单一账本，多端零基建自托管** | Web 控制台、飞书机器人、Oma TUI 与浏览器 **Coding** worktree 终端共享单机 Bun + SQLite 账本，零 Docker Compose、零 Postgres/Redis。 |
 
 ## 📸 界面预览
 
@@ -111,21 +115,31 @@ flowchart LR
   <tr>
     <td width="50%">
       <img src="docs/screenshots/today.png" alt="Today 收件箱" width="100%" />
-      <br /><sub><b>Today 收件箱</b> — 待决审批门、进行中事项、近期工作会话与团队成员</sub>
+      <br /><sub><b>Today 收件箱</b> — 注意力分诊台：待决审批门、进行中事项、近期会话与团队状态</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/chat.png" alt="对话与执行控制台" width="100%" />
-      <br /><sub><b>对话控制台</b> — PA 派单汇总、行内事项与产物卡片、右侧关联面板</sub>
+      <br /><sub><b>对话控制台</b> — 行内 <code>artifacts://</code> 胶囊、内嵌沙箱 HTML 交付门看板与持久化 Ask 问答卡</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/observability.png" alt="可观测性与 AI 健康摘要" width="100%" />
+      <br /><sub><b>可观测性与 AI 健康摘要</b> — 零日志异常压缩、真实活跃耗时、缓存命中率与 24h Token 曲线</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/evals.png" alt="回归评测与实验趋势" width="100%" />
+      <br /><sub><b>回归评测与 Auto-Tune</b> — 版本化评测套件、实验通过率爬坡（63% → 100%）与 P95 延迟对比</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="docs/screenshots/workflow-execution.png" alt="Workflow DAG 编排" width="100%" />
-      <br /><sub><b>Agentic Workflow</b> — Agent / 沙箱脚本 / 人工确认节点可视化 DAG</sub>
+      <br /><sub><b>Agentic Workflow</b> — Agent / bubblewrap 沙箱脚本 / 人工确认节点可视化 DAG</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/requirements.png" alt="事项追踪详情" width="100%" />
-      <br /><sub><b>事项追踪</b> — 目标、约束、验收标准与关联 Run / 产物</sub>
+      <br /><sub><b>事项追踪</b> — 目标、约束、验收标准与二号成员交付门关联 Run</sub>
     </td>
   </tr>
 </table>
@@ -296,9 +310,9 @@ flowchart TB
 
 ```text
 apps/
-  backend/       Elysia 后端 — HTTP/SSE、对话账本、Run 调度、Workflow、Wiki、Artifact、产品 MCP 工具
+  backend/       Elysia 后端 — HTTP/SSE/WS、对话账本、Run 调度、Workflow、Wiki、Artifact、可观测与评测、产品 MCP
   oh-my-agent/   Oma CLI 与运行时 — print / json / tui / acp 模式、agent loop、插件与上下文压缩
-  web/           Next.js 15 控制台 — Today、对话、事项、团队、Workflow、Coding 终端、Wiki、渠道
+  web/           Next.js 15 控制台 — Today、对话、事项、团队、Workflow、Coding 终端、Wiki、可观测、回归评测、渠道
   lark-bot/      飞书 Bot 适配器
 
 packages/

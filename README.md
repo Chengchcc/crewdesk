@@ -2,7 +2,7 @@
 
 # CrewDesk
 
-**Run a self-hosted AI engineering team — one Super Assistant, specialist coding agents across 4 harnesses (`oma` · Claude Code · `pi` · `omp`), a git-backed Wiki, and real-time Web + Lark sync.**
+**Guard your attention at the front desk. Run an AI-native engineering team in isolated workshops — across 4 coding harnesses (`oma` · Claude Code · `pi` · `omp`), live HTML previews, Rewind/Replay evals, Git Wiki, and Web + Lark sync on a single Bun + SQLite stack.**
 
 **English** · [简体中文](README.zh-CN.md) · [Website](https://chengchcc.github.io/crewdesk/) · [User Guide](https://chengchcc.github.io/crewdesk/docs/)
 
@@ -16,25 +16,28 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![CI](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml)
 
-[PA + Worker Model](#-the-pa--worker-team-model) · [Skills + MCP](#-operate-the-console-via-chat-skills--product-mcp) · [Screenshots](#-screenshots) · [Quick Start](#-quick-start) · [Architecture](#-architecture) · [Security](#-security-model) · [Docs](#-documentation)
+[Product Model](#-two-pillars-attention-management--ai-native-loop) · [PA + Worker](#-the-pa--worker-team-model) · [Skills + MCP](#-operate-the-console-via-chat-skills--product-mcp) · [Screenshots](#-screenshots) · [Quick Start](#-quick-start) · [Architecture](#-architecture) · [Security](#-security-model) · [Docs](#-documentation)
 
 <br />
 
 <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">
-  <img src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp" alt="CrewDesk walkthrough: Today, Chat, Requirements, Multi-Harness Team, Workflow DAG, and Git Wiki" width="100%" />
+  <img src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp" alt="CrewDesk walkthrough: Today, Chat with Live HTML Preview & Ask Q&A, Requirements, Multi-Harness Team, Workflow DAG, Observability & Evals, and Git Wiki" width="100%" />
 </a>
 
-<sub>End-to-end walkthrough: Today → Chat & Artifacts → Tracked Requirements → 4-Harness Team → Workflow DAG → Git Wiki · <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">Download full HD MP4</a></sub>
+<sub>End-to-end walkthrough: Today → Chat (Ask Q&A & Live HTML Preview) → Requirements → 4-Harness Team → Workflow DAG → Observability & Evals → Git Wiki · <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">Download full HD MP4</a></sub>
 
 </div>
 
 ---
 
-Most coding agents live in an isolated terminal tab. **CrewDesk** turns them into a coordinated, self-hosted team on a single Bun + SQLite stack:
+Scaling from one coding agent to an engineering team breaks **human attention** long before it hits token limits. **CrewDesk** turns isolated terminal agents into a coordinated, self-improving team on a single Bun + SQLite stack:
 
-- Talk to a **Personal Assistant (PA)** from Web or Lark/Feishu.
-- The PA tracks goals as **Requirements**, dispatches specialist workers (Coder, Researcher, Reviewer) into isolated git workspaces, and compiles long-term knowledge into a **git-backed Wiki**.
-- Mix **`oma`**, **Claude Code**, **`pi`**, and **`omp`** on the same team over one Agent Client Protocol (ACP) rail — with fail-closed approvals, sandboxed workflows, and zero external database infrastructure.
+## 🧭 Two Pillars: Attention Management × AI-Native Loop
+
+| Pillar | What It Solves | Built-In Capabilities |
+|---|---|---|
+| **Attention Management** | Keeps noisy tool logs, worker back-and-forth, and raw telemetry out of your way so you spend attention only on irreducible decisions. | **PA Attention Firewall** & `/today` triage · Persistent **Ask Q&A cards** & fail-closed approvals · **Two-Agent Delivery Gate** · `Propose ≠ Save` + **Proposal Eval Regression Gate** · Zero-log **AI Health Brief** (`Top 1–3` anomalies instead of raw dashboards). |
+| **AI-Native Engineering Loop** | Turns every chat turn, failure, and delivery into an addressable, replayable, self-improving engineering flywheel. | **4 Coding Harnesses** (`oma` · Claude Code · `pi` · `omp`) over one ACP rail · **7 `@ Cite` Domain URIs** + live sandboxed HTML/SVG previews & pasted images · **Rewind & Replay** knob-tuning workbench → solidify into `*.eval.json` · **Functional Evals** with tool sandboxing & `mockAnswers` + **`eval_auto_tune`** · **Git Wiki** knowledge flywheel. |
 
 ## 👥 The PA + Worker Team Model
 
@@ -75,35 +78,36 @@ flowchart LR
 
 In CrewDesk, conversation isn't only for coding tasks — **you operate the control plane itself through chat**.
 
-Resource editors (Members, Projects, Workflows) embed a live PA side-panel next to the form. Type `/` to invoke progressive **Skills** from `skills/`, backed by three per-Run **Product MCP** servers (`product-tools`, `agent-config`, `workflow`) authenticated with single-Run bearer tokens that are revoked on settle.
+Resource editors (Members, Projects, Workflows, Evals) embed a live PA side-panel next to the form. Type `/` to invoke **11 progressive Skills** from `skills/`, backed by per-Run **Product MCP** servers (`product-tools`, `agent-config`, `workflow`) authenticated with single-Run bearer tokens revoked on settle.
 
-**Propose ≠ Save**: agents never silently overwrite live team config, project bindings, or workflow DAGs. Every mutation returns a field-by-field **Proposal Card** (`Adopt to form` → review → explicit `Save`).
+**Propose ≠ Save + Eval Regression Gate**: agents never silently overwrite live team config, project bindings, workflow DAGs, or Auto-Tune patches. Every mutation returns a field-by-field **Proposal Card** (backed by an Eval Regression Gate for member changes) before explicit `Save`.
 
 | Slash Skill | Role | Product MCP Tools | What you can do in chat |
 |---|---|---|---|
-| `/member_manage` | PA | `team_list`, `agent_read`, `agent_write`, `agent_create` | Inspect the team roster and propose adding or updating a member's harness, model, role, or write-path policy. |
+| `/member_manage` | PA | `team_list`, `agent_read`, `agent_write`, `agent_create`, `model_list` | Inspect the team roster and propose adding or updating a member's harness, model, role, or write-path policy. |
 | `/project_manage` | PA | `project_list`, `project_detail`, `project_propose`, `project_attach` | Register/edit Git projects and bind repos to workers (with human approval). |
 | `/requirement_memory` | PA | `requirement_track`, `requirement_query` | Create, update, and recall durable **Requirements** (goals, constraints, acceptance criteria) across conversations. |
-| `/team_dispatch` | PA | `dispatch`, `steer_worker`, `cancel_worker`, `answer_worker_request`, `ask_question`, `todo_write`, `artifact_*`, `history_*` | Decompose multi-step plans, dispatch or steer/cancel live workers, answer worker blockers with evidence, and inspect artifacts. |
+| `/team_dispatch` | PA | `dispatch`, `steer_worker`, `cancel_worker`, `answer_worker_request`, `ask_question`, `resource_read`, `artifact_*`, `history_*` | Decompose multi-step plans, dispatch or steer/cancel live workers, answer worker blockers from Wiki, and read all 7 domain URIs. |
 | `/wiki_manage` | PA | `wiki_query`, `wiki_read`, `wiki_create`, `wiki_patch`, `wiki_lint`, `wiki_source_add` | Search, ingest source citations, safely CAS-patch pages, and run health checks across the shared Git Wiki. |
 | `/reminder_manage` | PA | `remind_me`, `reminder_list`, `reminder_cancel` | Schedule, inspect, or cancel one-shot and recurring UTC cron reminders in the current conversation. |
-| `/workflow_design` | PA & Worker | `workflow_read`, `workflow_write` | Generate and schema-validate `*.workflow.json` DAGs (`parseWorkflow`), surfaced in the editor as an unsaved proposal. |
+| `/workflow_design` | PA & Worker | `workflow_read`, `workflow_save`, `workflow_run` | Generate and schema-validate `*.workflow.json` DAGs (`parseWorkflow`), surfaced in the editor as an unsaved proposal. |
+| `/skills_about` | PA & Worker | `skill_load`, `${SKILL_DIR}` index | Inspect how two-stage progressive skill discovery works and how bundled scripts resolve. |
 | `/worker_delivery` | Worker | `report`, `handback`, `project_push`, `artifact_upload`, `todo_write` | Report progress/blockers with verification status, hand back out-of-scope tasks, and deliver `agent/<runId>` branches + typed artifacts. |
 | `/agent_doctor` | Worker | Workspace memory + conversation ledger inspection | Diagnose another teammate's context drift against canonical ledger facts and propose targeted fixes without mutating its memory. |
 | `/agent_fanout` | Worker | `task` (batch fan-out up to 64 items / 8 concurrent), `workflow_run` | Run parallel subagent audits, migrations, multi-source research, and fix-until-pass orchestration scripts inside a sandboxed VM. |
 
-> Builtin skills are **role-scoped** (`roles: front` vs `roles: worker` in `SKILL.md` frontmatter) so the PA only sees control-plane skills it can actually execute while workers see execution and delivery skills across all four harnesses (`oma`, Claude Code, `pi`, `omp`). Skills load progressively in two stages (`skill_load` + `${SKILL_DIR}`), and you can mount external MCP servers or install custom skill packs from Git/ZIP per agent.
+> **AI-Native Diagnostics & Eval Tools**: The PA can also directly call `run_diagnose`, `eval_list`, `eval_inspect`, `eval_run`, `eval_diff`, `eval_case_add`, and `eval_auto_tune` to diagnose anomalies, turn failures into regression cases, and propose Auto-Tune patches. Builtin skills are **role-scoped** (`roles: front` vs `roles: worker`) across all four harnesses (`oma`, Claude Code, `pi`, `omp`) and load progressively in two stages (`skill_load` + `${SKILL_DIR}`).
 
 ## ✨ Why CrewDesk
 
 | Capability | What you get |
 |---|---|
-| **One ACP Rail, Four Coding Harnesses** | Assign **`oma`** (built-in CLI/TUI runtime), **Claude Code**, **`pi`**, or **`omp`** per agent. Each harness keeps its own native session continuity behind one unified ACP child-process boundary — swap engines without changing your console, Lark bot, or approval flow. |
-| **Workspace-as-Config & Git Wiki** | Every agent's identity (`SOUL.md`, `USER.md`), skills, MCP servers, and memory are plain files in its workspace. Durable knowledge lives in a product-level git-backed **Wiki** (`raw/` references + compiled topic pages), rather than decaying inside chat history. |
-| **One Ledger, Every Surface in Sync** | Web Console, Lark/Feishu IM bot, Oma TUI, and in-browser **Coding** worktree terminals all project the same SQLite conversation ledger. Start a task in Lark on mobile, approve a tool call or inspect artifacts in Web, and jump into the agent's worktree terminal in one click. |
-| **Fail-Closed Approvals & Guardrails** | Per-agent tool policies (`ask` / `auto` / `deny`), path & command fences (`deny_write_paths`, `allow_write_paths`, `deny_commands`), and persistent HITL prompts (`pending_action`) that deny on timeout. |
-| **Declarative Agentic Workflows** | Visual DAG orchestrator with `agent`, `script` (bubblewrap-sandboxed), and `human` nodes, JSON-Logic conditional routing, cron triggers, and typed `artifacts://` passed between stages. |
-| **Zero-Infra Self-Hosting** | Single Bun + SQLite runtime. No Docker Compose sprawl, no Postgres, no Redis. |
+| **Attention Management First** | The PA absorbs multi-worker noise, answers routine escalations from Brief/Wiki, and surfaces only irreducible decisions in `/today` plus zero-log **AI Health Brief** anomaly digests in `/system`. |
+| **Unified `@ Cite` URIs & Live Previews** | Address `artifacts://`, `requirements://`, `workflows://`, `wiki://`, `projects://`, `chats://`, and `agents://` via `@ Cite` — rendered as compact inline chips, artifact-backed pasted images (with vision-model guard), and capped sandboxed HTML/SVG previews right inside chat. |
+| **Rewind / Replay → Functional Evals → Auto-Tune** | Fork & replay any turn with model/prompt/effort/tool overrides, solidify winning or failing runs straight into Git-versioned `*.eval.json` suites (with tool sandboxing & `mockAnswers`), track **Experiment Pass-Rate Trends**, and gate **`eval_auto_tune`** proposals with an Eval Regression Gate. |
+| **One ACP Rail, Four Coding Harnesses** | Assign **`oma`** (built-in CLI/TUI runtime), **Claude Code**, **`pi`**, or **`omp`** per agent behind one unified ACP child-process boundary — swap engines without changing your console, Lark bot, or approval flow. |
+| **Workspace-as-Config & Git Wiki** | Every agent's identity (`SOUL.md`, `USER.md`), skills, MCP servers, and memory are plain files. Durable lessons live in a git-backed **Wiki** (`raw/` citations + compiled pages) instead of decaying inside chat history. |
+| **One Ledger, Every Surface in Sync** | Web Console, Lark/Feishu IM bot, Oma TUI, and in-browser **Coding** worktree terminals all project one SQLite ledger — zero Docker Compose, Postgres, or Redis. |
 
 ## 📸 Screenshots
 
@@ -111,21 +115,31 @@ Resource editors (Members, Projects, Workflows) embed a live PA side-panel next 
   <tr>
     <td width="50%">
       <img src="docs/screenshots/today.png" alt="Today Inbox" width="100%" />
-      <br /><sub><b>Today Inbox</b> — pending human gates, active goals, work sessions & team roster</sub>
+      <br /><sub><b>Today Inbox</b> — attention triage: pending human gates, active goals, work sessions & team roster</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/chat.png" alt="Chat Run Console" width="100%" />
-      <br /><sub><b>Chat Console</b> — PA dispatch table, inline Requirement & Artifact chips, right-rail inspector</sub>
+      <br /><sub><b>Chat Console</b> — inline <code>artifacts://</code> chips, live sandboxed HTML Delivery Gate preview &amp; settled Ask Q&amp;A</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/observability.png" alt="Observability and AI Health Brief" width="100%" />
+      <br /><sub><b>Observability &amp; AI Health Brief</b> — zero-log anomaly digest, active latency, prompt cache hit &amp; 24h token telemetry</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/evals.png" alt="Functional Evals and Experiment Trend" width="100%" />
+      <br /><sub><b>Functional Evals &amp; Auto-Tune</b> — regression suites, Experiment Pass-Rate Trend (63% → 100%) &amp; P95 latency</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="docs/screenshots/workflow-execution.png" alt="Workflow DAG Orchestrator" width="100%" />
-      <br /><sub><b>Agentic Workflow DAG</b> — agent, sandboxed script, and human-in-the-loop gate nodes</sub>
+      <br /><sub><b>Agentic Workflow DAG</b> — agent, bubblewrap-sandboxed script, and human sign-off gate nodes</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/requirements.png" alt="Tracked Requirements" width="100%" />
-      <br /><sub><b>Tracked Requirements</b> — goals, constraints, acceptance criteria & linked runs/artifacts</sub>
+      <br /><sub><b>Tracked Requirements</b> — goals, constraints, acceptance criteria &amp; Two-Agent Delivery Gate runs</sub>
     </td>
   </tr>
 </table>
@@ -296,9 +310,9 @@ Concrete security boundaries enforced by the runtime:
 
 ```text
 apps/
-  backend/       Elysia backend — HTTP/SSE, ledger, runs, workflows, wiki, artifacts, product MCP tools
+  backend/       Elysia backend — HTTP/SSE/WS, ledger, runs, workflows, wiki, artifacts, observability, evals, product MCP
   oh-my-agent/   Oma CLI & runtime — print / json / tui / acp modes, agent loop, plugins, compaction
-  web/           Next.js 15 console — Today, Chat, Requirements, Team, Workflows, Coding, Wiki, Channels
+  web/           Next.js 15 console — Today, Chat, Requirements, Team, Workflows, Coding, Wiki, Observability, Evals, Channels
   lark-bot/      Lark / Feishu IM bot adapter
 
 packages/
