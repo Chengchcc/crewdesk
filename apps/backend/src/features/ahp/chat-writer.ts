@@ -65,6 +65,8 @@ export interface RunTurnContext {
   readonly inputImages?: readonly TurnOpeningImage[];
   /** The ledger row of that input, so a surface's optimistic item collapses onto it. */
   readonly messageId?: string;
+  /** ADR 0047 run authorization (`user`, `result:<worker>`, etc.). */
+  readonly authorization?: string;
   readonly startedAt: string;
   /** How the run ended. The fold needs it: `aborted` is a cancellation, not a completion. */
   readonly status: string;
@@ -218,6 +220,7 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
           text: context.inputText,
           startedAt: context.startedAt,
           ...(context.messageId === undefined ? {} : { messageId: context.messageId }),
+          ...(context.authorization ? { authorization: context.authorization } : {}),
           ...(context.inputImages && context.inputImages.length > 0
             ? { images: context.inputImages }
             : {}),

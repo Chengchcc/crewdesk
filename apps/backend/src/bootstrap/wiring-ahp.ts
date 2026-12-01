@@ -136,6 +136,7 @@ export function wireAhp(deps: AhpWiringDeps) {
       inputText: input ? extractText(input.message) : "",
       ...(inputImages.length > 0 ? { inputImages } : {}),
       ...(input?.message.id === undefined ? {} : { messageId: input.message.id }),
+      ...(run.authorization ? { authorization: run.authorization } : {}),
       startedAt: new Date(run.createdAt).toISOString(),
       status: run.status,
     };

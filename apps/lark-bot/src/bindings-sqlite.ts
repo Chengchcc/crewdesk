@@ -4,6 +4,7 @@ import path, { join } from "node:path";
 import { and, desc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { type ConversationNotifyMode, DEFAULT_NOTIFY_MODE } from "./attention-policy.js";
 import { isCommentChatId } from "./comment-scope.js";
 import * as schema from "./db/schema.js";
 import { safeAgentId } from "./safe-agent-id.js";
@@ -54,7 +55,40 @@ export function openBindings(agentId: string, stateRoot: string): Database {
   const migrationsFolder = path.resolve(import.meta.dirname, "../drizzle");
   migrate(d, { migrationsFolder });
 
+  // Per-conversation Lark attention mode (`quiet` default vs opt-in `mirror`).
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS conversation_notify_mode (
+       conversation_id TEXT PRIMARY KEY,
+       mode TEXT NOT NULL DEFAULT 'quiet',
+       updated_at INTEGER NOT NULL
+     )`,
+  );
+
   return db;
+}
+
+/** Attention mode for a bound conversation (`quiet` by default; `/mirror` opts in). */
+export function getConversationNotifyMode(
+  db: Database,
+  conversationId: string,
+): ConversationNotifyMode {
+  const row = db
+    .query("SELECT mode FROM conversation_notify_mode WHERE conversation_id = ?")
+    .get(conversationId) as { mode: string } | null;
+  if (row?.mode === "mirror") return "mirror";
+  return DEFAULT_NOTIFY_MODE;
+}
+
+export function setConversationNotifyMode(
+  db: Database,
+  conversationId: string,
+  mode: ConversationNotifyMode,
+): void {
+  db.query(
+    `INSERT INTO conversation_notify_mode (conversation_id, mode, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(conversation_id) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at`,
+  ).run(conversationId, mode, Date.now());
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────

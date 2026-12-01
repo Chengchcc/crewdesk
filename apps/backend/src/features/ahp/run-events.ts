@@ -59,6 +59,9 @@ export interface TurnOpening {
   readonly messageId?: string;
   /** Attached images on the initiating human message, so they remain visible while streaming. */
   readonly images?: readonly TurnOpeningImage[];
+  /** ADR 0047 run authorization (`user`, `result:<worker>`, etc.) so surfaces
+   *  can apply attention-management policies while a turn is live. */
+  readonly authorization?: string;
 }
 
 export interface ChatActionTranslator {
@@ -273,7 +276,8 @@ export function createChatActionTranslator(): ChatActionTranslator {
       openTurns.set(runId, { startedAt: opening.startedAt });
       const hasMeta =
         opening.messageId !== undefined ||
-        (opening.images !== undefined && opening.images.length > 0);
+        (opening.images !== undefined && opening.images.length > 0) ||
+        (opening.authorization !== undefined && opening.authorization !== "");
       return [
         {
           type: enumValue<ChatTurnStartedAction["type"]>("chat/turnStarted"),
@@ -289,6 +293,7 @@ export function createChatActionTranslator(): ChatActionTranslator {
                     ...(opening.images && opening.images.length > 0
                       ? { images: opening.images }
                       : {}),
+                    ...(opening.authorization ? { authorization: opening.authorization } : {}),
                   },
                 }
               : {}),

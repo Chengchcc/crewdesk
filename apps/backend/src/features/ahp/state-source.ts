@@ -84,7 +84,10 @@ export type AhpLedgerRow = Pick<
   "seq" | "content" | "undone" | "agentRunId" | "messageIndex" | "ts"
 >;
 
-export type AhpRunRow = Pick<AgentRun, "runId" | "status" | "createdAt" | "agentId">;
+export type AhpRunRow = Pick<AgentRun, "runId" | "status" | "createdAt" | "agentId"> & {
+  /** ADR 0047: `user`, `result:<worker>`, `dispatch:<from>`, `eval:...`, etc. */
+  readonly authorization?: string | null;
+};
 
 /** The read ports this projection needs. All of them are queries. */
 export interface AhpStateSourceDeps {
@@ -338,19 +341,21 @@ async function chatView(deps: AhpStateSourceDeps, row: AhpConversationRow): Prom
     (turn.seq === undefined ? undefined : tsBySeq.get(turn.seq)) ??
     0;
   const runAgent = new Map(known.map((run) => [run.runId, run.agentId]));
+  const runAuthorization = new Map(known.map((run) => [run.runId, run.authorization ?? undefined]));
 
   const turns: AhpTurn[] = [];
   let activeTurn: ChatState["activeTurn"];
   let waiting = false;
   for (const turn of canonical) {
     const activities = await activitiesOf(deps, turn.turnId, turn.parts);
+    const authorization = runAuthorization.get(turn.turnId);
     if (turn.status === "running" || turn.status === "waiting") {
       if (turn.status === "waiting") waiting = true;
       // Upstream allows one running turn; the product guarantees one running Run per conversation.
       activeTurn ??= {
         id: turn.turnId,
         startedAt: isoOf(startedAtOf(turn)),
-        message: toAhpMessage(turn.input, turn.seq, turn.undone),
+        message: toAhpMessage(turn.input, turn.seq, turn.undone, authorization),
         responseParts: toResponseParts(turn.turnId, turn.parts, activities, runAgent),
         usage: undefined,
       };
@@ -361,7 +366,7 @@ async function chatView(deps: AhpStateSourceDeps, row: AhpConversationRow): Prom
       startedAt: isoOf(startedAtOf(turn)),
       // History carries the initiating message's own coordinates too: a surface forks or replays
       // from the message it points at, and an undone message has to read as undone.
-      message: toAhpMessage(turn.input, turn.seq, turn.undone),
+      message: toAhpMessage(turn.input, turn.seq, turn.undone, authorization),
       responseParts: toResponseParts(turn.turnId, turn.parts, activities, runAgent),
       usage: undefined,
       state: turnStateOf(turn.status),
@@ -485,6 +490,7 @@ function toAhpMessage(
     | undefined,
   seq?: number,
   undone?: boolean,
+  authorization?: string,
 ): AhpMessage {
   const role = input?.role ?? "user";
   const kind =
@@ -511,7 +517,10 @@ function toAhpMessage(
     }));
   const baseMeta = metaOf(input?.id, seq, undone, input?.anchor);
   const hasExtraMeta =
-    input?.dispatchTo !== undefined || input?.authorAgentId !== undefined || images.length > 0;
+    input?.dispatchTo !== undefined ||
+    input?.authorAgentId !== undefined ||
+    (authorization !== undefined && authorization !== "") ||
+    images.length > 0;
   return {
     text,
     origin: { kind: kind as AhpMessage["origin"]["kind"] },
@@ -524,6 +533,7 @@ function toAhpMessage(
             ...baseMeta._meta,
             ...(input?.dispatchTo === undefined ? {} : { dispatchTo: input.dispatchTo }),
             ...(input?.authorAgentId === undefined ? {} : { authorAgentId: input.authorAgentId }),
+            ...(authorization ? { authorization } : {}),
             ...(images.length === 0 ? {} : { images }),
           },
         }

@@ -4,9 +4,12 @@
  * layers.
  */
 
+import type { ConversationNotifyMode } from "./attention-policy.js";
+
 export type SlashCommand =
   | { kind: "new"; initialPrompt?: string }
-  | { kind: "bind"; conversationId: string | null }
+  | { kind: "bind"; conversationId: string | null; notifyMode?: ConversationNotifyMode }
+  | { kind: "notify_mode"; mode: ConversationNotifyMode | null }
   | { kind: "compact" }
   | { kind: "stop" }
   | { kind: "run_list" }
@@ -16,7 +19,10 @@ export type SlashCommand =
 export const SLASH_HELP_TEXT = [
   "可用命令：",
   "- /new [消息]（或 /clear）— 开启全新对话（可附带首条消息）",
-  "- /bind <会话ID> — 将当前飞书群/话题绑定到已有的 Web 会话",
+  "- /bind <会话ID> [--mirror] — 将当前飞书群/话题绑定到已有的 Web 会话（默认安静模式）",
+  "- /quiet — 切换为安静模式（仅推送飞书回复、审批/提问与最终交付，不刷屏）",
+  "- /mirror — 切换为镜像模式（同步推送 Web 端普通对话到飞书）",
+  "- /notify — 查看当前通知模式（也可使用 /notify quiet 或 /notify mirror）",
   "- /compact — 压缩当前对话的历史上下文",
   "- /stop — 停止当前会话正在运行的任务",
   "- /run — 列出可用的 workflow",
@@ -89,11 +95,33 @@ export function parseSlashCommand(
   if (cleaned === "/help") return { kind: "help" };
   if (cleaned === "/clear") return { kind: "new" };
   if (cleaned === "/new") return { kind: "new" };
+  if (cleaned === "/quiet") return { kind: "notify_mode", mode: "quiet" };
+  if (cleaned === "/mirror") return { kind: "notify_mode", mode: "mirror" };
+  if (cleaned === "/notify") return { kind: "notify_mode", mode: null };
+  const notifyMatch = /^\/notify\s+(quiet|mirror)$/i.exec(cleaned);
+  if (notifyMatch?.[1]) {
+    return {
+      kind: "notify_mode",
+      mode: notifyMatch[1].toLowerCase() === "mirror" ? "mirror" : "quiet",
+    };
+  }
 
   if (cleaned === "/bind") return { kind: "bind", conversationId: null };
   const bindMatch = /^\/bind\s+([\s\S]+)$/.exec(cleaned);
   if (bindMatch?.[1]) {
-    return { kind: "bind", conversationId: normalizeBindConversationId(bindMatch[1]) };
+    const tokens = bindMatch[1].trim().split(/\s+/).filter(Boolean);
+    let notifyMode: ConversationNotifyMode | undefined;
+    const rest: string[] = [];
+    for (const tok of tokens) {
+      if (tok === "--mirror" || tok === "mirror") notifyMode = "mirror";
+      else if (tok === "--quiet" || tok === "quiet") notifyMode = "quiet";
+      else rest.push(tok);
+    }
+    return {
+      kind: "bind",
+      conversationId: normalizeBindConversationId(rest[0] ?? ""),
+      ...(notifyMode ? { notifyMode } : {}),
+    };
   }
 
   const newWithPrompt = /^\/new\s+([\s\S]+)$/.exec(cleaned);

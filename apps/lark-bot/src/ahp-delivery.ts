@@ -6,13 +6,29 @@
  *  no seq cursor is needed - the table already answers what was delivered, which is
  *  what makes re-running the same state safe.
  *
+ *  Attention discipline (ADR 0061):
+ *  - At most ONE text message per run (sibling assistant parts are coalesced,
+ *    and standalone `⚑ 核验：` delivery-gate notes are never pushed as separate
+ *    IM pings).
+ *  - Internal worker handoffs (`result:*` -> next `agent_dispatch`) are marked
+ *    silently without notifying the human.
+ *  - In `quiet` mode (default in production), Web-originated user turns stay on
+ *    Web while Lark replies, urgent input requests, and terminal worker
+ *    deliveries still land in Lark.
+ *
  *  The identity comes from the part's `_meta.messageId`, which the projection
  *  carries out of the ledger. */
 import type { Database } from "bun:sqlite";
 import { isSucceededMessageState, MessageStateSchema } from "@chengchenccc/message";
 import type { ChatState, ResponsePart } from "@microsoft/agent-host-protocol";
 import {
+  type ConversationNotifyMode,
+  isDeliveryGateNote,
+  shouldDeliverSettledTurn,
+} from "./attention-policy.js";
+import {
   getMessageDelivery,
+  getRunCard,
   rebindConversation,
   runCardOwnsDelivery,
   runIdFromMessageId,
@@ -32,6 +48,11 @@ export interface AhpDeliveryDeps {
    *  as its own words - the human would read the worker as the front desk.
    *  Absent = no filtering (surfaces that carry exactly one agent). */
   readonly selfAgentId?: string;
+  /** Static attention mode (used by tests); `getNotifyMode` takes precedence. */
+  readonly notifyMode?: ConversationNotifyMode;
+  /** Live attention mode lookup so `/quiet` and `/mirror` take effect on the
+   *  very next AHP frame without restarting the watcher. */
+  readonly getNotifyMode?: () => ConversationNotifyMode;
   readonly onSend: (chatId: string, text: string, idempotencyKey: string) => Promise<void>;
   readonly onRebind?: (oldConversationId: string, newConversationId: string) => void;
   readonly sendTextOnly?: (chatId: string, text: string, conversationId?: string) => Promise<void>;
@@ -54,31 +75,41 @@ export function markSettledTurnsDelivered(
   db: Database,
 ): number {
   let marked = 0;
-  const now = Date.now();
   for (const turn of state.turns) {
-    for (const part of turn.responseParts) {
-      let key: string | undefined;
-      if ((part.kind as string) === "markdown") {
-        key = messageIdOf(part);
-      } else if ((part.kind as string) === "contentRef") {
-        const ct = contentTypeOf(part);
-        if (ct?.startsWith("image/")) key = uriOf(part);
-      }
-      if (!key) continue;
-      const existing = getMessageDelivery(db, target.conversationId, key, target.larkChatId);
-      if (existing && isSucceededMessageState(MessageStateSchema.parse(existing.lastState))) {
-        continue;
-      }
-      upsertMessageDelivery(db, {
-        conversationId: target.conversationId,
-        messageId: key,
-        larkChatId: target.larkChatId,
-        lastState: "done",
-        lastSeq: 0,
-        updatedAt: now,
-      });
-      marked++;
+    marked += markPartsDeliveredSilently(turn.responseParts, target, db);
+  }
+  return marked;
+}
+
+function markPartsDeliveredSilently(
+  parts: readonly ResponsePart[],
+  target: AhpDeliveryTarget,
+  db: Database,
+): number {
+  let marked = 0;
+  const now = Date.now();
+  for (const part of parts) {
+    let key: string | undefined;
+    if ((part.kind as string) === "markdown") {
+      key = messageIdOf(part);
+    } else if ((part.kind as string) === "contentRef") {
+      const ct = contentTypeOf(part);
+      if (ct?.startsWith("image/")) key = uriOf(part);
     }
+    if (!key) continue;
+    const existing = getMessageDelivery(db, target.conversationId, key, target.larkChatId);
+    if (existing && isSucceededMessageState(MessageStateSchema.parse(existing.lastState))) {
+      continue;
+    }
+    upsertMessageDelivery(db, {
+      conversationId: target.conversationId,
+      messageId: key,
+      larkChatId: target.larkChatId,
+      lastState: "done",
+      lastSeq: 0,
+      updatedAt: now,
+    });
+    marked++;
   }
   return marked;
 }
@@ -89,26 +120,190 @@ export async function deliverChatState(
   target: AhpDeliveryTarget,
   deps: AhpDeliveryDeps,
 ): Promise<void> {
+  const notifyMode = deps.getNotifyMode?.() ?? deps.notifyMode ?? "mirror";
   for (const turn of state.turns) {
-    await deliverParts(turn.responseParts, target, deps);
+    const originatedInLark = getRunCard(deps.db, turn.id) !== null;
+    const deliverable = shouldDeliverSettledTurn({
+      turn,
+      notifyMode,
+      originatedInLark,
+    });
+    if (!deliverable) {
+      // Continuity notices always apply; prose/images are marked silently so
+      // reconnects never replay suppressed Web turns or internal handoffs.
+      for (const part of turn.responseParts) {
+        if ((part.kind as string) === "systemNotification") {
+          handleContinuity(part, target, deps);
+        }
+      }
+      markPartsDeliveredSilently(turn.responseParts, target, deps.db);
+      continue;
+    }
+    await deliverSettledTurnParts(turn.responseParts, target, deps);
   }
   if (state.activeTurn) {
-    await deliverParts(state.activeTurn.responseParts, target, deps);
+    await deliverActiveTurnParts(state.activeTurn.responseParts, target, deps);
   }
   await deps.onChatState?.(state, target);
 }
 
-async function deliverParts(
+interface PendingMarkdownItem {
+  readonly messageId: string;
+  readonly runId: string | null;
+  readonly text: string;
+}
+
+function isDelivered(db: Database, target: AhpDeliveryTarget, messageId: string): boolean {
+  const existing = getMessageDelivery(db, target.conversationId, messageId, target.larkChatId);
+  return Boolean(existing && isSucceededMessageState(MessageStateSchema.parse(existing.lastState)));
+}
+
+function eligibleMarkdownItems(
+  parts: readonly ResponsePart[],
+  target: AhpDeliveryTarget,
+  deps: AhpDeliveryDeps,
+): PendingMarkdownItem[] {
+  const items: PendingMarkdownItem[] = [];
+  for (const part of parts) {
+    if ((part.kind as string) !== "markdown") continue;
+    const messageId = messageIdOf(part);
+    const text = textOf(part);
+    if (messageId === undefined || text === undefined || text === "") continue;
+
+    // ADR 0060 D3: the ledger is shared but this bot is one voice. Another
+    // agent's prose reaches the human through the front desk's rewrite, never
+    // as this bot's first person.
+    const author = metaOf(part)?.authorAgentId;
+    if (
+      typeof author === "string" &&
+      deps.selfAgentId !== undefined &&
+      author !== deps.selfAgentId
+    ) {
+      continue;
+    }
+
+    // ADR 0031 section 8: when a run card owns this chat's delivery, the card
+    // is the UX, so skip text sends for that run.
+    const runId = runIdFromMessageId(messageId);
+    if (runId && runCardOwnsDelivery(deps.db, runId, target.larkChatId)) continue;
+
+    items.push({ messageId, runId, text });
+  }
+  return items;
+}
+
+/** Deliver a settled turn's parts with 1-run -> max-1-message coalescing:
+ *  sibling assistant parts of the same run are joined into one clean message,
+ *  and standalone `⚑ 核验：` delivery-gate notes never trigger separate IM pings. */
+async function deliverSettledTurnParts(
+  parts: readonly ResponsePart[],
+  target: AhpDeliveryTarget,
+  deps: AhpDeliveryDeps,
+): Promise<void> {
+  // 1. Handle continuity notifications first.
+  for (const part of parts) {
+    if ((part.kind as string) === "systemNotification") {
+      handleContinuity(part, target, deps);
+    }
+  }
+
+  // 2. Coalesce markdown parts per `runId` (preserving insertion order).
+  const markdownItems = eligibleMarkdownItems(parts, target, deps);
+  const runGroups = new Map<string, PendingMarkdownItem[]>();
+  const orderedUnits: Array<
+    { kind: "run"; runId: string } | { kind: "single"; item: PendingMarkdownItem }
+  > = [];
+
+  for (const item of markdownItems) {
+    if (item.runId) {
+      let group = runGroups.get(item.runId);
+      if (!group) {
+        group = [];
+        runGroups.set(item.runId, group);
+        orderedUnits.push({ kind: "run", runId: item.runId });
+      }
+      group.push(item);
+    } else {
+      orderedUnits.push({ kind: "single", item });
+    }
+  }
+
+  for (const unit of orderedUnits) {
+    if (unit.kind === "single") {
+      if (isDeliveryGateNote(unit.item.text)) {
+        if (!isDelivered(deps.db, target, unit.item.messageId)) {
+          record(deps, target, unit.item.messageId, "done");
+        }
+        continue;
+      }
+      await sendOneText(unit.item.messageId, unit.item.text, [unit.item.messageId], target, deps);
+      continue;
+    }
+
+    const group = runGroups.get(unit.runId) ?? [];
+    const allIds = group.map((item) => item.messageId);
+    // If every message in the run is already marked done, skip.
+    if (allIds.every((id) => isDelivered(deps.db, target, id))) continue;
+
+    // Drop standalone `⚑ 核验：` notes so they never ping as a separate message.
+    const substantive = group.filter((item) => !isDeliveryGateNote(item.text));
+    if (substantive.length === 0) {
+      for (const id of allIds) {
+        if (!isDelivered(deps.db, target, id)) record(deps, target, id, "done");
+      }
+      continue;
+    }
+
+    // If any substantive part was already sent earlier, mark any remaining
+    // sibling/gate parts done without sending a duplicate message.
+    if (substantive.some((item) => isDelivered(deps.db, target, item.messageId))) {
+      for (const id of allIds) {
+        if (!isDelivered(deps.db, target, id)) record(deps, target, id, "done");
+      }
+      continue;
+    }
+
+    const canonical = substantive[substantive.length - 1]!;
+    const combinedText = substantive.map((item) => item.text.trim()).join("\n\n");
+    await sendOneText(canonical.messageId, combinedText, allIds, target, deps);
+  }
+
+  // 3. Deliver produced images (each deduplicated by artifact URI).
+  for (const part of parts) {
+    if ((part.kind as string) === "contentRef") {
+      await deliverContentRef(part, target, deps);
+    }
+  }
+}
+
+/** Active turns are still streaming: defer `run:`-scoped markdown parts until the
+ *  turn folds into `state.turns` so partial chunks never leak as multiple texts
+ *  and quiet-handoff classification sees the full turn. Non-`run:` legacy parts
+ *  keep immediate delivery. */
+async function deliverActiveTurnParts(
   parts: readonly ResponsePart[],
   target: AhpDeliveryTarget,
   deps: AhpDeliveryDeps,
 ): Promise<void> {
   for (const part of parts) {
-    // Upstream's discriminant is a const enum: drop to a string before comparing.
     switch (part.kind as string) {
-      case "markdown":
-        await deliverText(part, target, deps);
+      case "markdown": {
+        const messageId = messageIdOf(part);
+        const text = textOf(part);
+        if (messageId === undefined || text === undefined || text === "") break;
+        if (runIdFromMessageId(messageId) !== null) break;
+        if (isDeliveryGateNote(text)) break;
+        const author = metaOf(part)?.authorAgentId;
+        if (
+          typeof author === "string" &&
+          deps.selfAgentId !== undefined &&
+          author !== deps.selfAgentId
+        ) {
+          break;
+        }
+        await sendOneText(messageId, text, [messageId], target, deps);
         break;
+      }
       case "systemNotification":
         handleContinuity(part, target, deps);
         break;
@@ -121,49 +316,33 @@ async function deliverParts(
   }
 }
 
-async function deliverText(
-  part: ResponsePart,
+async function sendOneText(
+  primaryMessageId: string,
+  text: string,
+  allMessageIds: readonly string[],
   target: AhpDeliveryTarget,
   deps: AhpDeliveryDeps,
 ): Promise<void> {
-  const messageId = messageIdOf(part);
-  const text = textOf(part);
-  if (messageId === undefined || text === undefined || text === "") return;
-
-  // ADR 0060 D3: the ledger is shared but this bot is one voice. Another
-  // agent's prose reaches the human through the front desk's rewrite, never
-  // as this bot's first person.
-  const author = metaOf(part)?.authorAgentId;
-  if (typeof author === "string" && deps.selfAgentId !== undefined && author !== deps.selfAgentId) {
-    return;
-  }
-
-  // ADR 0031 section 8: an assistant row encodes its run. When a run card owns this
-  // chat's delivery, the card is the UX, so skip the text send (the card seals it).
-  const runId = runIdFromMessageId(messageId);
-  if (runId && runCardOwnsDelivery(deps.db, runId, target.larkChatId)) return;
-
-  // Only a delivered message closes the row. `error` is terminal in the message state machine,
-  // but for delivery it means "not sent": treating it as done would drop the reply silently.
-  const existing = getMessageDelivery(deps.db, target.conversationId, messageId, target.larkChatId);
-  if (existing && isSucceededMessageState(MessageStateSchema.parse(existing.lastState))) return;
+  if (isDelivered(deps.db, target, primaryMessageId)) return;
 
   // Record intent before sending: a crash replays this, and the same idempotency
   // key makes that replay a no-op on Lark's side.
-  record(deps, target, messageId, "streaming");
+  record(deps, target, primaryMessageId, "streaming");
   try {
     await deps.onSend(
       target.larkChatId,
       text,
-      larkIdempotencyKey(target.conversationId, messageId, target.larkChatId),
+      larkIdempotencyKey(target.conversationId, primaryMessageId, target.larkChatId),
     );
-    record(deps, target, messageId, "done");
+    for (const id of allMessageIds) {
+      record(deps, target, id, "done");
+    }
   } catch (err) {
     // Record the failure and let it out: the watcher's loop reconnects on a throw, which re-reads
     // the snapshot and re-runs this delivery. Swallowing it would leave the reply unsent with
     // nothing left to trigger another attempt.
-    record(deps, target, messageId, "error");
-    console.error(`[ahp-delivery] send failed for ${messageId}:`, err);
+    record(deps, target, primaryMessageId, "error");
+    console.error(`[ahp-delivery] send failed for ${primaryMessageId}:`, err);
     throw err;
   }
 }

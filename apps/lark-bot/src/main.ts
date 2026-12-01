@@ -18,6 +18,7 @@ import {
 import type { WatcherHandle } from "./ahp-watcher.js";
 import { watchConversationOverAhp } from "./ahp-watcher.js";
 import { parseArgs } from "./args.js";
+import { shouldStartCrossSurfaceCard } from "./attention-policy.js";
 import {
   chatHasConversations,
   countPendingDeliveries,
@@ -29,6 +30,7 @@ import {
   getCommentBinding,
   getCommentSubscription,
   getConversationBinding,
+  getConversationNotifyMode,
   getInputCard,
   getProposalCardByProposalId,
   getRunCard,
@@ -586,6 +588,8 @@ function ensureWatcher(
     // ADR 0060 D3: this bot speaks for ONE agent. Another member's prose in
     // the shared ledger is not ours to deliver as our own.
     selfAgentId: args.agentId,
+    getNotifyMode: () =>
+      isCommentChatId(larkChatId) ? "mirror" : getConversationNotifyMode(state.db, conversationId),
     backendUrl: args.backendUrl,
     backendAuthToken: args.backendAuthToken,
     skipInitialHistory: opts?.skipInitialHistory,
@@ -632,15 +636,19 @@ function ensureWatcher(
       // Only IM chats carry run cards (never comment threads, whose synthetic
       // chatId would create orphaned cards and suppress comment text delivery),
       // and never for another worker agent's turn (ADR 0060 D3).
-      const live = chat.activeTurn?.id;
+      const activeTurn = chat.activeTurn;
+      const live = activeTurn?.id;
       const authorAgentId = activeTurnAuthorAgentId(chat);
+      const notifyMode = getConversationNotifyMode(state.db, conversationId);
       if (
+        activeTurn &&
         live &&
         !isCommentChatId(larkChatId) &&
         isOwnAgentRun(args.agentId, authorAgentId) &&
         !cardWatchers.has(live) &&
         !startingCards.has(live) &&
-        !getRunCard(state.db, live)
+        !getRunCard(state.db, live) &&
+        shouldStartCrossSurfaceCard({ turn: activeTurn, notifyMode })
       ) {
         console.log(`[lark-bot] run ${live} came from another surface; starting its card`);
         void startRunCard(live, conversationId, larkChatId, null);

@@ -7,6 +7,7 @@ import {
   findConversationByTopicKey,
   forgetConversationBinding,
   getConversationBinding,
+  getConversationNotifyMode,
   getMemberBinding,
   inboundExists,
   isApprovedAccessRequester,
@@ -17,6 +18,7 @@ import {
   rebindConversation,
   rememberTopicKeys,
   reserveInbound,
+  setConversationNotifyMode,
   setTopicRoot,
   upsertConversationBinding,
 } from "./bindings-sqlite.js";
@@ -494,6 +496,57 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     await ctx.onCommandReply?.(event.chat_id, SLASH_HELP_TEXT);
     return { action: "consumed", triggered: false, triggeredRuns: [] };
   }
+  if (slashCmd?.kind === "notify_mode") {
+    if (inboundExists(db, event.event_id, event.message_id)) {
+      return { action: "skipped", triggered: false, triggeredRuns: [] };
+    }
+    reserveInbound(db, event.event_id, event.message_id, event.chat_id);
+    const lookupKeysForMode = topicLookupKeys(event);
+    let targetConv: string | null = null;
+    if (event.chat_type !== "group") {
+      targetConv = newestConversationForChat(db, event.chat_id);
+    } else {
+      for (const k of lookupKeysForMode) {
+        const cid = findConversationByTopicKey(db, event.chat_id, k);
+        if (cid) {
+          targetConv = cid;
+          break;
+        }
+      }
+      targetConv ??= newestConversationForChat(db, event.chat_id);
+    }
+    if (!targetConv) {
+      confirmInbound(db, event.event_id, null, null);
+      await ctx.onCommandReply?.(
+        event.chat_id,
+        "当前还没有绑定的会话，先直接对话或使用 `/bind <会话ID>` 绑定后再切换通知模式。",
+      );
+      return { action: "consumed", triggered: false, triggeredRuns: [] };
+    }
+    if (slashCmd.mode === null) {
+      const current = getConversationNotifyMode(db, targetConv);
+      confirmInbound(db, event.event_id, targetConv, null);
+      const desc =
+        current === "quiet"
+          ? "当前为 **安静模式 (`quiet`)**：仅推送飞书回复、审批/提问与最终交付（不镜像 Web 普通对话，不发中间接力播报）。发送 `/mirror` 可开启 Web 同步镜像。"
+          : "当前为 **镜像模式 (`mirror`)**：会同步推送 Web 端对话到飞书（内部 worker 接力仍保持静默）。发送 `/quiet` 可切回安静模式。";
+      await ctx.onCommandReply?.(event.chat_id, desc, targetConv);
+      return {
+        action: "consumed",
+        conversationId: targetConv,
+        triggered: false,
+        triggeredRuns: [],
+      };
+    }
+    setConversationNotifyMode(db, targetConv, slashCmd.mode);
+    confirmInbound(db, event.event_id, targetConv, null);
+    const reply =
+      slashCmd.mode === "quiet"
+        ? "已切换为 **安静模式 (`quiet`)**：仅推送飞书回复、审批/提问与最终交付，不再同步刷屏 Web 普通对话。"
+        : "已切换为 **镜像模式 (`mirror`)**：Web 端的新回复也会同步推送到此飞书群（内部 worker 接力仍静默）。随时发 `/quiet` 可切回安静模式。";
+    await ctx.onCommandReply?.(event.chat_id, reply, targetConv);
+    return { action: "consumed", conversationId: targetConv, triggered: false, triggeredRuns: [] };
+  }
   if (slashCmd?.kind === "stop") {
     if (inboundExists(db, event.event_id, event.message_id)) {
       return { action: "skipped", triggered: false, triggeredRuns: [] };
@@ -696,10 +749,19 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
       if (useThread) {
         assignTopicKeys(db, event.chat_id, targetConvId, bindRememberKeys, nextCreatedAt);
       }
+      if (slashCmd.notifyMode) {
+        setConversationNotifyMode(db, targetConvId, slashCmd.notifyMode);
+      }
     })();
 
     onNewBinding?.(targetConvId, event.chat_id, { skipInitialHistory: !alreadySameChat });
     confirmInbound(db, event.event_id, targetConvId, null);
+
+    const activeMode = getConversationNotifyMode(db, targetConvId);
+    const modeNote =
+      activeMode === "mirror"
+        ? "当前为镜像模式（`/quiet` 可切安静模式）。"
+        : "默认安静模式：仅推飞书回复、审批/提问与最终交付（`/mirror` 可开启 Web 同步镜像）。";
 
     const rawTitle =
       typeof convRecord.title === "string" && convRecord.title.trim().length > 0
@@ -708,10 +770,10 @@ export async function ingest(event: LarkMessageEvent, ctx: IngestContext): Promi
     const label = rawTitle ? `「${rawTitle}」（${targetConvId}）` : `\`${targetConvId}\``;
     const scopeLabel = useThread ? "此话题" : "当前飞书群";
     const replyText = movedFromOtherChat
-      ? `已将会话 ${label} 改绑至当前飞书群（原群已解绑），后续新消息与审批卡将在此同步。`
+      ? `已将会话 ${label} 改绑至当前飞书群（原群已解绑）。${modeNote}`
       : alreadySameChat
-        ? `会话 ${label} 已绑定当前飞书群，已同步到${scopeLabel}。`
-        : `已绑定会话 ${label}，后续新消息与审批卡将在${scopeLabel}同步（历史消息不重复刷屏）。`;
+        ? `会话 ${label} 已绑定当前飞书群，已同步到${scopeLabel}。${modeNote}`
+        : `已绑定会话 ${label} 至${scopeLabel}（历史消息不重复刷屏）。${modeNote}`;
     await ctx.onCommandReply?.(event.chat_id, replyText, targetConvId);
     return {
       action: "consumed",
