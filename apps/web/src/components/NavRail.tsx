@@ -9,6 +9,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderKanbanIcon,
+  Loader2Icon,
   LogOutIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
@@ -80,6 +81,7 @@ import {
 } from "@/features/conversations/hooks";
 import { filterWorkConversations } from "@/features/conversations/overview";
 import { useCurrentUser } from "@/features/identity/hooks";
+import { agentRunsQuery } from "@/features/ops/queries";
 import { useProjects } from "@/features/requirements/hooks";
 import { waitingGatesQuery } from "@/features/workflow/queries";
 import type { AgentRow } from "@/lib/api";
@@ -114,6 +116,13 @@ function NavContent() {
 
   // U4: badge the Workflows nav when any execution waits for a human.
   const { data: waitingGates } = useQuery(waitingGatesQuery());
+  const { data: runningRunsData } = useQuery({
+    ...agentRunsQuery({ status: "running", limit: 50 }),
+    refetchInterval: 3_000,
+  });
+  const runningConversationIds = new Set(
+    (runningRunsData?.runs ?? []).map((run) => run.conversationId),
+  );
   const { data: codingTerminalsData } = useCodingTerminals();
   const { data: codingWorkspacesData } = useCodingWorkspaces();
   const codingBlockedCount =
@@ -327,6 +336,14 @@ function NavContent() {
                   const item = railItems[virtualRow.index]!;
                   const conv = item.conv;
                   const isChild = conv.parentConversationId !== null;
+                  const isSelfRunning = runningConversationIds.has(conv.conversationId);
+                  const hasRunningChild =
+                    !isChild &&
+                    !expanded.has(conv.conversationId) &&
+                    (childrenOf.get(conv.conversationId) ?? []).some((child) =>
+                      runningConversationIds.has(child.conversationId),
+                    );
+                  const isRunning = isSelfRunning || hasRunningChild;
                   const title = isChild
                     ? `${conversationDisplayName(conv)}`
                     : conversationDisplayName(conv);
@@ -359,7 +376,12 @@ function NavContent() {
                           }
                           className={isChild ? "pl-6" : undefined}
                         >
-                          {isChild ? (
+                          {isRunning ? (
+                            <Loader2Icon
+                              className="size-3.5 shrink-0 animate-spin text-primary"
+                              aria-label={t("Running")}
+                            />
+                          ) : isChild ? (
                             <UsersIcon className="size-3 shrink-0 text-muted-foreground" />
                           ) : (
                             <MessageSquareIcon />

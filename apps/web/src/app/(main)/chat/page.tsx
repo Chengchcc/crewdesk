@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  Loader2,
   MessageSquareText,
   Plus,
   Search,
@@ -58,7 +59,7 @@ import {
 } from "@/features/conversations/overview";
 import { filteredConversationsQuery } from "@/features/conversations/queries";
 import { type BoundLarkChat, conversationLarkChatMap } from "@/features/lark/queries";
-import { surfacesQuery } from "@/features/ops/queries";
+import { agentRunsQuery, surfacesQuery } from "@/features/ops/queries";
 import { useProjectList } from "@/features/projects/hooks";
 import { useRequirement } from "@/features/requirements/hooks";
 import { isRequirementDetail } from "@/features/requirements/queries";
@@ -103,6 +104,7 @@ function ConversationCard({
   agentsById,
   dispatched,
   boundLarkChat,
+  isRunning,
   needKnown,
   now,
 }: {
@@ -114,6 +116,8 @@ function ConversationCard({
   dispatched: readonly OverviewConversation[];
   /** Bound Lark group / DM metadata mirrored from the bot heartbeat, if any. */
   boundLarkChat?: BoundLarkChat;
+  /** True when this conversation (or any of its folded worker sub-sessions) has an active run. */
+  isRunning?: boolean;
   needKnown: boolean;
   now: number | null;
 }) {
@@ -140,8 +144,14 @@ function ConversationCard({
           name={owner === undefined ? "?" : owner.name}
         />
         <div className="min-w-0 flex-1">
-          <strong className="block truncate text-[17px] leading-[1.7] font-[550] text-(--ink)">
-            <Link href={href} className="transition-colors hover:text-(--primary)">
+          <strong className="flex items-center gap-2 text-[17px] leading-[1.7] font-[550] text-(--ink)">
+            {isRunning && (
+              <Loader2
+                className="size-4 shrink-0 animate-spin text-(--primary)"
+                aria-label={t("Running")}
+              />
+            )}
+            <Link href={href} className="min-w-0 truncate transition-colors hover:text-(--primary)">
               {title}
             </Link>
           </strong>
@@ -474,6 +484,13 @@ function ChatOverviewView() {
   const attention = useQuery(attentionQuery());
   const surfacesRes = useQuery(surfacesQuery());
   const larkChatByConv = conversationLarkChatMap(surfacesRes.data);
+  const runningRunsRes = useQuery({
+    ...agentRunsQuery({ status: "running", limit: 50 }),
+    refetchInterval: 3_000,
+  });
+  const runningConversationIds = new Set(
+    (runningRunsRes.data?.runs ?? []).map((run) => run.conversationId),
+  );
   const [pa, setPa] = useState(urlAgentId ?? ALL);
   const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number]>("all");
   const [query, setQuery] = useState("");
@@ -726,6 +743,10 @@ function ChatOverviewView() {
                     agentsById={agentsById}
                     dispatched={dispatched}
                     boundLarkChat={larkChatByConv.get(root.conversationId)}
+                    isRunning={
+                      runningConversationIds.has(root.conversationId) ||
+                      dispatched.some((child) => runningConversationIds.has(child.conversationId))
+                    }
                     needKnown={needKnown}
                     now={now}
                   />

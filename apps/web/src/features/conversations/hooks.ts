@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { opsKeys } from "@/features/ops/query-keys";
 import type { ChatModelOverride } from "@/lib/api";
 import { api, type ConversationSnapshot } from "@/lib/api";
 import {
@@ -127,6 +128,7 @@ export function usePostConversationMessage(conversationId: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: conversationKeys.all });
+      void qc.invalidateQueries({ queryKey: opsKeys.runs({ status: "running", limit: 50 }) });
     },
   });
 }
