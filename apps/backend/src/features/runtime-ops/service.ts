@@ -138,6 +138,7 @@ export function createRuntimeOpsService(deps: {
       lastSeenAt: number | null;
       lastError: string | null;
       counters: Record<string, number>;
+      chats?: unknown[];
     }> {
       return opsStore.listSurfaceHealths().map((sh) => {
         const counters: Record<string, number> = {};
@@ -153,6 +154,7 @@ export function createRuntimeOpsService(deps: {
           lastSeenAt: sh.lastSeenAt,
           lastError: sh.lastError,
           counters,
+          ...(Array.isArray(payload.chats) ? { chats: payload.chats } : {}),
         };
       });
     },

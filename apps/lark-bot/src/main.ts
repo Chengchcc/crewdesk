@@ -993,6 +993,11 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
       // conversation now, so this is the only place watchers are created at
       // runtime — startup restores the rest).
       ensureWatcher(conversationId, larkChatId, opts);
+      // Resolve chat name and push an immediate heartbeat so Web shows the
+      // bound Lark group name without waiting for the 30s interval.
+      void refreshChatNames()
+        .then(() => emitHeartbeat())
+        .catch(() => {});
     },
     onForgetBinding: (oldConversationId) => {
       const oldWatcher = watchers.get(oldConversationId);
@@ -1000,6 +1005,7 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         oldWatcher.close();
         watchers.delete(oldConversationId);
       }
+      void emitHeartbeat().catch(() => {});
     },
     onRebindBinding: (oldConversationId, newConversationId, larkChatId) => {
       const oldWatcher = watchers.get(oldConversationId);
@@ -1008,6 +1014,9 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         watchers.delete(oldConversationId);
       }
       ensureWatcher(newConversationId, larkChatId);
+      void refreshChatNames()
+        .then(() => emitHeartbeat())
+        .catch(() => {});
     },
     // ADR 0031: a triggered run gets its streaming card immediately.
     // ADR 0037 decision 2: a message that has to wait gets its own card in a
@@ -1831,9 +1840,13 @@ await fetchLarkAccessConfig();
 // Start restored watchers/cards only after credentials & channel are live.
 startRestoredWatchers();
 
-// Emit first truthful heartbeat immediately, then every 30s (with a credential
-// probe every 2m so out-of-band secret rotation in Feishu console is caught).
-void emitHeartbeat();
+// Emit first truthful heartbeat immediately, then resolve chat names and
+// republish so Web sees group display names right after boot.
+void emitHeartbeat().then(() =>
+  refreshChatNames()
+    .then(() => emitHeartbeat())
+    .catch(() => {}),
+);
 let heartbeatInflight = false;
 const heartbeatTimer = setInterval(() => {
   if (heartbeatInflight) return;

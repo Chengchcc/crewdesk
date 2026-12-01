@@ -81,4 +81,20 @@ export const channelsZh: Record<string, string> = {
   "Lark bot configured and starting": "飞书机器人已配置，正在启动",
   "Scan the QR code in Lark to finish authorization": "请使用飞书扫码完成授权",
   "Failed to configure Lark bot": "配置飞书机器人失败",
+  "Group reply mode": "飞书群聊回复方式",
+  "Configure per-group reply mode directly. Standard groups default to direct cards (1 chat = 1 conversation); switch any group to thread mode if you want each message to start a separate topic conversation. Native Feishu topic chats always reply in threads.":
+    "按群独立设置回复方式。普通群默认「直接回复卡片（1 群 = 1 会话）」；如需每条消息开独立话题会话，可为单个群切换为「话题回复」。原生飞书话题群固定按话题回复。",
+  "Group chat": "飞书群",
+  "Chat type": "群类型",
+  "Bound sessions": "已绑定会话",
+  "Reply mode": "回复方式",
+  "Standard group": "普通群",
+  "Topic group": "话题群",
+  "Direct card (1 chat = 1 session)": "直接回复卡片（1 群 = 1 会话）",
+  "In thread (1 thread = 1 session)": "话题回复（1 话题 = 1 会话）",
+  "Fixed to thread mode (Feishu topic group)": "原生话题群固定按话题回复",
+  "Reply mode updated for {name}": "已更新「{name}」的回复方式",
+  "No Lark group chats bound yet. Add the bot to a group or send /bind in a group to manage its reply mode here.":
+    "暂无已绑定的飞书群。把机器人拉入群聊或在群里发送 /bind 后，即可在此按群设置回复方式。",
+  "{n} session(s)": "{n} 个会话",
 };

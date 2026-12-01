@@ -235,4 +235,10 @@ export const chatZh: Record<string, string> = {
   Discarded: "已丢弃",
   Show: "展开",
   Hide: "收起",
+  "Lark group: {name}": "飞书群 · {name}",
+  "Lark DM": "飞书私聊",
+  "Bound to Lark chat {name} ({id}) — click to manage in Channels":
+    "已绑定飞书群「{name}」（{id}）— 点击前往渠道页管理",
+  "Bound to Lark DM ({id}) — click to manage in Channels":
+    "已绑定飞书私聊（{id}）— 点击前往渠道页管理",
 };

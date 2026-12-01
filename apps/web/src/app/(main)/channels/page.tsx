@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,12 +19,25 @@ import {
 import { fmtAgo } from "@/components/ops/format";
 import { Note, PanelCell, PanelRow, PanelTable, StatusBadge } from "@/components/ops/kit";
 import { Page, PageBody, PageHeader } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { RoleAvatar } from "@/components/ui/role-avatar";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useAgentList } from "@/features/agents/hooks";
 import { useUpdateAgent } from "@/features/agents/mutations";
 import { useLarkSetup } from "@/features/lark/mutations";
-import { larkSurfaceQuery } from "@/features/lark/queries";
+import {
+  boundChatsFromSurfaces,
+  larkSurfaceQuery,
+  patchGroupReplyMode,
+} from "@/features/lark/queries";
+import { surfacesQuery } from "@/features/ops/queries";
 import type { AgentRow } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
@@ -149,6 +162,87 @@ function ChannelRow({
   );
 }
 
+type GroupChatEntry = {
+  agent: AgentRow;
+  chatId: string;
+  chatName: string | null;
+  chatMode: string | null;
+  conversations: number;
+  replyMode: "direct" | "thread";
+};
+
+function GroupReplyRow({ entry }: { entry: GroupChatEntry }) {
+  const update = useUpdateAgent(entry.agent.id);
+  const isTopicChat = entry.chatMode === "topic";
+  const displayName = entry.chatName ?? entry.chatId;
+
+  function onReplyModeChange(next: string | null) {
+    if (next !== "direct" && next !== "thread") return;
+    if (next === entry.replyMode) return;
+    const groups = patchGroupReplyMode(entry.agent.lark?.groups, entry.chatId, next);
+    update.mutate(
+      { lark: { groups } },
+      {
+        onSuccess: () => {
+          toast.success(t("Reply mode updated for {name}", { name: displayName }));
+        },
+        onError: (error) => {
+          toast.error(t("The request was refused"), {
+            description: error instanceof Error ? error.message : String(error),
+          });
+        },
+      },
+    );
+  }
+
+  return (
+    <PanelRow>
+      <PanelCell label={t("Group chat")}>
+        <div className="min-w-0">
+          <div className="truncate text-xs font-[550] text-(--ink)">{displayName}</div>
+          <code className="block truncate text-[10px] text-(--faint)">{entry.chatId}</code>
+        </div>
+      </PanelCell>
+      <PanelCell label={t("Channel")}>
+        <span className="text-xs text-(--mute)">
+          {entry.agent.lark?.botDisplayName ?? entry.agent.name}
+        </span>
+      </PanelCell>
+      <PanelCell label={t("Chat type")}>
+        <Badge variant="secondary">{isTopicChat ? t("Topic group") : t("Standard group")}</Badge>
+      </PanelCell>
+      <PanelCell label={t("Bound sessions")}>
+        <span className="text-xs text-(--mute)">
+          {t("{n} session(s)", { n: entry.conversations })}
+        </span>
+      </PanelCell>
+      <PanelCell label={t("Reply mode")}>
+        {isTopicChat ? (
+          <Badge variant="secondary">{t("Fixed to thread mode (Feishu topic group)")}</Badge>
+        ) : (
+          <Select
+            value={entry.replyMode}
+            disabled={update.isPending}
+            items={[
+              { value: "direct", label: t("Direct card (1 chat = 1 session)") },
+              { value: "thread", label: t("In thread (1 thread = 1 session)") },
+            ]}
+            onValueChange={onReplyModeChange}
+          >
+            <SelectTrigger className="w-60">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="direct">{t("Direct card (1 chat = 1 session)")}</SelectItem>
+              <SelectItem value="thread">{t("In thread (1 thread = 1 session)")}</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+      </PanelCell>
+    </PanelRow>
+  );
+}
+
 /** Channels: every PA's Lark bot as one row. Configuration, deployment, the
  *  running process and the connection are four facts from four sources; the
  *  product reports no deployment state, so that column says so. */
@@ -157,7 +251,37 @@ export default function ChannelsPage() {
   const agentsQuery = useAgentList();
   const agents = (agentsQuery.data ?? []).filter((a) => a.role !== "worker" && !a.archivedAt);
   const surfaces = useQueries({ queries: agents.map((a) => larkSurfaceQuery(a.id)) });
+  const opsSurfacesQuery = useQuery(surfacesQuery());
   const now = Date.now();
+
+  const boundChats = boundChatsFromSurfaces(opsSurfacesQuery.data);
+  const groupEntries: GroupChatEntry[] = [];
+  for (const agent of agents) {
+    const agentBoundGroups = boundChats.filter(
+      (chat) => chat.agentId === agent.id && chat.chatType !== "p2p" && chat.chatMode !== "p2p",
+    );
+    const configuredGroups = agent.lark?.groups ?? [];
+    const seenIds = new Set<string>();
+    const allChatIds = [
+      ...agentBoundGroups.map((c) => c.chatId),
+      ...configuredGroups.map((g) => g.chatId),
+    ];
+    for (const chatId of allChatIds) {
+      if (seenIds.has(chatId)) continue;
+      seenIds.add(chatId);
+      const live = agentBoundGroups.find((c) => c.chatId === chatId);
+      const cfg = configuredGroups.find((g) => g.chatId === chatId);
+      const effectiveReplyMode = cfg?.replyMode ?? agent.lark?.replyMode ?? "direct";
+      groupEntries.push({
+        agent,
+        chatId,
+        chatName: live?.chatName ?? null,
+        chatMode: live?.chatMode ?? null,
+        conversations: live?.conversations ?? 0,
+        replyMode: effectiveReplyMode,
+      });
+    }
+  }
 
   let body: ReactNode;
   if (agentsQuery.isPending) {
@@ -228,6 +352,40 @@ export default function ChannelsPage() {
           )}
         </p>
         {body}
+        {agents.length > 0 && (
+          <section className="mt-8 space-y-3">
+            <div>
+              <h2 className="text-sm font-[550] text-(--ink)">{t("Group reply mode")}</h2>
+              <p className="mt-1 max-w-3xl text-xs/relaxed text-(--mute)">
+                {t(
+                  "Configure per-group reply mode directly. Standard groups default to direct cards (1 chat = 1 conversation); switch any group to thread mode if you want each message to start a separate topic conversation. Native Feishu topic chats always reply in threads.",
+                )}
+              </p>
+            </div>
+            {groupEntries.length === 0 ? (
+              <p className="rounded-lg border border-(--hairline) px-4 py-5 text-xs text-(--mute)">
+                {t(
+                  "No Lark group chats bound yet. Add the bot to a group or send /bind in a group to manage its reply mode here.",
+                )}
+              </p>
+            ) : (
+              <PanelTable
+                label={t("Group reply mode")}
+                columns={[
+                  t("Group chat"),
+                  t("Channel"),
+                  t("Chat type"),
+                  t("Bound sessions"),
+                  t("Reply mode"),
+                ]}
+              >
+                {groupEntries.map((entry) => (
+                  <GroupReplyRow key={`${entry.agent.id}:${entry.chatId}`} entry={entry} />
+                ))}
+              </PanelTable>
+            )}
+          </section>
+        )}
       </PageBody>
       <AddLarkChannelSheet open={addOpen} onClose={() => setAddOpen(false)} agents={agents} />
     </Page>

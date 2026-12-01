@@ -633,6 +633,38 @@ describe("comment surface, docs, image I/O, and MergeHold hardening", () => {
     expect(findConversationByComment(db, "doc_race", "c_race")).toBeNull();
   });
 
+  test("listBoundChats includes conversationIds newest-first alongside chatName", () => {
+    const db = makeDb();
+    putConversationBinding(db, {
+      conversationId: "conv-older",
+      larkChatId: "oc_grp_1",
+      chatType: "group",
+      chatMode: "group",
+      topicRootMessageId: null,
+      createdAt: 100,
+    });
+    putConversationBinding(db, {
+      conversationId: "conv-newer",
+      larkChatId: "oc_grp_1",
+      chatType: "group",
+      chatMode: "group",
+      topicRootMessageId: null,
+      createdAt: 200,
+    });
+    const chats = listBoundChats(db, (id) => (id === "oc_grp_1" ? "oma test" : null));
+    expect(chats).toEqual([
+      {
+        chatId: "oc_grp_1",
+        chatType: "group",
+        chatMode: "group",
+        conversations: 2,
+        conversationIds: ["conv-newer", "conv-older"],
+        topicRootMessageId: null,
+        chatName: "oma test",
+      },
+    ]);
+  });
+
   test("sendImageIntoTopic supports p2p DMs without topic root and avoids uploading when group lacks root", async () => {
     const db = makeDb();
     putConversationBinding(db, {

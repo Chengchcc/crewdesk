@@ -896,6 +896,9 @@ export interface BoundChatSummary {
   chatType: string | null;
   chatMode: string | null;
   conversations: number;
+  /** Bound backend conversation IDs attached to this chat (newest first so
+   *  surfaces can display the bound Lark chat name on every conversation). */
+  conversationIds: string[];
   topicRootMessageId: string | null;
   /** Display name resolved from the OpenAPI (`chat-names.ts`); null until the
    *  background lookup lands, or when the app cannot read that chat. */
@@ -906,7 +909,12 @@ export function listBoundChats(
   db: Database,
   nameOf: (chatId: string) => string | null = () => null,
 ): BoundChatSummary[] {
-  const rows = d(db).select().from(schema.conversationBinding).all().map(toConversationBinding);
+  const rows = d(db)
+    .select()
+    .from(schema.conversationBinding)
+    .orderBy(desc(schema.conversationBinding.createdAt))
+    .all()
+    .map(toConversationBinding);
   const byChat = new Map<string, BoundChatSummary>();
   for (const row of rows) {
     // Synthetic comment-line chat IDs (`comment:<token>:<id>`) are doc threads,
@@ -915,6 +923,9 @@ export function listBoundChats(
     const existing = byChat.get(row.larkChatId);
     if (existing) {
       existing.conversations += 1;
+      if (!existing.conversationIds.includes(row.conversationId)) {
+        existing.conversationIds.push(row.conversationId);
+      }
       if (!existing.topicRootMessageId && row.topicRootMessageId) {
         existing.topicRootMessageId = row.topicRootMessageId;
       }
@@ -925,6 +936,7 @@ export function listBoundChats(
       chatType: row.chatType ?? null,
       chatMode: row.chatMode ?? null,
       conversations: 1,
+      conversationIds: [row.conversationId],
       topicRootMessageId: row.topicRootMessageId ?? null,
       chatName: nameOf(row.larkChatId),
     });

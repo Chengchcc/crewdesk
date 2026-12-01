@@ -57,6 +57,8 @@ import {
   SOURCE_WORD,
 } from "@/features/conversations/overview";
 import { filteredConversationsQuery } from "@/features/conversations/queries";
+import { type BoundLarkChat, conversationLarkChatMap } from "@/features/lark/queries";
+import { surfacesQuery } from "@/features/ops/queries";
 import { useProjectList } from "@/features/projects/hooks";
 import { useRequirement } from "@/features/requirements/hooks";
 import { isRequirementDetail } from "@/features/requirements/queries";
@@ -100,6 +102,7 @@ function ConversationCard({
   pa,
   agentsById,
   dispatched,
+  boundLarkChat,
   needKnown,
   now,
 }: {
@@ -109,6 +112,8 @@ function ConversationCard({
   agentsById: ReadonlyMap<string, AgentRow>;
   /** Worker sub-sessions dispatched from this PA root session (folded underneath). */
   dispatched: readonly OverviewConversation[];
+  /** Bound Lark group / DM metadata mirrored from the bot heartbeat, if any. */
+  boundLarkChat?: BoundLarkChat;
   needKnown: boolean;
   now: number | null;
 }) {
@@ -157,6 +162,27 @@ function ConversationCard({
       </div>
       <div className="mt-[17px] flex flex-wrap gap-[7px]">
         <Badge variant="secondary">{sourceWord(conversation.origin)}</Badge>
+        {boundLarkChat && (
+          <Badge
+            variant="secondary"
+            title={
+              boundLarkChat.chatType === "p2p" || boundLarkChat.chatMode === "p2p"
+                ? t("Bound to Lark DM ({id}) — click to manage in Channels", {
+                    id: boundLarkChat.chatId,
+                  })
+                : t("Bound to Lark chat {name} ({id}) — click to manage in Channels", {
+                    name: boundLarkChat.chatName ?? boundLarkChat.chatId,
+                    id: boundLarkChat.chatId,
+                  })
+            }
+          >
+            {boundLarkChat.chatType === "p2p" || boundLarkChat.chatMode === "p2p"
+              ? t("Lark DM")
+              : t("Lark group: {name}", {
+                  name: boundLarkChat.chatName ?? boundLarkChat.chatId,
+                })}
+          </Badge>
+        )}
         {conversation.projectName !== null && (
           <Badge variant="secondary">{conversation.projectName}</Badge>
         )}
@@ -446,6 +472,8 @@ function ChatOverviewView() {
   const agentsQuery = useAgentList();
   const projectsQuery = useProjectList();
   const attention = useQuery(attentionQuery());
+  const surfacesRes = useQuery(surfacesQuery());
+  const larkChatByConv = conversationLarkChatMap(surfacesRes.data);
   const [pa, setPa] = useState(urlAgentId ?? ALL);
   const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number]>("all");
   const [query, setQuery] = useState("");
@@ -697,6 +725,7 @@ function ChatOverviewView() {
                     pa={paOfGroup}
                     agentsById={agentsById}
                     dispatched={dispatched}
+                    boundLarkChat={larkChatByConv.get(root.conversationId)}
                     needKnown={needKnown}
                     now={now}
                   />

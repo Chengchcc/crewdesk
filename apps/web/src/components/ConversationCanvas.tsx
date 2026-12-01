@@ -11,6 +11,7 @@ import {
   FolderOpen,
   GitFork,
   Link2,
+  MessageSquare,
   PanelRight,
   PanelRightClose,
   Play,
@@ -55,6 +56,8 @@ import {
   replayStreamableText,
   sliceReplayItemForStreaming,
 } from "@/features/conversations/replay-steps";
+import { conversationLarkChatMap } from "@/features/lark/queries";
+import { surfacesQuery } from "@/features/ops/queries";
 import { useProjectList } from "@/features/projects/hooks";
 import { pendingProposalsQuery } from "@/features/proposals/queries";
 import { requirementsQuery } from "@/features/requirements/queries";
@@ -200,6 +203,11 @@ export function ConversationCanvas({
   const terminalsQuery = useCodingTerminals();
   const workflowsQuery = useQuery(filteredWorkflowExecutionsQuery({ conversationId }));
   const proposalsQuery = useQuery(pendingProposalsQuery());
+  const surfacesRes = useQuery(surfacesQuery());
+  const boundLarkChat = useMemo(
+    () => conversationLarkChatMap(surfacesRes.data).get(conversationId) ?? null,
+    [surfacesRes.data, conversationId],
+  );
 
   const sessionRequirements = reqsQuery.data?.requirements ?? [];
   const sessionArtifacts = artifactsQuery.data?.artifacts ?? [];
@@ -762,6 +770,34 @@ export function ConversationCanvas({
                   variant="pill"
                 />
               </span>
+            )}
+            {boundLarkChat && (
+              <Button
+                variant="outline"
+                size="xs"
+                nativeButton={false}
+                render={<Link href="/channels" />}
+                className="shrink-0 gap-1"
+                title={
+                  boundLarkChat.chatType === "p2p" || boundLarkChat.chatMode === "p2p"
+                    ? t("Bound to Lark DM ({id}) — click to manage in Channels", {
+                        id: boundLarkChat.chatId,
+                      })
+                    : t("Bound to Lark chat {name} ({id}) — click to manage in Channels", {
+                        name: boundLarkChat.chatName ?? boundLarkChat.chatId,
+                        id: boundLarkChat.chatId,
+                      })
+                }
+              >
+                <MessageSquare className="size-3 text-(--primary)" />
+                <span className="max-w-36 truncate">
+                  {boundLarkChat.chatType === "p2p" || boundLarkChat.chatMode === "p2p"
+                    ? t("Lark DM")
+                    : t("Lark group: {name}", {
+                        name: boundLarkChat.chatName ?? boundLarkChat.chatId,
+                      })}
+                </span>
+              </Button>
             )}
             {parentConversationId && (
               <Button
