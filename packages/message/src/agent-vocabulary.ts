@@ -13,6 +13,7 @@ export const FORWARDED_KEYS = [
   "ANTHROPIC_BASE_URL",
   "OPENAI_API_KEY",
   "DEEPSEEK_API_KEY",
+  "ZAI_API_KEY",
   "GROQ_API_KEY",
   "OPENROUTER_API_KEY",
 ] as const;
