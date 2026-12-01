@@ -523,11 +523,6 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
       requirementId: namedRequirement,
     }) => {
       const reuse = settingsSvc.get<boolean>("dispatch.reuseChildConversation") ?? true;
-      const room = await convSvc.dispatchRoom({
-        parentConversationId: conversationId,
-        workerAgentId: toAgentId,
-        reuse,
-      });
       const workerAgent = await agentSvc.getById(toAgentId).catch(() => null);
       const workerRoot = workerAgent?.workspacePath ?? "";
       const attached = workerAgent?.config.runtime_config.projects ?? [];
@@ -540,6 +535,7 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
         instruction,
       });
       let workerWorktree: string | null = null;
+      let attachedRequirementId: string | null = null;
       if (namedProject !== null) {
         let requirementId = namedRequirement ?? workspaceSvc.currentRequirementOf(conversationId);
         if (
@@ -567,9 +563,21 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
           projectId: namedProject.projectId,
         });
         workerWorktree = checkout.path;
+        attachedRequirementId = requirementId;
+      }
+      // Create/open the child room ONLY after workspace checkout succeeds so a
+      // failed git mirror/worktree never leaves behind an empty orphan room.
+      const roomTitle = `${brief.verb} · ${(brief.object || instruction).slice(0, 48)}`;
+      const room = await convSvc.dispatchRoom({
+        parentConversationId: conversationId,
+        workerAgentId: toAgentId,
+        reuse,
+        title: roomTitle,
+      });
+      if (attachedRequirementId !== null) {
         workspaceSvc.attachConversation({
           conversationId: room.conversationId,
-          requirementId,
+          requirementId: attachedRequirementId,
         });
       }
       const posted = await convSvc.postMessage({
@@ -675,16 +683,19 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
       purpose,
       text,
       verification,
-    }) =>
-      notifyDispatcher({
+    }) => {
+      const workerName =
+        (await agentSvc.getById(fromAgentId).catch(() => null))?.config.name ?? fromAgentId;
+      return notifyDispatcher({
         fromAgentId,
         conversationId,
         runId,
         terminal: false,
         idempotencyKey: `report:${runId}:${callId ?? Date.now()}`,
-        text: frameReportInput(fromAgentId, purpose, text, verification),
+        text: frameReportInput(workerName, purpose, text, verification),
         wake: purpose !== "progress",
-      }),
+      });
+    },
     // ADR 0065 / C2-A: persist human-authorized lessons into personal Wiki page.
     remember: (input) => rememberLesson(wikiSvc, input),
     // ADR 0059 D6 + ADR 0070: query active runs across both room and child rooms.
@@ -701,7 +712,9 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
           error: `${toAgentId} has no running task in this conversation; dispatch a new task instead of steering`,
         };
       }
-      const text = `（${fromAgentId} 转达，优先于原任务）\n${message}`;
+      const fromName =
+        (await agentSvc.getById(fromAgentId).catch(() => null))?.config.name ?? fromAgentId;
+      const text = `（${fromName} 转达，优先于原任务）\n${message}`;
       const steerBranch = await contextPort.getBranch(active.branchId).catch(() => null);
       const enqueued = await agentRunPort.enqueueAndAcquire({
         conversationId: active.conversationId,

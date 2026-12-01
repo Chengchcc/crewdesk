@@ -130,11 +130,19 @@ describe("run_card store (migration 0002)", () => {
     expect(listNonTerminalRunCards(db)).toHaveLength(1);
   });
 
-  test("runCardOwnsDelivery: every status except fallback_text owns it", () => {
+  test("runCardOwnsDelivery: every status except unsent fallback_text owns it", () => {
     expect(runCardOwnsDelivery(db, "run-1", "oc_1")).toBe(true);
     updateRunCard(db, "run-1", { status: "completed" });
     expect(runCardOwnsDelivery(db, "run-1", "oc_1")).toBe(true);
     updateRunCard(db, "run-1", { status: "fallback_text" });
+    expect(runCardOwnsDelivery(db, "run-1", "oc_1")).toBe(false);
+    // When seal() itself already sent the plain-text fallback (cardSendFailed=0,
+    // cardUpdateFailed=1), the card watcher still owns delivery so ahp-delivery
+    // never floods every intermediate assistant turn as duplicate plain text.
+    updateRunCard(db, "run-1", { status: "fallback_text", cardSendFailed: 0, cardUpdateFailed: 1 });
+    expect(runCardOwnsDelivery(db, "run-1", "oc_1")).toBe(true);
+    // When initial card creation/send failed, hand off to ahp-delivery.
+    updateRunCard(db, "run-1", { status: "fallback_text", cardSendFailed: 1, cardUpdateFailed: 0 });
     expect(runCardOwnsDelivery(db, "run-1", "oc_1")).toBe(false);
     expect(runCardOwnsDelivery(db, "run-unknown", "oc_1")).toBe(false);
     expect(runCardOwnsDelivery(db, "run-1", "oc_other")).toBe(false);
@@ -1143,6 +1151,113 @@ describe("card updater degradation", () => {
       expect(getRunCard(flushDb, "run-flush-deg")?.lastError).toBeTruthy();
     } finally {
       flushDb.close();
+    }
+  });
+
+  test("300309 (streaming mode is closed) switches to full updateCard instead of degrading", async () => {
+    const dir = `/tmp/test-lark-run-card-300309-${Date.now()}`;
+    const closedDb = openBindings("test-300309", dir);
+    try {
+      insertRunCard(closedDb, {
+        runId: "run-300309",
+        conversationId: "conv-300309",
+        larkChatId: "oc_300309",
+        sourceMessageId: "om_src_300309",
+      });
+      updateRunCard(closedDb, "run-300309", { status: "streaming", cardKitId: "card-300309" });
+      let updateCalls = 0;
+      let streamCalls = 0;
+      const client = {
+        updateCard: async () => {
+          updateCalls += 1;
+          return { ok: true };
+        },
+        streamElement: async () => {
+          streamCalls += 1;
+          return {
+            ok: false,
+            error: "code 300309: ErrMsg: streaming mode is closed;",
+            retryable: false,
+            streamingClosed: true,
+          };
+        },
+        closeStreaming: async () => ({ ok: true }),
+      } as never;
+      let state = { ...initialRunCardState(), output: "hello" };
+      const updater = createCardUpdater({
+        cardClient: client,
+        db: closedDb,
+        runId: "run-300309",
+        meta: { runId: "run-300309", startedAt: Date.now(), webUrl: null },
+        getState: () => state,
+        getCardId: () => "card-300309",
+        nextSeq: () => 1,
+        onPersist: () => {},
+        retryBackoffMs: 1,
+      });
+      // First flush initializes header via updateCard.
+      updater.request();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(updateCalls).toBe(1);
+      // Second flush tries streamElement → gets 300309 → flips streamingClosed and calls updateCard.
+      state = { ...state, output: "hello world" };
+      updater.request();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(streamCalls).toBe(1);
+      expect(updateCalls).toBe(2);
+      expect(getRunCard(closedDb, "run-300309")?.degraded).toBe(false);
+      expect(getRunCard(closedDb, "run-300309")?.streamingEnabled).toBe(false);
+      // Subsequent flush goes straight to updateCard without calling streamElement again.
+      state = { ...state, output: "hello world!" };
+      updater.request();
+      await updater.finish();
+      expect(streamCalls).toBe(1);
+      expect(updateCalls).toBe(3);
+    } finally {
+      closedDb.close();
+    }
+  });
+
+  test("replaceNow with force:true seals a previously degraded card when updateCard succeeds", async () => {
+    const dir = `/tmp/test-lark-run-card-force-${Date.now()}`;
+    const forceDb = openBindings("test-force-seal", dir);
+    try {
+      insertRunCard(forceDb, {
+        runId: "run-force",
+        conversationId: "conv-force",
+        larkChatId: "oc_force",
+        sourceMessageId: "om_src_force",
+      });
+      updateRunCard(forceDb, "run-force", { status: "streaming", cardKitId: "card-force" });
+      let healthy = false;
+      const client = {
+        updateCard: async () =>
+          healthy ? { ok: true } : { ok: false, error: "boom", retryable: false },
+        streamElement: async () => ({ ok: false, error: "boom", retryable: false }),
+        closeStreaming: async () => ({ ok: true }),
+      } as never;
+      const state = initialRunCardState();
+      const updater = createCardUpdater({
+        cardClient: client,
+        db: forceDb,
+        runId: "run-force",
+        meta: { runId: "run-force", startedAt: Date.now(), webUrl: null },
+        getState: () => state,
+        getCardId: () => "card-force",
+        nextSeq: () => 1,
+        onPersist: () => {},
+        retryBackoffMs: 1,
+      });
+      for (let i = 0; i < 3; i++) await updater.replaceNow(state);
+      expect(getRunCard(forceDb, "run-force")?.degraded).toBe(true);
+      healthy = true;
+      // Normal replaceNow stays quiet while degraded...
+      expect((await updater.replaceNow(state)).ok).toBe(false);
+      // ...but terminal seal (force: true) still attempts updateCard and succeeds.
+      expect((await updater.replaceNow(state, { force: true })).ok).toBe(true);
+      expect(getRunCard(forceDb, "run-force")?.degraded).toBe(false);
+    } finally {
+      forceDb.close();
     }
   });
 });

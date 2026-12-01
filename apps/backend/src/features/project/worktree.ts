@@ -1,11 +1,51 @@
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Project facts the mirror/worktree plumbing needs (subset of ProjectRow). */
 export interface WorktreeProject {
   readonly projectId: string;
   readonly repoUrl: string;
   readonly defaultBranch: string | null;
+}
+
+/** Extract a local filesystem path from a `file://` repo URL, or null. */
+export function localRepoPathOf(repoUrl: string): string | null {
+  if (!repoUrl.startsWith("file://")) return null;
+  try {
+    return fileURLToPath(repoUrl);
+  } catch {
+    return null;
+  }
+}
+
+/** When a human adopts a brand-new `file://` project whose directory does not
+ *  exist yet (or is an empty directory with no `.git`), initialize a local git
+ *  repository with an initial empty commit so the very first worker dispatch
+ *  never deadlocks on `git clone --mirror` / `git worktree add`. Existing
+ *  non-empty directories or initialized repositories are never touched. */
+export async function bootstrapLocalRepoIfEmpty(repoUrl: string): Promise<boolean> {
+  const localPath = localRepoPathOf(repoUrl);
+  if (localPath === null) return false;
+  if (existsSync(join(localPath, ".git"))) return false;
+  if (existsSync(localPath)) {
+    try {
+      if (readdirSync(localPath).length > 0) return false;
+    } catch {
+      return false;
+    }
+  } else {
+    mkdirSync(localPath, { recursive: true });
+  }
+  const initRes = await Bun.$`git init -b main ${localPath}`.nothrow().quiet();
+  if (initRes.exitCode !== 0) return false;
+  const who = await resolveGitIdentity();
+  const name = who?.name ?? "my-agent-team";
+  const email = who?.email ?? "agent@local";
+  await Bun.$`git -C ${localPath} -c user.name=${name} -c user.email=${email} commit --allow-empty -m "chore: initialize local repository"`
+    .nothrow()
+    .quiet();
+  return true;
 }
 
 /** Ensure the shared bare mirror exists and is fresh (clone --mirror on
@@ -30,7 +70,23 @@ export async function ensureMirror(dataDir: string, project: WorktreeProject): P
     return mirror;
   }
   if (existsSync(tmp)) rmSync(tmp, { recursive: true, force: true });
-  await Bun.$`git clone --mirror ${project.repoUrl} ${tmp}`.quiet();
+  const cloned = await Bun.$`git clone --mirror ${project.repoUrl} ${tmp}`.nothrow().quiet();
+  if (cloned.exitCode !== 0) {
+    if (existsSync(tmp)) rmSync(tmp, { recursive: true, force: true });
+    const stderr = cloned.stderr.toString().trim();
+    const localPath = localRepoPathOf(project.repoUrl);
+    if (localPath !== null && !existsSync(join(localPath, ".git"))) {
+      throw new Error(
+        `local repository "${localPath}" is not an initialized git repository` +
+          (stderr ? ` (${stderr})` : "") +
+          `. Initialize it with: mkdir -p "${localPath}" && git -C "${localPath}" init -b main && git -C "${localPath}" commit --allow-empty -m "init"`,
+      );
+    }
+    throw new Error(
+      `git clone --mirror failed for ${project.repoUrl} (exit ${cloned.exitCode})` +
+        (stderr ? `: ${stderr}` : ""),
+    );
+  }
   renameSync(tmp, mirror);
   return mirror;
 }

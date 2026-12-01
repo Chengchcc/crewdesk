@@ -260,6 +260,23 @@ describe("missing slots consult recall before letting the model ask (ADR 0055)",
     );
     expect(refs).toEqual(["#123", "seq:412", "action:a"]);
   });
+
+  test("recallRefs canonicalizes conversation:<cid>:<seq> into chat:// URIs for resource_read", async () => {
+    const { recallRefs } = await import("../agent-run/recall.js");
+    const refs = recallRefs(
+      [
+        {
+          source: "history" as const,
+          ref: "conversation:46e5c221f4634c44957227d093:17796-17796",
+          at: 1,
+          text: "总纲",
+          why: "match",
+        },
+      ],
+      [],
+    );
+    expect(refs).toEqual(["chat://46e5c221f4634c44957227d093#seq=17796-17796"]);
+  });
 });
 
 describe("ADR 0075/0076: the plan survives the handoff", () => {

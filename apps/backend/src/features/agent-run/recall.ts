@@ -1,3 +1,4 @@
+import { formatResourceUri, parseResourceUri } from "@chengchenccc/api-contract";
 import { extractCues, needsRecall } from "../recall/cues.js";
 import type { RecallHit, RecallResult } from "../recall/domain.js";
 import { recall } from "../recall/recall.js";
@@ -173,14 +174,19 @@ export function slotEvidence(
 }
 
 /** References the brief should carry whatever the model wrote: the recall it
- *  was actually given is the provenance of this dispatch. */
+ *  was actually given is the provenance of this dispatch. Chat references
+ *  (`conversation:<cid>:<seq>`) are canonicalized to `chat://<cid>#seq=<seq>`
+ *  so workers can pass them directly to `resource_read` instead of querying
+ *  their own empty child conversation via `history_around`. */
 export function recallRefs(hits: readonly RecallHit[], existing: readonly string[]): string[] {
   const seen = new Set(existing);
   const out = [...existing];
   for (const hit of hits) {
-    if (seen.has(hit.ref)) continue;
-    seen.add(hit.ref);
-    out.push(hit.ref);
+    const parsed = parseResourceUri(hit.ref);
+    const ref = parsed?.kind === "chat" ? formatResourceUri(parsed) : hit.ref;
+    if (seen.has(ref)) continue;
+    seen.add(ref);
+    out.push(ref);
     if (out.length >= 8) break;
   }
   return out;

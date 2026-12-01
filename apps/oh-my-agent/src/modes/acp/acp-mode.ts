@@ -518,7 +518,13 @@ export function runAcpMode(opts: AcpModeOptions): AcpModeController {
       return { stopReason: "cancelled" };
     }
     if (outcome.status !== "completed") {
-      throw new Error(`oma run ${outcome.status}: ${outcome.error ?? "no error detail"}`);
+      // Throw an explicit RequestError so the ACP JSON-RPC layer preserves the
+      // underlying error detail instead of folding plain Errors into opaque
+      // "-32603 Internal error" (which blinds run_diagnose and dispatchers).
+      throw acp.RequestError.internalError(
+        { status: outcome.status, detail: outcome.error ?? "no error detail" },
+        `oma run ${outcome.status}: ${outcome.error ?? "no error detail"}`,
+      );
     }
     return {
       stopReason: "end_turn",

@@ -25,8 +25,10 @@ export const FRONT_DESK_DISABLED_TOOLS: readonly string[] = [
   "web_fetch",
   "browser",
   "read_image",
-  // The delegation and orchestration tools spawn subagents / script loops that
-  // can invoke repo tools (`grep`, `ls`, `glob`) denied to the front desk.
+  // The delegation, orchestration, and background-job hub tools manage local
+  // shell/subagent jobs unavailable to the front desk; exposing `hub` caused PA
+  // to poll `hub({ op: "jobs" })` expecting dispatched worker runs.
   "task",
   "orchestrate",
+  "hub",
 ];

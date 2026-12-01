@@ -7,6 +7,7 @@ import {
   observeCommittedTurn,
   readDispatcherPlan,
   readRunArtifactUrls,
+  readRunReportSummary,
   surfaceParkedRequest,
 } from "./wiring-agent-run.js";
 import {
@@ -166,6 +167,49 @@ describe("readDispatcherPlan & readRunArtifactUrls", () => {
 
       expect(readRunArtifactUrls(db, "run-1")).toEqual(["artifacts://reports/a.md"]);
       expect(readRunArtifactUrls(db, "run-empty")).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("readRunReportSummary tracks report(answer) delivery and latest verification verdict", () => {
+    const db = openDb(":memory:");
+    try {
+      seedRun(db, {
+        runId: "run-rpt",
+        conversationId: "conv-rpt",
+        branchId: "br-rpt",
+        agentId: "planner",
+      });
+      const insert = db.query(
+        `INSERT INTO product_tool_call (
+           run_id, call_id, tool_name, input_hash, status, result, created_at
+         ) VALUES (?, ?, 'report', ?, 'completed', ?, ?)`,
+      );
+      insert.run(
+        "run-rpt",
+        "r1",
+        "h1",
+        JSON.stringify({ delivered: "ledger", purpose: "progress", verification: "absent" }),
+        1,
+      );
+      expect(readRunReportSummary(db, "run-rpt")).toEqual({ answeredViaReport: false });
+
+      insert.run(
+        "run-rpt",
+        "r2",
+        "h2",
+        JSON.stringify({
+          delivered: "steer",
+          purpose: "answer",
+          verification: "not_configured",
+        }),
+        2,
+      );
+      expect(readRunReportSummary(db, "run-rpt")).toEqual({
+        answeredViaReport: true,
+        verdict: "not_configured",
+      });
     } finally {
       db.close();
     }

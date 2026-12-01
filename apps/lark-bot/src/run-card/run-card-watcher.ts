@@ -539,7 +539,7 @@ export async function watchRunCard(
         Date.now() + (opts.sealCongestionBudgetMs ?? DEFAULT_SEAL_CONGESTION_BUDGET_MS);
       let attempt = 0;
       for (;;) {
-        const outcome = await updater.replaceNow(state);
+        const outcome = await updater.replaceNow(state, { force: true });
         if (outcome.ok) {
           sealed = true;
           break;

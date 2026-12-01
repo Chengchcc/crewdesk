@@ -431,7 +431,7 @@ export async function createAgentConfigMcpServer(
         {
           name: "agent_write",
           description:
-            'Propose a config update: for an EXISTING agent by its id, or for a new agent with agentId "new". An inline proposal card appears directly in this conversation for 1-click approval (and is also loaded on /team/<id>/edit). Never writes agent.yml directly.',
+            'Propose a config update: for an EXISTING agent by its id, or for a new agent with agentId "new". Each call creates an independent inline proposal card in this conversation for 1-click approval (you may call agent_write with agentId "new" multiple times in the same turn to propose several new members at once; cards also load on /team/<id>/edit). Never writes agent.yml directly.',
           inputSchema: {
             type: "object",
             properties: {

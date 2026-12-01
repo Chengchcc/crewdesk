@@ -30,6 +30,9 @@ export interface CardKitErr {
   error: string;
   /** Rate-limit class: the caller's throttle should back off. */
   retryable: boolean;
+  /** Feishu 300309: CardKit's 10-minute streaming window auto-closed; the card
+   *  is still healthy and accepts full `updateCard` replaces. */
+  streamingClosed?: boolean;
 }
 
 export type CardKitResult = { ok: true } | CardKitErr;
@@ -163,6 +166,7 @@ export function createCardKitClient(tokens: TokenProvider): CardKitClient {
           // a retry with a fresh (higher) sequence resolves; it is not a broken
           // card, so it must not degrade one (#87).
           retryable: envelope.code === 230020 || envelope.code === 300317,
+          ...(envelope.code === 300309 ? { streamingClosed: true } : {}),
         },
       };
     }

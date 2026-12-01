@@ -57,6 +57,7 @@ import {
   createProductToolsDispatch,
   frameResultInput,
   type ProductToolsService,
+  type VerificationVerdict,
 } from "../features/product-tools/index.js";
 import type { RunTokenRegistry } from "../features/product-tools/run-token-registry.js";
 import type { ProjectService } from "../features/project/index.js";
@@ -505,6 +506,54 @@ export function readRunArtifactUrls(db: Database, runId: string): string[] {
   return urls;
 }
 
+const VALID_VERDICTS = new Set<VerificationVerdict>([
+  "not_configured",
+  "not_run",
+  "passed",
+  "failed",
+]);
+
+/** Read any `report` calls recorded for this run so terminal settlement preserves
+ *  the worker's explicit verification verdict (never overriding `not_configured`
+ *  with "未提供验收证据") and skips sending a duplicate completion steer when
+ *  `report(purpose="answer")` already delivered upward. */
+export function readRunReportSummary(
+  db: Database,
+  runId: string,
+): { answeredViaReport: boolean; verdict?: VerificationVerdict } {
+  const rows = db
+    .query(
+      "SELECT result FROM product_tool_call WHERE run_id = ? AND tool_name = 'report' ORDER BY created_at ASC",
+    )
+    .all(runId) as Array<{ result: string | null }>;
+  let answeredViaReport = false;
+  let verdict: VerificationVerdict | undefined;
+  for (const row of rows) {
+    if (row.result === null) continue;
+    try {
+      const parsed: unknown = JSON.parse(row.result);
+      if (typeof parsed !== "object" || parsed === null) continue;
+      if (
+        "purpose" in parsed &&
+        parsed.purpose === "answer" &&
+        "delivered" in parsed &&
+        parsed.delivered !== "skipped" &&
+        parsed.delivered !== "none"
+      ) {
+        answeredViaReport = true;
+      }
+      if ("verification" in parsed && typeof parsed.verification === "string") {
+        if (VALID_VERDICTS.has(parsed.verification as VerificationVerdict)) {
+          verdict = parsed.verification as VerificationVerdict;
+        }
+      }
+    } catch {
+      /* malformed row skipped */
+    }
+  }
+  return verdict === undefined ? { answeredViaReport } : { answeredViaReport, verdict };
+}
+
 export interface CommittedTurnObservationDeps {
   db: Database;
   agentSvc: Pick<AgentService, "getById">;
@@ -797,6 +846,14 @@ export async function wireAgentRunExecution(deps: AgentRunExecutionWiringDeps) {
         }
         const parentConversationId =
           convPort.getConversation(run.conversationId)?.parentConversationId ?? null;
+        const reportSummary = readRunReportSummary(db, runId);
+        if (reportSummary.answeredViaReport) {
+          // Worker already delivered its final answer and verification verdict
+          // upward via `report(purpose="answer")`; mark the run notified so
+          // recovery does not re-deliver and avoid sending a duplicate steer.
+          agentRunPort.markResultNotified(runId);
+          return;
+        }
         await notifyDispatcher({
           fromAgentId: run.agentId,
           conversationId: parentConversationId ?? run.conversationId,
@@ -807,6 +864,7 @@ export async function wireAgentRunExecution(deps: AgentRunExecutionWiringDeps) {
             finalText,
             artifacts,
             readDispatcherPlan(db, parentConversationId),
+            reportSummary.verdict,
           ),
           wake: true,
         });
@@ -972,6 +1030,11 @@ export async function wireAgentRunExecution(deps: AgentRunExecutionWiringDeps) {
             : (outcome?.error ?? "（没有记录失败原因）");
         const parentConversationId =
           convPort.getConversation(run.conversationId)?.parentConversationId ?? null;
+        const reportSummary = readRunReportSummary(db, run.runId);
+        if (outcome?.status === "completed" && reportSummary.answeredViaReport) {
+          agentRunPort.markResultNotified(run.runId);
+          return;
+        }
         await notifyDispatcher({
           fromAgentId: run.agentId,
           conversationId: parentConversationId ?? run.conversationId,
@@ -982,6 +1045,7 @@ export async function wireAgentRunExecution(deps: AgentRunExecutionWiringDeps) {
             text,
             readRunArtifactUrls(db, run.runId),
             readDispatcherPlan(db, parentConversationId),
+            reportSummary.verdict,
           ),
           wake: true,
         });

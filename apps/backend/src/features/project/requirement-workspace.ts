@@ -62,10 +62,17 @@ export async function ensureRequirementWorktree(
         .quiet()
         .nothrow()
     ).exitCode === 0;
-  if (hasBranch) {
-    await Bun.$`git -C ${input.mirrorPath} worktree add ${path} ${branch}`.quiet();
-  } else {
-    await Bun.$`git -C ${input.mirrorPath} worktree add -b ${branch} ${path} ${target}`.quiet();
+  const added = hasBranch
+    ? await Bun.$`git -C ${input.mirrorPath} worktree add ${path} ${branch}`.nothrow().quiet()
+    : await Bun.$`git -C ${input.mirrorPath} worktree add -b ${branch} ${path} ${target}`
+        .nothrow()
+        .quiet();
+  if (added.exitCode !== 0) {
+    const stderr = added.stderr.toString().trim();
+    throw new Error(
+      `git worktree add failed for branch "${branch}" (base "${target}", exit ${added.exitCode})` +
+        (stderr ? `: ${stderr}` : ""),
+    );
   }
   // Same conventions the agent worktrees learned: an identity (so a commit is
   // attributable) and the run's generated files excluded (so the tree is clean

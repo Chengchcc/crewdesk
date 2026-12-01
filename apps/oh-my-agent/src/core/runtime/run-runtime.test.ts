@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Tool } from "@chengchenccc/message";
-import { toPluginTool } from "./run-runtime.js";
+import { createStreamTimeoutGuard, toPluginTool } from "./run-runtime.js";
 
 /** The native→runtime adaptation is where an optional field goes missing
  *  without a single typecheck complaint: PluginTool is a separate
@@ -44,5 +44,46 @@ describe("toPluginTool", () => {
     };
     const result = await toPluginTool(native).execute({});
     expect(result).toEqual({ content: "sync-result" });
+  });
+});
+
+describe("createStreamTimeoutGuard", () => {
+  test("touch() resets the idle deadline so healthy streams survive past idleTimeoutMs", async () => {
+    const guard = createStreamTimeoutGuard(undefined, 40, 500);
+    try {
+      for (let i = 0; i < 4; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        guard.touch();
+        expect(guard.combined.aborted).toBe(false);
+      }
+    } finally {
+      guard.dispose();
+    }
+  });
+
+  test("aborts with idle reason when no chunks arrive", async () => {
+    const guard = createStreamTimeoutGuard(undefined, 30, 500);
+    try {
+      await new Promise((r) => setTimeout(r, 60));
+      expect(guard.timeoutSignal.aborted).toBe(true);
+      expect(String((guard.timeoutSignal.reason as Error)?.message ?? "")).toContain(
+        "without output",
+      );
+    } finally {
+      guard.dispose();
+    }
+  });
+
+  test("aborts with wall-clock reason when total duration exceeds wallClockMs", async () => {
+    const guard = createStreamTimeoutGuard(undefined, 200, 40);
+    try {
+      await new Promise((r) => setTimeout(r, 70));
+      expect(guard.timeoutSignal.aborted).toBe(true);
+      expect(String((guard.timeoutSignal.reason as Error)?.message ?? "")).toContain(
+        "wall-clock cap",
+      );
+    } finally {
+      guard.dispose();
+    }
   });
 });

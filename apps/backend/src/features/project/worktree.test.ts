@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureRequirementWorktree } from "./requirement-workspace.js";
-import { ensureMirror, excludeGeneratedFiles } from "./worktree.js";
+import { bootstrapLocalRepoIfEmpty, ensureMirror, excludeGeneratedFiles } from "./worktree.js";
 
 async function makeSourceRepo(dir: string): Promise<string> {
   const src = join(dir, "src-repo");
@@ -69,5 +69,33 @@ describe("project mirror & generated excludes", () => {
       .quiet()
       .nothrow();
     expect(check.exitCode).toBe(0);
+  });
+
+  test("ensureMirror reports actionable error for uninitialized local file:// repo", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "wt-missing-"));
+    const missing = join(dataDir, "not-a-repo");
+    await expect(
+      ensureMirror(dataDir, {
+        projectId: "p-missing",
+        repoUrl: `file://${missing}`,
+        defaultBranch: null,
+      }),
+    ).rejects.toThrow(/not an initialized git repository/);
+  });
+
+  test("bootstrapLocalRepoIfEmpty initializes an absent file:// repo with an initial commit", async () => {
+    const base = mkdtempSync(join(tmpdir(), "wt-boot-"));
+    const repoDir = join(base, "ai-novel");
+    const created = await bootstrapLocalRepoIfEmpty(`file://${repoDir}`);
+    expect(created).toBe(true);
+    const mirror = await ensureMirror(base, {
+      projectId: "p-boot",
+      repoUrl: `file://${repoDir}`,
+      defaultBranch: "main",
+    });
+    const head = (await Bun.$`git -C ${mirror} rev-parse HEAD`.quiet().nothrow().text()).trim();
+    expect(head.length).toBeGreaterThan(10);
+    // Idempotent: second call does not re-init.
+    expect(await bootstrapLocalRepoIfEmpty(`file://${repoDir}`)).toBe(false);
   });
 });

@@ -862,7 +862,12 @@ export function listNonTerminalRunCards(db: Database): RunCardRecord[] {
 
 /** ADR 0031 §8 dedup seam: does a card own this run's delivery for this
  * chat? Terminal cards count too — the card already showed the final
- * answer; only `fallback_text` hands delivery back to the text bridge. */
+ * answer. `fallback_text` hands delivery back to `ahp-delivery` ONLY when
+ * no card/fallback text was sent yet (`cardSendFailed === 1` or
+ * `cardUpdateFailed === 0`). When `seal()` itself already sent the plain-text
+ * fallback (`cardSendFailed === 0 && cardUpdateFailed === 1`), letting
+ * `ahp-delivery` run too would flood every intermediate assistant turn as
+ * duplicate plain-text messages. */
 export function runCardOwnsDelivery(db: Database, runId: string, larkChatId: string): boolean {
   const row = d(db)
     .select()
@@ -870,9 +875,10 @@ export function runCardOwnsDelivery(db: Database, runId: string, larkChatId: str
     .where(and(eq(schema.runCard.runId, runId), eq(schema.runCard.larkChatId, larkChatId)))
     .get();
   if (!row) return false;
-  // Every stored status except fallback_text means the card showed (or will
-  // seal) the run's final answer itself.
-  return row.status !== "fallback_text";
+  if (row.status === "fallback_text") {
+    return row.cardSendFailed === 0 && row.cardUpdateFailed === 1;
+  }
+  return true;
 }
 
 /** `run:<runId>:assistant:<ordinal>` → runId (assistantMessageId format). */

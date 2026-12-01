@@ -212,6 +212,7 @@ export interface ConversationService {
     parentConversationId: string;
     workerAgentId: string;
     reuse: boolean;
+    title?: string;
   }): Promise<{ conversationId: string; created: boolean }>;
   startNewConversationForSurface(input: {
     oldConversationId: string;
@@ -590,7 +591,17 @@ class ConversationServiceImpl implements ConversationService {
       // asked, and the ask would time out first. So a reply becomes the
       // answer: the message above is already in the ledger (context for
       // later turns); only the trigger/queue is skipped.
-      if (typeof input.content === "string" && this.#answerPendingTextAsk !== undefined) {
+      // Only human replies can answer a pending text ask — never let a worker's
+      // result/report callback hijack a parked human ask or emit a false
+      // `text_answer_orphan` observation.
+      const isHumanReply =
+        (input.authorization === undefined || input.authorization === "user") &&
+        input.parentRunId === undefined;
+      if (
+        isHumanReply &&
+        typeof input.content === "string" &&
+        this.#answerPendingTextAsk !== undefined
+      ) {
         const answered = await this.#answerPendingTextAsk(input.conversationId, input.content);
         if (answered) return { seq, triggeredRuns: [] };
       }
@@ -657,6 +668,7 @@ class ConversationServiceImpl implements ConversationService {
     parentConversationId: string;
     workerAgentId: string;
     reuse: boolean;
+    title?: string;
   }): Promise<{ conversationId: string; created: boolean }> {
     if (input.reuse) {
       const existing = (
@@ -668,6 +680,7 @@ class ConversationServiceImpl implements ConversationService {
     const conversationId = await this.createChildConversation({
       parentConversationId: input.parentConversationId,
       agentId: input.workerAgentId,
+      ...(input.title ? { title: input.title } : {}),
     });
     return { conversationId, created: true };
   }

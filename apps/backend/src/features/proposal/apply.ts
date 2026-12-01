@@ -10,6 +10,7 @@
  *  "adopted" must never be a word the deployment cannot stand behind.
  */
 import { AGENT_DRAFT_ID } from "@chengchenccc/api-contract";
+import { bootstrapLocalRepoIfEmpty } from "../project/index.js";
 import type { ProposalApplyResult, ProposalKind } from "./domain.js";
 
 export interface ApplyDeps {
@@ -141,6 +142,10 @@ export async function applyProposal(input: {
       : [];
     const defaultBranch =
       typeof payload.defaultBranch === "string" ? payload.defaultBranch : undefined;
+    // Human explicitly approved this project: if it points to a new/empty
+    // local `file://` path, initialize a bare initial commit so the very first
+    // worker dispatch does not deadlock on `git clone --mirror` exit 128.
+    await bootstrapLocalRepoIfEmpty(repoUrl);
     const projectId = await input.deps.createProject({
       name,
       repoUrl,

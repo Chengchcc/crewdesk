@@ -45,8 +45,10 @@ export interface ReplaceOutcome {
 }
 
 export interface CardUpdater extends CardFlushController {
-  /** Full replace with retries (terminal seal / card creation paths). */
-  replaceNow(state: RunCardState): Promise<ReplaceOutcome>;
+  /** Full replace with retries (terminal seal / card creation paths).
+   *  `force: true` bypasses the degraded gate so terminal seal always gives
+   *  full `updateCard` a chance even if streaming degraded mid-run. */
+  replaceNow(state: RunCardState, opts?: { force?: boolean }): Promise<ReplaceOutcome>;
   /** Forget cached element contents after an external replace. */
   invalidate(state: RunCardState): void;
 }
@@ -143,11 +145,16 @@ export function createCardUpdater(deps: {
     else fail(message);
   };
 
-  const replaceNow = async (state: RunCardState): Promise<ReplaceOutcome> => {
+  const replaceNow = async (
+    state: RunCardState,
+    opts?: { force?: boolean },
+  ): Promise<ReplaceOutcome> => {
     // Degraded means "stop painting": the seal then falls through to the
-    // reliable text delivery the conversation watcher owns. The exception
-    // is a question frame the human must answer - one attempt, once.
-    if (degraded) {
+    // reliable text delivery the conversation watcher owns. The exceptions
+    // are (a) a question frame the human must answer — one attempt, once — and
+    // (b) a forced terminal seal (`force: true`), because a card whose
+    // streaming calls degraded (e.g. 300309) can still accept full updateCard.
+    if (degraded && !opts?.force) {
       const frameKey = cardStatusKey(state);
       // Keyed by the question: two questions in one run share the
       // "waiting_input" frame and each deserves its own attempt.
@@ -238,6 +245,25 @@ export function createCardUpdater(deps: {
       return;
     }
 
+    const handleStreamFailure = async (failure: {
+      error: string;
+      retryable: boolean;
+      streamingClosed?: boolean;
+    }): Promise<void> => {
+      if (failure.streamingClosed || failure.error.includes("300309")) {
+        // Feishu auto-closes CardKit streaming mode after ~10 minutes on long
+        // or HITL-parked runs. The card itself is healthy: flip to full
+        // updateCard replaces instead of degrading the card into a stuck state.
+        streamingClosed = true;
+        consecutiveFailures = 0;
+        updateRunCard(db, runId, { streamingEnabled: false });
+        const painted = await replaceNow(state);
+        if (painted.ok) deps.onPersist();
+        return;
+      }
+      failUnlessCongested(failure);
+    };
+
     const activityContent = renderActivityContent(state);
     if (activityContent !== pushedActivity) {
       const seqNo = deps.nextSeq();
@@ -249,7 +275,7 @@ export function createCardUpdater(deps: {
         uuid: `${runId}-act-${seqNo}`,
       });
       if (!r.ok) {
-        failUnlessCongested(r);
+        await handleStreamFailure(r);
         return;
       }
       pushedActivity = activityContent;
@@ -266,7 +292,7 @@ export function createCardUpdater(deps: {
       });
       if (!r.ok) {
         // Non-fatal (ADR 0031 §2): the next delta re-flushes.
-        failUnlessCongested(r);
+        await handleStreamFailure(r);
         return;
       }
       pushedOutput = outputContent;
@@ -282,7 +308,7 @@ export function createCardUpdater(deps: {
         uuid: `${runId}-tl-${seqNo}`,
       });
       if (!r.ok) {
-        failUnlessCongested(r);
+        await handleStreamFailure(r);
         return;
       }
       pushedTools = toolsContent;
@@ -298,7 +324,7 @@ export function createCardUpdater(deps: {
         uuid: `${runId}-st-${seqNo}`,
       });
       if (!r.ok) {
-        failUnlessCongested(r);
+        await handleStreamFailure(r);
         return;
       }
       pushedStatus = statusContent;

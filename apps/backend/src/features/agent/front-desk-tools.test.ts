@@ -23,6 +23,7 @@ describe("front desk tool boundary (ADR 0072/0074)", () => {
       "browser",
       "task",
       "orchestrate",
+      "hub",
     ]) {
       expect(FRONT_DESK_DISABLED_TOOLS).toContain(tool);
     }

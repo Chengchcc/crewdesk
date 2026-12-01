@@ -56,9 +56,15 @@ import { toolFilterAllows } from "./tool-filter.js";
 
 export { toPluginTool, wrapperBackstopMs };
 
-/** Wall-clock cap on ONE model call: a silent/stuck provider must not leave
- *  the Run in `running` forever (it fails, with no auto-retry). */
+/** Idle cap on ONE model call (reset on every yielded chunk): a silent/stuck
+ *  provider must not leave the Run in `running` forever (it fails, with no
+ *  auto-retry), while a healthy long-form streaming call (e.g. long reasoning +
+ *  6,000-char chapter) is never killed mid-output at a 5-minute wall-clock. */
 const DEFAULT_MODEL_TIMEOUT_MS = 300_000;
+
+/** Hard wall-clock safety ceiling on ONE model call (30 minutes) to guard
+ *  against an infinitely trickling stream. */
+const DEFAULT_MODEL_WALL_CLOCK_MS = 1_800_000;
 
 /** Safety ceiling on loop steps. pi's loop has no cap (natural stop or user
  *  abort terminates); this is a runaway-cost guard, not a design limit. */
@@ -168,6 +174,70 @@ export function registerBuiltinProviders(
   registerProvidersFromCatalog(runtime, catalog, env);
 }
 
+/** Idle + wall-clock guard for ONE streaming model call.
+ *  - `touch()` resets the idle timer on every yielded chunk so healthy long
+ *    generations are never killed mid-stream.
+ *  - `wallClockMs` bounds total call duration so an infinitely trickling
+ *    provider still fails loudly. */
+export function createStreamTimeoutGuard(
+  parentSignal: AbortSignal | undefined,
+  idleTimeoutMs: number,
+  wallClockMs: number = Math.max(idleTimeoutMs, DEFAULT_MODEL_WALL_CLOCK_MS),
+): {
+  combined: AbortSignal;
+  timeoutSignal: AbortSignal;
+  touch(): void;
+  dispose(): void;
+} {
+  const timeoutController = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let wallTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const armIdle = () => {
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
+    if (idleTimeoutMs <= 0) return;
+    idleTimer = setTimeout(() => {
+      timeoutController.abort(new Error(`model timed out after ${idleTimeoutMs}ms without output`));
+    }, idleTimeoutMs);
+  };
+
+  armIdle();
+  if (wallClockMs > 0) {
+    wallTimer = setTimeout(() => {
+      timeoutController.abort(
+        new Error(`model timed out after ${wallClockMs}ms total wall-clock cap`),
+      );
+    }, wallClockMs);
+  }
+
+  const combined = parentSignal
+    ? AbortSignal.any([parentSignal, timeoutController.signal])
+    : timeoutController.signal;
+
+  return {
+    combined,
+    timeoutSignal: timeoutController.signal,
+    touch: armIdle,
+    dispose() {
+      if (idleTimer !== undefined) {
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
+      }
+      if (wallTimer !== undefined) {
+        clearTimeout(wallTimer);
+        wallTimer = undefined;
+      }
+    },
+  };
+}
+
+function abortReasonMessage(timeoutSignal: AbortSignal): string {
+  if (!timeoutSignal.aborted) return "model call aborted";
+  const reason = timeoutSignal.reason;
+  if (reason instanceof Error && reason.message) return reason.message;
+  return "model timed out";
+}
+
 /** Advance an async iterator, racing each chunk against the combined
  *  signal. Providers that ignore the signal (e.g. a generator sleeping
  *  forever) can no longer hold the Run hostage: abort rejects immediately
@@ -179,14 +249,14 @@ async function nextBounded<T>(
   timeoutSignal: AbortSignal,
 ): Promise<IteratorResult<T>> {
   if (combined.aborted) {
-    throw new Error(timeoutSignal.aborted ? "model timed out" : "model call aborted");
+    throw new Error(abortReasonMessage(timeoutSignal));
   }
   let settled = false;
   const { promise, resolve, reject } = Promise.withResolvers<IteratorResult<T>>();
   const onAbort = () => {
     settled = true;
     void iter.return?.().catch(() => {});
-    reject(new Error(timeoutSignal.aborted ? "model timed out" : "model call aborted"));
+    reject(new Error(abortReasonMessage(timeoutSignal)));
   };
   combined.addEventListener("abort", onAbort, { once: true });
   iter
@@ -261,14 +331,14 @@ function buildModelPlumbing(
       previousSummary: opts?.previousSummary,
       maxTotalChars,
     });
-    const timeoutSignal = AbortSignal.timeout(modelTimeoutMs);
-    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const guard = createStreamTimeoutGuard(signal, modelTimeoutMs);
     const stream = deps.modelRuntime.stream(
       currentModel.providerId,
       currentModel.modelId,
       summaryMessages,
       {
-        signal: combined,
+        signal: guard.combined,
+        timeoutMs: modelTimeoutMs,
         maxTokens: summaryMaxTokens(currentModel.maxOutputTokens),
       },
     );
@@ -276,12 +346,14 @@ function buildModelPlumbing(
     let text = "";
     try {
       for (;;) {
-        const next = await nextBounded(iter, combined, timeoutSignal);
+        const next = await nextBounded(iter, guard.combined, guard.timeoutSignal);
         if (next.done) break;
+        guard.touch();
         if (next.value.delta?.type === "text") text += next.value.delta.text;
       }
     } finally {
-      if (!combined.aborted) await iter.return?.().catch(() => {});
+      guard.dispose();
+      if (!guard.combined.aborted) await iter.return?.().catch(() => {});
     }
     const trimmed = text.trim();
     if (!trimmed) {
@@ -619,10 +691,10 @@ export async function assembleRunRuntime(deps: RunRuntimeDeps): Promise<RunRunti
     // boundary (no bypassing the catalog to mint expensive models).
     const modelId = modelIdOverride ?? run.model.modelId;
     const model = await resolveModelEntry(deps.modelRuntime, modelId);
-    const timeoutSignal = AbortSignal.timeout(modelTimeoutMs);
-    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const guard = createStreamTimeoutGuard(signal, modelTimeoutMs);
     const stream = deps.modelRuntime.stream(model.providerId, model.modelId, messages, {
-      signal: combined,
+      signal: guard.combined,
+      timeoutMs: modelTimeoutMs,
       cacheControl: true,
       ...reasoningEffortOptions(run.model.reasoningEffort),
       ...(responseFormat ? { responseFormat } : {}),
@@ -635,12 +707,14 @@ export async function assembleRunRuntime(deps: RunRuntimeDeps): Promise<RunRunti
     const iter = stream[Symbol.asyncIterator]();
     try {
       for (;;) {
-        const next = await nextBounded(iter, combined, timeoutSignal);
+        const next = await nextBounded(iter, guard.combined, guard.timeoutSignal);
         if (next.done) return;
+        guard.touch();
         yield next.value;
       }
     } finally {
-      if (!combined.aborted) await iter.return?.().catch(() => {});
+      guard.dispose();
+      if (!guard.combined.aborted) await iter.return?.().catch(() => {});
     }
   }
 

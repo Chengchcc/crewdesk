@@ -260,7 +260,7 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
   {
     name: "history_around",
     description:
-      "Read messages around a ledger seq in this conversation (context window before and after).",
+      "Read messages around a ledger seq in THIS conversation only (context window before and after). To read a chat:// or conversation: reference from another conversation (such as the parent conversation that dispatched you), use resource_read instead.",
     inputSchema: {
       type: "object",
       properties: {

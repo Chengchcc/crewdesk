@@ -5,6 +5,7 @@ export type {
   ProductToolsCallRequest,
   ProductToolsCallResult,
   ProductToolsDispatch,
+  VerificationVerdict,
 } from "./dispatch.js";
 export {
   createProductToolsDispatch,
