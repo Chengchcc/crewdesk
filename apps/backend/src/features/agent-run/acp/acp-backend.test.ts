@@ -363,9 +363,10 @@ describe("AcpBackend against an in-memory fake agent", () => {
     expect(events[1]).toEqual({ type: "text_delta", text: "hello " });
     expect(outcome.status).toBe("completed");
     if (outcome.status === "completed") {
-      // Canonical sequence (ADR 0017): assistant text, the tool call as its own
-      // assistant message, the result as a `tool` message.
+      // Canonical sequence (ADR 0017): thinking block, assistant text, tool call,
+      // and tool result in exact arrival order so thinking survives page reloads.
       expect(outcome.messages).toEqual([
+        { role: "assistant", blocks: [{ type: "thinking", text: "pondering" }] },
         { role: "assistant", text: "hello " },
         {
           role: "assistant",
@@ -510,6 +511,7 @@ describe("AcpBackend against an in-memory fake agent", () => {
       // message: joining every chunk into one string merged turns that the
       // ledger should keep apart.
       expect(outcome.messages).toEqual([
+        { role: "assistant", blocks: [{ type: "thinking", text: "pondering" }] },
         { role: "assistant", text: "hello " },
         {
           role: "assistant",

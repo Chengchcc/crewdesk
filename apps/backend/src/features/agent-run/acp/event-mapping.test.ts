@@ -26,14 +26,42 @@ describe("mapAcpUpdate", () => {
     ]);
   });
 
-  test("thought chunks become thinking deltas without touching outcome text", () => {
+  test("thought chunks become thinking deltas and durable thinking blocks without touching outcome text", () => {
     const acc = createAcpAccumulator();
     const events = mapAcpUpdate(acc, {
       sessionUpdate: "agent_thought_chunk",
       content: { type: "text", text: "pondering" },
     });
     expect(events).toEqual([{ type: "thinking_delta", text: "pondering" }]);
-    expect(acc.parts).toEqual([]);
+    expect(acc.parts).toEqual([{ kind: "thinking", text: "pondering" }]);
+    const messages = buildOutcomeMessages(acc.parts);
+    expect(messages).toEqual([
+      { role: "assistant", blocks: [{ type: "thinking", text: "pondering" }] },
+    ]);
+  });
+
+  test("interleaved thinking, text, and tool calls preserve exact chronological order", () => {
+    const acc = createAcpAccumulator();
+    mapAcpUpdate(acc, {
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "first thought " },
+    });
+    mapAcpUpdate(acc, {
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "continued" },
+    });
+    mapAcpUpdate(acc, message("intermediate reply"));
+    mapAcpUpdate(acc, {
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "second thought" },
+    });
+    mapAcpUpdate(acc, message("final reply"));
+    expect(buildOutcomeMessages(acc.parts)).toEqual([
+      { role: "assistant", blocks: [{ type: "thinking", text: "first thought continued" }] },
+      { role: "assistant", text: "intermediate reply" },
+      { role: "assistant", blocks: [{ type: "thinking", text: "second thought" }] },
+      { role: "assistant", text: "final reply" },
+    ]);
   });
 
   test("tool_call lifecycle: pending starts (title rides as activity), completed ends (rawOutput as result)", () => {

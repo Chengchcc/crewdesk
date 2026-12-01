@@ -42,6 +42,37 @@ describe("the transient view from AHP chat state", () => {
     ]);
   });
 
+  test("multi-round thinking, tool calls, text, and ask stay strictly interleaved in ordered", () => {
+    const view = activeTurnFromState(
+      state([], {
+        activeTurn: active([
+          { kind: "reasoning", id: "r0", content: "round 1 thought" },
+          {
+            kind: "toolCall",
+            toolCall: {
+              toolCallId: "c1",
+              toolName: "read_file",
+              displayName: "read_file",
+              status: "completed",
+              success: true,
+            },
+          },
+          { kind: "markdown", id: "t0", content: "round 1 reply" },
+          { kind: "reasoning", id: "r1", content: "round 2 thought" },
+          { kind: "markdown", id: "t1", content: "round 2 reply" },
+        ]),
+      }),
+      "agent-1",
+    );
+    expect(view.transients["run-1"]?.ordered.map((b) => b.type)).toEqual([
+      "thinking",
+      "tool",
+      "text",
+      "thinking",
+      "text",
+    ]);
+  });
+
   test("a finished turn contributes nothing: its text is the canonical message", () => {
     const view = activeTurnFromState(
       state([

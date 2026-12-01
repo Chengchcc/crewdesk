@@ -5,7 +5,12 @@ import type { SenderRef } from "./conversation-reducer";
  *  React state; these functions make the multi-run merge/drop semantics
  *  unit-testable without DOM or EventSource. */
 
-export type TransientBlock = { type: "text" | "thinking"; text: string };
+export type TransientBlock =
+  | { type: "thinking"; text: string }
+  | { type: "text"; text: string }
+  | { type: "tool"; call: LiveToolCall }
+  | { type: "ask"; ask: NonNullable<TransientRun["ask"]> }
+  | { type: "approval"; approval: NonNullable<TransientRun["approval"]> };
 
 /** One live bubble, as the timeline renders it: the transient run, addressed by run id, with its
  *  tool steps flattened by the caller. Components pass this instead of re-declaring the shape -

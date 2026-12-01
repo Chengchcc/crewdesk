@@ -135,4 +135,94 @@ describe("ReasoningTrace", () => {
     expect(html).toContain("Second standalone report from run 2.");
     expect(html).not.toContain('data-slot="reasoning-trace-drawer"');
   });
+
+  test("preserves exact chronological interleaving of multi-round thinking, tools, and replies", () => {
+    const sender = {
+      memberId: "m-pa",
+      kind: "agent" as const,
+      displayName: "Personal Agent",
+      agentId: "pa",
+    };
+    const seg: Extract<TurnSegment, { kind: "turn" }> = {
+      kind: "turn",
+      id: "turn-multi",
+      sender,
+      rounds: [
+        {
+          kind: "message",
+          id: "r1:think1",
+          seq: 1,
+          sender,
+          content: {
+            id: "r1:think1",
+            role: "assistant",
+            state: "done",
+            blocks: [{ type: "thinking", text: "Round 1 thought" }],
+          },
+        },
+        {
+          kind: "message",
+          id: "r1:text1",
+          seq: 2,
+          sender,
+          content: {
+            id: "r1:text1",
+            role: "assistant",
+            state: "done",
+            text: "Round 1 visible prose",
+          },
+        },
+        {
+          kind: "message",
+          id: "r1:think2",
+          seq: 3,
+          sender,
+          content: {
+            id: "r1:think2",
+            role: "assistant",
+            state: "done",
+            blocks: [
+              { type: "thinking", text: "Round 2 thought" },
+              { type: "tool_use", id: "c2", name: "grep", input: { pattern: "foo" } },
+            ],
+          },
+        },
+        {
+          kind: "message",
+          id: "r1:tool2",
+          seq: 4,
+          sender,
+          content: {
+            id: "r1:tool2",
+            role: "tool",
+            state: "done",
+            blocks: [{ type: "tool_result", tool_use_id: "c2", content: "match", is_error: false }],
+          },
+        },
+      ],
+      conclusion: {
+        kind: "message",
+        id: "r1:final",
+        seq: 5,
+        sender,
+        content: {
+          id: "r1:final",
+          role: "assistant",
+          state: "done",
+          text: "Round 2 final answer",
+        },
+      },
+    };
+    const html = renderToStaticMarkup(<ReasoningTrace segment={seg} defaultOpen />);
+    const iThink1 = html.indexOf("Round 1 thought");
+    const iText1 = html.indexOf("Round 1 visible prose");
+    const iThink2 = html.indexOf("Round 2 thought");
+    const iTool2 = html.indexOf("grep");
+    const iFinal = html.indexOf("Round 2 final answer");
+    expect(iThink1).toBeGreaterThan(-1);
+    expect(iThink1).toBeLessThan(iText1);
+    expect(iText1).toBeLessThan(iThink2);
+    expect(iThink2).toBeLessThan(iTool2);
+    expect(iTool2).toBeLessThan(iFinal);
+  });
 });

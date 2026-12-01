@@ -24,7 +24,7 @@ import { ReasoningTrace } from "./ReasoningTrace";
 import { SettledAskCard } from "./SettledAskCard";
 import { TimelineApprovalCard } from "./TimelineApprovalCard";
 import { TimelineMessageActions } from "./TimelineMessageActions";
-import { TimelineTransientTrace } from "./TimelineTransientTrace";
+import { type LiveTraceItem, TimelineTransientTrace } from "./TimelineTransientTrace";
 import { AskQuestionCard } from "./workflow/AskQuestionCard";
 
 interface TimelineProps {
@@ -554,37 +554,140 @@ export function Timeline({
           })}
           {transients?.map((t) => {
             const tools = t.tools ?? [];
-            const text = t.text.trim();
-            const showBubble = Boolean(text || t.error);
-            const hasLiveThinking =
-              Boolean(t.thinking.trim()) ||
-              Boolean(t.ordered?.some((b) => b.type === "thinking" && b.text.trim().length > 0));
-            const hasLiveTrace = tools.length > 0 || hasLiveThinking;
+            const ordered = t.ordered ?? [];
+
+            // Group chronological live blocks so thinking + tools sit right
+            // where they happened — never hoisting round 2's thinking back
+            // above round 1's spoken text.
+            type LiveSlice =
+              | { kind: "trace"; items: LiveTraceItem[] }
+              | { kind: "text"; text: string }
+              | { kind: "ask"; ask: NonNullable<TransientBubble["ask"]> }
+              | { kind: "approval"; approval: NonNullable<TransientBubble["approval"]> };
+
+            const slices: LiveSlice[] = [];
+            for (const block of ordered) {
+              if (block.type === "thinking") {
+                if (!block.text.trim()) continue;
+                const prev = slices.at(-1);
+                if (prev?.kind === "trace") prev.items.push(block);
+                else slices.push({ kind: "trace", items: [block] });
+              } else if (block.type === "tool") {
+                const prev = slices.at(-1);
+                if (prev?.kind === "trace") prev.items.push(block);
+                else slices.push({ kind: "trace", items: [block] });
+              } else if (block.type === "text") {
+                if (!block.text.trim()) continue;
+                const prev = slices.at(-1);
+                if (prev?.kind === "text") prev.text += block.text;
+                else slices.push({ kind: "text", text: block.text });
+              } else if (block.type === "ask") {
+                slices.push({ kind: "ask", ask: block.ask });
+              } else if (block.type === "approval") {
+                slices.push({ kind: "approval", approval: block.approval });
+              }
+            }
+
+            // Fallback for callers that construct TransientBubble without `ordered`.
+            if (slices.length === 0) {
+              const fallbackTrace: LiveTraceItem[] = [
+                ...(t.thinking.trim()
+                  ? [{ type: "thinking" as const, text: t.thinking.trim() }]
+                  : []),
+                ...tools.map((call) => ({ type: "tool" as const, call })),
+              ];
+              if (fallbackTrace.length > 0) slices.push({ kind: "trace", items: fallbackTrace });
+              if (t.text.trim()) slices.push({ kind: "text", text: t.text });
+              if (t.approval) slices.push({ kind: "approval", approval: t.approval });
+              if (t.ask) slices.push({ kind: "ask", ask: t.ask });
+            }
+
+            const hasAnyContent = slices.length > 0 || Boolean(t.error);
+            const firstTextIdx = slices.findIndex((s) => s.kind === "text");
+
             return (
-              <div key={`transient-${t.runId}`} className="group relative mt-4">
-                {/* Chronological live trace ABOVE streaming answer (matches settled ReasoningTrace) */}
-                {hasLiveTrace && (
-                  <TimelineTransientTrace
-                    msgCount={showBubble ? 1 : 0}
-                    thinking={t.thinking}
-                    tools={tools}
-                    ordered={t.ordered}
-                  />
-                )}
-                {showBubble && (
+              <div key={`transient-${t.runId}`} className="group relative mt-4 space-y-1">
+                {slices.map((slice, idx) => {
+                  const isTail = idx === slices.length - 1;
+                  if (slice.kind === "trace") {
+                    const hasRunningTool = slice.items.some(
+                      (item) => item.type === "tool" && item.call.state === "running",
+                    );
+                    const isLiveTrace = (isTail && !t.error) || hasRunningTool;
+                    const traceTools = slice.items
+                      .filter(
+                        (item): item is { type: "tool"; call: (typeof tools)[number] } =>
+                          item.type === "tool",
+                      )
+                      .map((item) => item.call);
+                    return (
+                      <TimelineTransientTrace
+                        key={`transient-trace-${t.runId}-${idx}`}
+                        msgCount={isTail ? 0 : 1}
+                        thinking=""
+                        tools={traceTools}
+                        items={slice.items}
+                        settled={!isLiveTrace}
+                      />
+                    );
+                  }
+                  if (slice.kind === "text") {
+                    return (
+                      <MessageBubble
+                        key={`transient-text-${t.runId}-${idx}`}
+                        align="left"
+                        name={resolveSenderName(t.sender)}
+                        agentId={t.sender.agentId}
+                        content={slice.text}
+                        isStreaming={isTail && !t.error}
+                        showSender={hasMultipleAgents && idx === 0 && firstTextIdx === 0}
+                        isFirst={idx === 0}
+                      />
+                    );
+                  }
+                  if (slice.kind === "approval") {
+                    return (
+                      <div key={`transient-approval-${t.runId}-${idx}`} className="mt-2">
+                        <TimelineApprovalCard
+                          runId={t.runId}
+                          approval={slice.approval}
+                          onResolveApproval={onResolveApproval}
+                        />
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={`transient-ask-${t.runId}-${idx}`} className="mt-2 p-1">
+                      {slice.ask.response ? (
+                        <SettledAskCard ask={slice.ask} />
+                      ) : (
+                        <AskQuestionCard
+                          input={{
+                            questions: slice.ask.questions as AskQuestionInput["questions"],
+                          }}
+                          draftId={{ runId: t.runId, callId: slice.ask.callId }}
+                          onSubmit={(result: AskQuestionResult) =>
+                            onResolveAsk?.(t.runId, slice.ask.callId, result)
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+                {t.error && (
                   <MessageBubble
                     align="left"
                     name={resolveSenderName(t.sender)}
                     agentId={t.sender.agentId}
-                    content={t.text}
-                    isStreaming={!t.error}
-                    state={t.error ? "error" : undefined}
+                    content=""
+                    isStreaming={false}
+                    state="error"
                     error={t.error}
-                    showSender={hasMultipleAgents && !hasLiveTrace}
-                    isFirst={false}
+                    showSender={hasMultipleAgents && slices.length === 0}
+                    isFirst={slices.length === 0}
                   />
                 )}
-                {!showBubble && !hasLiveTrace && !t.approval && !t.ask && (
+                {!hasAnyContent && (
                   <div
                     data-testid="thinking-placeholder"
                     className="flex items-center gap-1.5 px-1 py-2"
@@ -598,33 +701,6 @@ export function Timeline({
                         style={{ animationDelay: `${i * 150}ms` }}
                       />
                     ))}
-                  </div>
-                )}
-                {/* Blocking human-in-the-loop cards stay unfolded and prominent */}
-                {t.approval && (
-                  <div className="mt-2">
-                    <TimelineApprovalCard
-                      runId={t.runId}
-                      approval={t.approval}
-                      onResolveApproval={onResolveApproval}
-                    />
-                  </div>
-                )}
-                {t.ask && (
-                  <div className="mt-2 p-1">
-                    {t.ask.response ? (
-                      // Answered (here or on another surface): offering the inputs again would
-                      // invite an answer the backend can only refuse.
-                      <SettledAskCard ask={t.ask} />
-                    ) : (
-                      <AskQuestionCard
-                        input={{ questions: t.ask.questions as AskQuestionInput["questions"] }}
-                        draftId={{ runId: t.runId, callId: t.ask.callId }}
-                        onSubmit={(result: AskQuestionResult) =>
-                          onResolveAsk?.(t.runId, t.ask!.callId, result)
-                        }
-                      />
-                    )}
                   </div>
                 )}
               </div>

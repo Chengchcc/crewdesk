@@ -95,8 +95,24 @@ export function buildTurns(input: BuildTurnsInput): CanonicalTurn[] {
     };
   });
   const shownAsInput = new Set<string>();
-  for (const message of inputByRun.values())
-    if (message.id !== undefined) shownAsInput.add(message.id);
+  for (const message of inputByRun.values()) {
+    const id = queueMessageId(message);
+    if (id !== undefined) shownAsInput.add(id);
+  }
+  // Pending queued follow-ups (`runId === null`) already live in the ledger and
+  // are shown in the composer's queue strip. Leaving them out of `shownAsInput`
+  // caused `orphanTurns()` to emit Turn 2 as a premature `"completed"` turn at
+  // `turns[0]` while Turn 1 was still in `activeTurn`, inverting turn order
+  // across reloads once Turn 1 folded after it.
+  for (const row of input.queue) {
+    if (row.runId !== null) continue;
+    try {
+      const id = queueMessageId(JSON.parse(row.message));
+      if (id !== undefined) shownAsInput.add(id);
+    } catch {
+      /* malformed queued JSON carries no message id */
+    }
+  }
   // Run turns first, ledger turns in row order after; the caller sorts by time.
   const runIds = new Set(input.runs.map((run) => run.runId));
   return [...runTurns, ...orphanTurns(input.ledger, runIds, shownAsInput, seqByMessage)];
@@ -346,6 +362,14 @@ function revisionToMessage(revision: ReturnType<typeof deserializeLedgerContent>
   };
 }
 
+function queueMessageId(parsed: unknown): string | undefined {
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const rec = parsed as { id?: unknown; messageId?: unknown };
+  if (typeof rec.id === "string" && rec.id !== "") return rec.id;
+  if (typeof rec.messageId === "string" && rec.messageId !== "") return rec.messageId;
+  return undefined;
+}
+
 function mapQueueInputs(queue: readonly SessionModelQueueRow[]): Map<string, Message> {
   const out = new Map<string, Message>();
   for (const row of queue) {
@@ -353,7 +377,9 @@ function mapQueueInputs(queue: readonly SessionModelQueueRow[]): Map<string, Mes
     // One Run is triggered by one input; first wins (duplicate rows for a run should not exist).
     if (out.has(row.runId)) continue;
     try {
-      out.set(row.runId, JSON.parse(row.message) as Message);
+      const parsed = JSON.parse(row.message) as Message & { messageId?: string };
+      const id = queueMessageId(parsed);
+      out.set(row.runId, id !== undefined && parsed.id === undefined ? { ...parsed, id } : parsed);
     } catch {
       /* An input that will not parse stays out of the model, but must not sink the turn. */
     }

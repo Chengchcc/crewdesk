@@ -8,6 +8,7 @@
  *  Approval and ask cards come from the same place: their durable payload rides in the input
  *  request's `_meta`, so the card can render what was asked without a second stream. */
 
+import { hasDedicatedEvent } from "@chengchenccc/api-contract";
 import type { Message } from "@chengchenccc/message";
 import type {
   Message as AhpMessage,
@@ -50,7 +51,12 @@ export function activeTurnFromState(state: ChatState, agentId: string): ActiveTu
           const text = contentOf(part);
           if (text) {
             run.text += text;
-            run.ordered.push({ type: "text", text });
+            const prev = run.ordered.at(-1);
+            if (prev?.type === "text") {
+              prev.text += text;
+            } else {
+              run.ordered.push({ type: "text", text });
+            }
           }
           break;
         }
@@ -58,7 +64,12 @@ export function activeTurnFromState(state: ChatState, agentId: string): ActiveTu
           const text = contentOf(part);
           if (text) {
             run.thinking += text;
-            run.ordered.push({ type: "thinking", text });
+            const prev = run.ordered.at(-1);
+            if (prev?.type === "thinking") {
+              prev.text += text;
+            } else {
+              run.ordered.push({ type: "thinking", text });
+            }
           }
           break;
         }
@@ -72,12 +83,27 @@ export function activeTurnFromState(state: ChatState, agentId: string): ActiveTu
             ...(call.intention === undefined ? {} : { activity: call.intention }),
           };
           tools[toolKey(turn.id, call.toolCallId)] = live;
+          if (!hasDedicatedEvent(call.toolName)) {
+            const existingIdx = run.ordered.findIndex(
+              (b) => b.type === "tool" && b.call.callId === call.toolCallId,
+            );
+            if (existingIdx >= 0) {
+              run.ordered[existingIdx] = { type: "tool", call: live };
+            } else {
+              run.ordered.push({ type: "tool", call: live });
+            }
+          }
           break;
         }
         case "inputRequest": {
           const card = cardOf(part);
-          if (card?.kind === "approval") run.approval = card.approval;
-          else if (card) run.ask = card.ask;
+          if (card?.kind === "approval") {
+            run.approval = card.approval;
+            run.ordered.push({ type: "approval", approval: card.approval });
+          } else if (card) {
+            run.ask = card.ask;
+            run.ordered.push({ type: "ask", ask: card.ask });
+          }
           break;
         }
         case "error": {
@@ -90,7 +116,13 @@ export function activeTurnFromState(state: ChatState, agentId: string): ActiveTu
       }
     }
     const hasCards = run.approval !== undefined || run.ask !== undefined;
-    if (run.text !== "" || run.thinking !== "" || run.error !== undefined || hasCards) {
+    if (
+      run.text !== "" ||
+      run.thinking !== "" ||
+      run.ordered.length > 0 ||
+      run.error !== undefined ||
+      hasCards
+    ) {
       transients[turn.id] = run;
     }
   }

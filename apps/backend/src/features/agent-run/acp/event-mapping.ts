@@ -23,6 +23,7 @@ type SessionUpdate = SessionNotification["update"];
  *  transient; these parts are what survives into the ledger. */
 export type AcpOutcomePart =
   | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "thinking"; readonly text: string }
   | {
       readonly kind: "tool_call";
       readonly toolCallId: string;
@@ -78,6 +79,7 @@ export function mapAcpUpdate(
     }
     case "agent_thought_chunk": {
       if (update.content.type !== "text") return [];
+      acc.parts.push({ kind: "thinking", text: update.content.text });
       return [{ type: "thinking_delta", text: update.content.text }];
     }
     case "tool_call":
@@ -210,17 +212,33 @@ export function mapAcpUsage(usage: PromptResponse["usage"]): Usage | undefined {
 export function buildOutcomeMessages(parts: readonly AcpOutcomePart[]): Message[] {
   const out: Message[] = [];
   let text = "";
-  const flush = () => {
+  let thinking = "";
+  const flushText = () => {
     if (text === "") return;
     out.push({ role: "assistant", text });
     text = "";
   };
+  const flushThinking = () => {
+    if (thinking === "") return;
+    out.push({ role: "assistant", blocks: [{ type: "thinking", text: thinking }] });
+    thinking = "";
+  };
+  const flushAll = () => {
+    flushThinking();
+    flushText();
+  };
   for (const part of parts) {
     if (part.kind === "text") {
+      flushThinking();
       text += part.text;
       continue;
     }
-    flush();
+    if (part.kind === "thinking") {
+      flushText();
+      thinking += part.text;
+      continue;
+    }
+    flushAll();
     if (part.kind === "tool_call") {
       out.push({
         role: "assistant",
@@ -240,7 +258,7 @@ export function buildOutcomeMessages(parts: readonly AcpOutcomePart[]): Message[
       ],
     });
   }
-  flush();
+  flushAll();
   return out;
 }
 

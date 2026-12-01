@@ -455,4 +455,34 @@ describe("ledger turns (ADR 0040: a message that belongs to no Run still happene
     });
     expect(turns).toEqual([]);
   });
+
+  test("a queued follow-up (runId null) is never materialized ahead of a still-running turn", () => {
+    // Regression: user sends Turn 2 while Turn 1 is still running; Turn 2 is
+    // written to conversation_ledger and branch_input_queue with runId=null
+    // (using MessageRevision's `messageId` key). orphanTurns MUST skip it so
+    // Turn 2 never lands in state.turns[0] ahead of Turn 1.
+    const turns = buildTurns({
+      ledger: [userRow(1, "msg:u1", "first turn"), userRow(2, "msg:u2", "queued follow-up")],
+      queue: [
+        {
+          inputId: "in-1",
+          runId: "run-1",
+          mode: "normal",
+          message: JSON.stringify({ messageId: "msg:u1", role: "user", text: "first turn" }),
+        },
+        {
+          inputId: "in-2",
+          runId: null,
+          mode: "follow_up",
+          message: JSON.stringify({ messageId: "msg:u2", role: "user", text: "queued follow-up" }),
+        },
+      ],
+      runs: [{ runId: "run-1", status: "running", createdAt: 100 }],
+      pendingActions: [],
+    });
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.turnId).toBe("run-1");
+    expect(turns[0]?.seq).toBe(1);
+    expect(turns[0]?.input?.text).toBe("first turn");
+  });
 });

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { chatUri } from "@chengchenccc/ahp-client";
 import type { FeatureSet } from "../app.js";
 import type { BackendConfig } from "../config.js";
 import type { AgentIdentityStore } from "../features/agent/agent-identity.js";
@@ -365,6 +366,7 @@ export function wireFeatureSet(deps: FeatureRoutesWiringDeps): FeatureSet {
               content: `【${label}】${summary}`,
             })
             .catch(() => {});
+          ahpHost.server.invalidate(chatUri(proposal.conversationId));
         },
       },
     ),

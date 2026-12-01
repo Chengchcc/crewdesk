@@ -25,4 +25,31 @@ describe("TimelineTransientTrace", () => {
     expect(html).toContain("Completed 1 steps, thinking…");
     expect(html).toContain("1 failed");
   });
+
+  test("renders interleaved thinking and tool items in exact arrival order", () => {
+    const html = renderToStaticMarkup(
+      <TimelineTransientTrace
+        msgCount={1}
+        thinking=""
+        tools={[]}
+        settled
+        defaultOpen
+        items={[
+          { type: "thinking", text: "First check" },
+          {
+            type: "tool",
+            call: { runId: "r1", callId: "c1", name: "read_file", state: "done" },
+          },
+          { type: "thinking", text: "Second thought after read" },
+        ]}
+      />,
+    );
+    expect(html).not.toContain("animate-pulse");
+    const iFirst = html.indexOf("First check");
+    const iTool = html.indexOf("read_file");
+    const iSecond = html.indexOf("Second thought after read");
+    expect(iFirst).toBeGreaterThan(-1);
+    expect(iFirst).toBeLessThan(iTool);
+    expect(iTool).toBeLessThan(iSecond);
+  });
 });
