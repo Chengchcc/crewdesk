@@ -1476,6 +1476,25 @@ describe("pooled dispatch and handback (ADR 0052)", () => {
     expect(handbackCalls).toEqual([]);
   });
 
+  test("dispatch rejects when the run is a safety-cap wrap-up turn (result:cap:*)", async () => {
+    const capRun = await createRun("safety wrap-up", "result:cap:worker-1");
+    await expect(
+      service.call({
+        identity: identity(capRun),
+        callId: "cap-dispatch-1",
+        idempotencyKey: `${capRun}:cap-dispatch-1`,
+        tool: "dispatch",
+        args: {
+          agent: "worker-2",
+          verb: "write",
+          deliverable: "change",
+          object: "chapter 2",
+          instruction: "write chapter 2",
+        },
+      }),
+    ).rejects.toThrow(/自动协作链已达安全上限/);
+  });
+
   test("remember writes one lesson, but only from a run the human started", async () => {
     const humanRun = await createRun("I asked directly", "user");
     const ok = await service.call({

@@ -73,10 +73,13 @@ export interface NotifyDispatcherDeps {
   markNotified?(runId: string): Promise<void>;
 }
 
-/** How many dispatch hops a run sits below the human. The front desk's own
- *  run is 0; its dispatched worker is 1. Waking beyond 3 would let a
- *  front-desk → worker → worker → … chain ping-pong on its own. */
-export const MAX_WAKE_DEPTH = 3;
+/** Safety fuse on automatic `parentRunId` hops without human intervention.
+ *  Each sequential `front -> worker -> wake front` step adds 2 hops, so 40
+ *  allows up to 20 consecutive autonomous worker steps (plenty for multi-stage
+ *  writing/engineering pipelines) while still bounding runaway loops and token
+ *  spend. When reached, the front desk is still woken once with `result:cap:*`
+ *  to report to the human with further `dispatch` blocked in code. */
+export const MAX_WAKE_DEPTH = 40;
 
 export function createNotifyDispatcher(
   deps: NotifyDispatcherDeps,
@@ -88,7 +91,7 @@ export function createNotifyDispatcher(
     if (!parent) return { delivered: "ledger" };
     let depth = 0;
     let cursor: AgentRun | null = parent;
-    while (cursor?.parentRunId && depth < 10) {
+    while (cursor?.parentRunId && depth < MAX_WAKE_DEPTH) {
       depth += 1;
       cursor = await deps.getRun(cursor.parentRunId);
     }
@@ -103,19 +106,18 @@ export function createNotifyDispatcher(
       input.idempotencyKey ??
       (isTerminal ? `terminal:${input.runId}` : `report:${input.runId}:${Date.now()}`);
     if (depth >= MAX_WAKE_DEPTH) {
-      // Too deep to keep waking the CHAIN: the parent is a worker at the
-      // limit, and waking it starts another automatic layer. But suppressing
-      // the notice entirely would leave a human-actionable fact invisible, so
-      // it goes to the human's proxy instead - one hop, and bounded because
-      // that run is authorized `result:` (its own terminal never notifies).
+      // Safety fuse tripped: stop automatic chaining, but ALWAYS wake the front
+      // desk (even when `parent.agentId === frontDesk`) for one final wrap-up
+      // turn so the human receives a summary instead of silence. `result:cap:*`
+      // is hard-blocked from calling `dispatch` in ProductToolsService.
       const frontDesk = await deps.getFrontDeskAgent(targetConversationId);
-      const wakeFrontDesk = frontDesk !== null && frontDesk !== parent.agentId;
+      const wakeFrontDesk = frontDesk !== null;
       await deps.postMessage({
         conversationId: targetConversationId,
         senderMemberId: input.fromAgentId,
         trigger: wakeFrontDesk,
-        content: `（自动协作链已到上限（深度 ${MAX_WAKE_DEPTH}），下面这条不再继续自动派发，需要人处理）\n${input.text}`,
-        authorization,
+        content: `（自动协作链已达安全上限（深度 ${MAX_WAKE_DEPTH}），请直接向人汇总当前结果并等待人确认，本轮禁止继续自动派发）\n${input.text}`,
+        authorization: wakeFrontDesk ? `result:cap:${input.fromAgentId}` : authorization,
         parentRunId: input.runId,
       });
       // Marked only for terminal notices: mid-run reports must not suppress

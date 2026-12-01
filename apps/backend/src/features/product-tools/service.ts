@@ -1381,6 +1381,11 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     if (!deps.dispatch) {
       throw new ProductToolRejectedError("dispatch is not available in this deployment");
     }
+    if (run.authorization?.startsWith("result:cap:")) {
+      throw new ProductToolRejectedError(
+        "自动协作链已达安全上限，本轮仅用于向人汇总当前结果并等待确认，禁止继续 dispatch。",
+      );
+    }
     // ADR 0054: facets first — a dispatch without a verb/deliverable pair is a
     // model that has not decided what the work is.
     const parsed = parseBrief(input.args);

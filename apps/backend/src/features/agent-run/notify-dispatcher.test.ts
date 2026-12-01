@@ -138,53 +138,77 @@ describe("ADR 0059 notifyDispatcher", () => {
     expect(h.notified).toEqual([]);
   });
 
-  test("a chain too deep to wake still records the fact, but wakes nobody", async () => {
-    // front(0) -> a(1) -> b(2) -> c(3) -> worker: waking c would let a
-    // report drive a 4th dispatch layer, so the guard refuses at depth 3.
-    const runs = new Map([
-      ["worker-run", run({ runId: "worker-run", agentId: "w4", parentRunId: "c-run" })],
-      ["c-run", run({ runId: "c-run", agentId: "w3", parentRunId: "b-run" })],
-      ["b-run", run({ runId: "b-run", agentId: "w2", parentRunId: "a-run" })],
-      ["a-run", run({ runId: "a-run", agentId: "w1", parentRunId: "front-run" })],
-      ["front-run", run({ runId: "front-run", agentId: "front" })],
-    ]);
+  function buildAlternatingChain(workerSteps: number): {
+    runs: Map<string, AgentRun>;
+    leafRunId: string;
+  } {
+    // Models the real PA multi-step topology:
+    // front(0) -> w1(1) -> front(2) -> w2(3) -> ... -> wN(2N-1)
+    const runs = new Map<string, AgentRun>();
+    let prevId = "front-0";
+    runs.set(prevId, run({ runId: prevId, agentId: "front", parentRunId: null }));
+    for (let step = 1; step <= workerSteps; step += 1) {
+      const wId = `worker-${step}`;
+      runs.set(wId, run({ runId: wId, agentId: `w${step}`, parentRunId: prevId }));
+      if (step < workerSteps) {
+        const fId = `front-${step}`;
+        runs.set(fId, run({ runId: fId, agentId: "front", parentRunId: wId }));
+        prevId = fId;
+      } else {
+        prevId = wId;
+      }
+    }
+    return { runs, leafRunId: prevId };
+  }
+
+  test("multi-step PA -> worker -> PA chains (e.g. 6 sequential worker steps) wake normally", async () => {
+    const { runs, leafRunId } = buildAlternatingChain(6);
+    const h = harness({ runs, activeParent: false });
+    const result = await createNotifyDispatcher(h.deps)({
+      fromAgentId: "w6",
+      conversationId: "conv-1",
+      runId: leafRunId,
+      text: "step 6 done",
+      wake: true,
+    });
+    expect(result.delivered).toBe("queued");
+    expect(h.posted[0]?.trigger).toBe(true);
+    expect(h.posted[0]?.authorization).toBe("result:w6");
+    expect(h.posted[0]?.content).toBe("step 6 done");
+  });
+
+  test("at the safety fuse ceiling, front desk is still woken with result:cap:* even when parent IS front desk", async () => {
+    // 21 sequential worker steps => parent front-20 has depth = 40 >= MAX_WAKE_DEPTH (40).
+    const { runs, leafRunId } = buildAlternatingChain(MAX_WAKE_DEPTH / 2 + 1);
     const h = harness({ runs, activeParent: true });
     const result = await createNotifyDispatcher(h.deps)({
-      fromAgentId: "w4",
+      fromAgentId: "w-last",
       conversationId: "conv-1",
-      runId: "worker-run",
+      runId: leafRunId,
       text: "done",
       wake: true,
     });
-    // ADR 0060 D3: the chain stops waking AGENTS, but the human still has to
-    // learn it - the notice goes to the front desk (one hop, no further
-    // auto-chain because that run is authorized `result:`).
     expect(result.delivered).toBe("queued");
-    expect(MAX_WAKE_DEPTH).toBe(3);
+    expect(MAX_WAKE_DEPTH).toBe(40);
     expect(h.steered).toHaveLength(0);
     expect(h.posted[0]?.trigger).toBe(true);
-    expect(h.posted[0]?.content).toContain("自动协作链已到上限");
+    expect(h.posted[0]?.authorization).toBe("result:cap:w-last");
+    expect(h.posted[0]?.content).toContain("自动协作链已达安全上限");
   });
 
   test("at the depth limit with no front desk bound, the fact still lands addressee-free", async () => {
-    const runs = new Map([
-      ["worker-run", run({ runId: "worker-run", agentId: "w4", parentRunId: "c-run" })],
-      ["c-run", run({ runId: "c-run", agentId: "w3", parentRunId: "b-run" })],
-      ["b-run", run({ runId: "b-run", agentId: "w2", parentRunId: "a-run" })],
-      ["a-run", run({ runId: "a-run", agentId: "w1", parentRunId: "front-run" })],
-      ["front-run", run({ runId: "front-run", agentId: "front" })],
-    ]);
+    const { runs, leafRunId } = buildAlternatingChain(MAX_WAKE_DEPTH / 2 + 1);
     const h = harness({ runs, activeParent: true, frontDesk: null });
     const result = await createNotifyDispatcher(h.deps)({
-      fromAgentId: "w4",
+      fromAgentId: "w-last",
       conversationId: "conv-1",
-      runId: "worker-run",
+      runId: leafRunId,
       text: "done",
       wake: true,
     });
     expect(result.delivered).toBe("ledger");
     expect(h.posted[0]?.trigger).toBe(false);
-    expect(h.posted[0]?.content).toContain("自动协作链已到上限");
+    expect(h.posted[0]?.content).toContain("自动协作链已达安全上限");
   });
 
   test("a failed steer falls back to the queued rail (the run settled in between)", async () => {
