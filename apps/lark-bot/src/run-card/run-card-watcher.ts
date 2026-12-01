@@ -13,7 +13,7 @@ import { larkIdempotencyKey } from "../lark-idempotency.js";
 import { swapAckReaction } from "./ack-reaction.js";
 import type { CardKitClient } from "./card-kit.js";
 import { type PaceClock, pacedCardClient } from "./card-pacer.js";
-import { renderCard } from "./card-renderer.js";
+import { type RunCardMeta, renderCard } from "./card-renderer.js";
 import {
   cardStateFromChatTurn,
   initialRunCardState,
@@ -149,6 +149,14 @@ export interface RunCardWatcherOptions {
   /** Called once this card reaches a terminal/settled state so the host can
    *  prune it from live maps and free timers/closures. */
   onSettled?: (runId: string) => void;
+  /** Called once a card successfully seals in-place so the host can cache its
+   *  rendered state for post-completion feedback/undo footer redraws. */
+  onSealed?: (snapshot: {
+    runId: string;
+    state: RunCardState;
+    meta: RunCardMeta;
+    cardKitId: string;
+  }) => void;
 }
 
 export interface RunCardWatcherHandle {
@@ -562,7 +570,9 @@ export async function watchRunCard(
         // (the restart-recovery guard above): a card stuck on a wrong state could never recover.
         ...(state.terminal ? { status: state.terminal.status } : {}),
         accumulated: content,
+        cardSeq: seq,
       });
+      opts.onSealed?.({ runId, state, meta, cardKitId: cardKitId! });
       return;
     }
     // Card unreplaceable: the final answer must still reach the user. The

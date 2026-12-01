@@ -269,6 +269,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
   // ─── 5. Agent Runs, Conversations, Product Tools & Execution ─
   const agentRunService = wireAgentRunService({
     config,
+    db,
     agentSvc,
     agentRunPort,
     contextSvc,
@@ -553,6 +554,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     evalMockAskSessions,
     aiAdvisor,
     proposalSvc,
+    requirementSvc,
     listAvailableModels: async () => {
       try {
         const listing = await codingAgentCatalog.list();

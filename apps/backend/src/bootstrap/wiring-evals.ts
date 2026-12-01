@@ -12,6 +12,7 @@ import type { BackendRunOutcome } from "../features/agent-run/protocol/index.js"
 import type { ConversationPort } from "../features/conversation/ports.js";
 import type { ConversationService } from "../features/conversation/service.js";
 import {
+  assessRequirementClosure,
   createEvalService,
   createFsEvalSuiteStore,
   type EvalMockAskSession,
@@ -21,6 +22,7 @@ import {
   type ToolInvocationFact,
 } from "../features/evals/index.js";
 import type { ProposalService } from "../features/proposal/index.js";
+import type { RequirementService } from "../features/requirement/index.js";
 import { extractSkillsFromMessages } from "../features/runtime-ops/telemetry-helpers.js";
 import type { WorkflowExecutionService } from "../features/workflow/service.js";
 import type { AiJsonAdvisor } from "../infra/ai-advisor.js";
@@ -78,6 +80,7 @@ export interface EvalsWiringDeps {
   readonly listAvailableModels?: () => Promise<readonly string[]>;
   readonly aiAdvisor?: AiJsonAdvisor | null;
   readonly proposalSvc?: ProposalService;
+  readonly requirementSvc?: RequirementService;
 }
 
 /** ADR 0085: Wire `<dataDir>/evals/*.eval.json` Git store, SQLite experiment
@@ -98,6 +101,7 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
     listAvailableModels,
     aiAdvisor,
     proposalSvc,
+    requirementSvc,
   } = deps;
 
   const suiteStore = createFsEvalSuiteStore(join(config.dataDir, "evals"));
@@ -161,6 +165,12 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
             );
             return { proposalId: created.id };
           },
+        }
+      : undefined,
+    feedbackHooks: requirementSvc
+      ? {
+          onFeedbackSaved: (input) =>
+            assessRequirementClosure({ db, requirementSvc, aiAdvisor: aiAdvisor ?? null }, input),
         }
       : undefined,
     execution: {

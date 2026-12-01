@@ -48,6 +48,10 @@ import {
   firstUserText,
 } from "../features/conversation/index.js";
 import type { ConversationService } from "../features/conversation/service.js";
+import {
+  listRecentFeedbackForConversation,
+  renderRecentFeedbackBlock,
+} from "../features/evals/index.js";
 import type { McpRuntimeStatusStore } from "../features/mcp/index.js";
 import {
   createProductToolsDispatch,
@@ -107,6 +111,7 @@ export function createRoleOfAgent(db: Database): (agentId: string) => "worker" |
 
 export interface AgentRunServiceWiringDeps {
   config: BackendConfig;
+  db?: Database;
   agentSvc: AgentService;
   agentRunPort: AgentRunPort;
   contextSvc: AgentContextService;
@@ -125,6 +130,7 @@ export interface AgentRunServiceWiringDeps {
 export function wireAgentRunService(deps: AgentRunServiceWiringDeps): AgentRunService {
   const {
     config,
+    db,
     agentSvc,
     agentRunPort,
     contextSvc,
@@ -241,7 +247,17 @@ export function wireAgentRunService(deps: AgentRunServiceWiringDeps): AgentRunSe
           /* proposal status lookup never blocks a run */
         }
       }
-      const withRoom = `${withInterrupted}${roomLine}${proposalBlock}`.trim();
+      let feedbackBlock = "";
+      if (db) {
+        try {
+          feedbackBlock = renderRecentFeedbackBlock(
+            listRecentFeedbackForConversation(db, conversationId, 3),
+          );
+        } catch {
+          /* feedback lookup never blocks a run */
+        }
+      }
+      const withRoom = `${withInterrupted}${roomLine}${proposalBlock}${feedbackBlock}`.trim();
       const result: {
         systemPrompt?: string;
         skillRoots?: readonly string[];

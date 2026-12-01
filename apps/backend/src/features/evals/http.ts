@@ -183,8 +183,8 @@ export function evalRoutes(svc: EvalService) {
       )
       .post(
         "/api/run-feedback",
-        ({ body }) => ({
-          feedback: svc.saveFeedback({
+        async ({ body }) =>
+          svc.submitFeedback({
             feedbackId: body.feedbackId,
             runId: body.runId,
             workflowExecutionId: body.workflowExecutionId,
@@ -192,7 +192,6 @@ export function evalRoutes(svc: EvalService) {
             tags: body.tags,
             note: body.note,
           }),
-        }),
         {
           body: t.Object({
             feedbackId: t.Optional(t.String()),

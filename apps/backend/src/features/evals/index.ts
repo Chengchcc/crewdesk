@@ -28,6 +28,15 @@ export {
   summarizeEvalResults,
 } from "./domain.js";
 export {
+  assessRequirementClosure,
+  type FeedbackClosureDeps,
+  type FeedbackClosureInput,
+  type FeedbackRequirementAction,
+  listRecentFeedbackForConversation,
+  type RecentConversationFeedback,
+  renderRecentFeedbackBlock,
+} from "./feedback-closure.js";
+export {
   type GraderRuntimeDeps,
   gradeEvalTrial,
   type ToolInvocationFact,

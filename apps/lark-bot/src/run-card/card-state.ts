@@ -130,6 +130,17 @@ export function pendingActionFromBackend(
   return null;
 }
 
+export type RunFeedbackTag = "incomplete" | "misaligned" | "low_quality";
+
+/** Post-completion human feedback state rendered subtly in the terminal footer. */
+export interface RunCardFeedbackState {
+  rating: "up" | "down";
+  tag?: RunFeedbackTag;
+  closedRequirement?: { id: string; title: string };
+  reopenedRequirement?: { id: string; title: string };
+  undone?: boolean;
+}
+
 export interface RunCardState {
   phase: "queued" | "thinking" | "tool_running" | "streaming";
   /** Live HITL wait: set by approval/ask events, cleared by the next
@@ -143,6 +154,8 @@ export interface RunCardState {
    *  vocabulary is the producer's (done/cancelled), not a card-local one. */
   todos: readonly OmaTodoItemType[];
   terminal: { status: "completed" | "failed" | "cancelled"; error: string | null } | null;
+  /** Optional subtle feedback state after the user clicks 👍/👎 on a completed card. */
+  feedback?: RunCardFeedbackState;
 }
 
 const MAX_COMPLETED_TOOLS = 10;

@@ -40,6 +40,7 @@ import {
   putWorkflowCard,
   recordAccessRequest,
   updateChatMode,
+  updateRunCard,
 } from "./bindings-sqlite.js";
 import { bootstrap } from "./bootstrap.js";
 import {
@@ -76,8 +77,18 @@ import {
 import { MergeHold, renderMergedMessages } from "./merge-hold.js";
 import { type CardActionDeps, handleCardActionLine } from "./run-card/card-actions.js";
 import { createCardKitClient } from "./run-card/card-kit.js";
-import { roomPageUrl, runPageUrl } from "./run-card/card-renderer.js";
-import { cardStateFromChatTurn } from "./run-card/card-state.js";
+import {
+  renderRunCard,
+  roomPageUrl,
+  type RunCardMeta,
+  runPageUrl,
+} from "./run-card/card-renderer.js";
+import {
+  cardStateFromChatTurn,
+  initialRunCardState,
+  type RunCardFeedbackState,
+  type RunCardState,
+} from "./run-card/card-state.js";
 import { isOwnAgentRun } from "./run-card/ownership.js";
 import {
   liveQueuedInputCards,
@@ -618,6 +629,47 @@ const cardTokens = createTokenProvider(profile, {
 });
 const cardClient = createCardKitClient(cardTokens);
 
+const MAX_SEALED_CARD_CACHE = 200;
+const sealedCardCache = new Map<string, { state: RunCardState; meta: RunCardMeta }>();
+
+function rememberSealedCard(runId: string, state_: RunCardState, meta: RunCardMeta): void {
+  sealedCardCache.delete(runId);
+  sealedCardCache.set(runId, { state: state_, meta });
+  if (sealedCardCache.size > MAX_SEALED_CARD_CACHE) {
+    const oldest = sealedCardCache.keys().next().value;
+    if (oldest !== undefined) sealedCardCache.delete(oldest);
+  }
+}
+
+/** Update a completed run card's footer in-place after a 👍/👎/tag/undo click.
+ *  Falls back to the persisted `run_card` row if the bot restarted since seal. */
+async function redrawRunCardFeedback(runId: string, feedback: RunCardFeedbackState): Promise<void> {
+  const row = getRunCard(state.db, runId);
+  if (!row?.cardKitId) return;
+  const cached = sealedCardCache.get(runId);
+  const baseState: RunCardState = cached?.state ?? {
+    ...initialRunCardState(),
+    output: row.accumulated,
+    terminal: { status: "completed", error: null },
+  };
+  const meta: RunCardMeta = cached?.meta ?? {
+    runId,
+    startedAt: row.createdAt,
+    roomUrl: roomPageUrl(cardHost, row.conversationId),
+    webUrl: runPageUrl(cardHost, runId),
+  };
+  const updatedState: RunCardState = { ...baseState, feedback };
+  rememberSealedCard(runId, updatedState, meta);
+  const nextSeq = row.cardSeq + 1;
+  updateRunCard(state.db, runId, { cardSeq: nextSeq });
+  const outcome = await cardClient
+    .updateCard(row.cardKitId, renderRunCard(updatedState, meta), nextSeq)
+    .catch(() => null);
+  if (outcome && !outcome.ok) {
+    console.warn(`[lark-bot] feedback card redraw failed for ${runId}: ${outcome.error}`);
+  }
+}
+
 async function startRunCard(
   runId: string,
   conversationId: string,
@@ -658,6 +710,9 @@ async function startRunCard(
       ...(adopt ? { adopt } : {}),
       onSettled: (settledId) => {
         cardWatchers.delete(settledId);
+      },
+      onSealed: ({ runId: sealedRunId, state: sealedState, meta: sealedMeta }) => {
+        rememberSealedCard(sealedRunId, sealedState, sealedMeta);
       },
       sendText: async (chatId, text, idempotencyKey, reply) => {
         const result = await sendMessage(profile, chatId, text, idempotencyKey, reply);
@@ -1289,6 +1344,131 @@ const cardActionDeps: CardActionDeps = {
     });
     return { error: error ?? undefined };
   },
+  submitRunFeedback: async ({ runId, rating, tag }) => {
+    const FeedbackResponseSchema = z
+      .object({
+        requirementAction: z
+          .object({
+            action: z.enum(["none", "keep_open", "closed", "reopened"]),
+            requirementId: z.string().optional(),
+            title: z.string().optional(),
+          })
+          .optional(),
+      })
+      .passthrough();
+
+    const applyAction = async (
+      reqAction:
+        | {
+            action: "none" | "keep_open" | "closed" | "reopened";
+            requirementId?: string;
+            title?: string;
+          }
+        | undefined,
+    ) => {
+      const nextFeedback: RunCardFeedbackState = {
+        rating,
+        ...(tag ? { tag } : {}),
+        ...(reqAction?.action === "closed" && reqAction.requirementId && reqAction.title
+          ? { closedRequirement: { id: reqAction.requirementId, title: reqAction.title } }
+          : {}),
+        ...(reqAction?.action === "reopened" && reqAction.requirementId && reqAction.title
+          ? { reopenedRequirement: { id: reqAction.requirementId, title: reqAction.title } }
+          : {}),
+      };
+      await redrawRunCardFeedback(runId, nextFeedback);
+    };
+
+    const requestPromise = (async () => {
+      const res = await fetch(`${args.backendUrl}/api/run-feedback`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-auth-token": args.backendAuthToken ?? "",
+        },
+        body: JSON.stringify({
+          feedbackId: `lark:${runId}`,
+          runId,
+          rating,
+          tags: tag ? [tag] : [],
+        }),
+        signal: AbortSignal.timeout(18_000),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        return { error: { status: res.status, body: body.slice(0, 120) } as unknown };
+      }
+      const parsed = FeedbackResponseSchema.safeParse(await res.json().catch(() => null));
+      return {
+        reqAction: parsed.success ? parsed.data.requirementAction : undefined,
+      };
+    })();
+
+    // Feishu's card callback ack times out at ~3s, whereas 👍 may run an AI
+    // closure check. Race against 1.5s: fast responses redraw once immediately;
+    // slower ones ack "已赞" right away and patch in the archive notice when done.
+    if (rating === "up") {
+      const settled = await Promise.race([
+        requestPromise.then((r) => ({ kind: "done" as const, res: r })),
+        new Promise<{ kind: "slow" }>((resolve) =>
+          setTimeout(() => resolve({ kind: "slow" }), 1500),
+        ),
+      ]);
+      if (settled.kind === "done") {
+        if ("error" in settled.res && settled.res.error) return { error: settled.res.error };
+        await applyAction(settled.res.reqAction);
+        return {};
+      }
+      await redrawRunCardFeedback(runId, { rating: "up" });
+      void requestPromise
+        .then(async (r) => {
+          if ("error" in r && r.error) return;
+          if (r.reqAction?.action === "closed") {
+            await applyAction(r.reqAction);
+          }
+        })
+        .catch(() => {});
+      return {};
+    }
+
+    try {
+      const res = await requestPromise;
+      if ("error" in res && res.error) return { error: res.error };
+      await applyAction(res.reqAction);
+      return {};
+    } catch (err) {
+      return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
+    }
+  },
+  reopenRequirement: async ({ runId, requirementId }) => {
+    try {
+      const res = await fetch(
+        `${args.backendUrl}/api/requirements/${encodeURIComponent(requirementId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            "x-auth-token": args.backendAuthToken ?? "",
+          },
+          body: JSON.stringify({ status: "open" }),
+          signal: AbortSignal.timeout(12_000),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        return { error: { status: res.status, body: body.slice(0, 120) } };
+      }
+      const prev = sealedCardCache.get(runId)?.state.feedback;
+      await redrawRunCardFeedback(runId, {
+        rating: prev?.rating ?? "up",
+        ...(prev?.closedRequirement ? { closedRequirement: prev.closedRequirement } : {}),
+        undone: true,
+      });
+      return {};
+    } catch (err) {
+      return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
+    }
+  },
   log: (message) => console.log(`[lark-bot] ${message}`),
 };
 
@@ -1307,6 +1487,11 @@ function cardActionToast(outcome: string): CardActionResponse {
     "workflow-human-resolved": "已提交审批决定",
     "input-cancelled": "已取消这条排队消息",
     "input-steered": "已作为追加指示发送",
+    "feedback-up": "已记录点赞",
+    "feedback-down": "已记录反馈，可点选原因或继续说明",
+    "feedback-tagged": "已记录原因，下一轮会按此调整",
+    "req-reopened": "已撤销归档，事项恢复进行中",
+    "feedback-failed": "反馈提交失败，请稍后重试",
     unauthorized: "你没有权限操作这张卡片",
     rejected: "这张卡片已失效或不属于这个会话",
     duplicate: "这条操作已经处理过了",
@@ -1320,7 +1505,11 @@ function cardActionToast(outcome: string): CardActionResponse {
     outcome === "rejected-always" ||
     outcome === "workflow-human-resolved" ||
     outcome === "input-cancelled" ||
-    outcome === "input-steered";
+    outcome === "input-steered" ||
+    outcome === "feedback-up" ||
+    outcome === "feedback-down" ||
+    outcome === "feedback-tagged" ||
+    outcome === "req-reopened";
   return {
     toast: { type: ok ? "success" : "error", content: text[outcome] ?? `未处理：${outcome}` },
   };

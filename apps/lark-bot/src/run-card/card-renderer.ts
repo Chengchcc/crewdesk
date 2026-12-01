@@ -1,5 +1,5 @@
 import { normalizeForLarkMarkdown } from "../markdown-normalizer.js";
-import type { PendingActionState, RunCardState } from "./card-state.js";
+import type { PendingActionState, RunCardState, RunFeedbackTag } from "./card-state.js";
 import { formatDeadline } from "./card-state.js";
 
 /**
@@ -213,14 +213,193 @@ export function renderTodoPanel(state: RunCardState): Record<string, unknown> | 
   };
 }
 
-/** The streamed footer line: status word + elapsed + Web link. */
+const FEEDBACK_TAG_LABELS: Record<RunFeedbackTag, string> = {
+  incomplete: "还没做完",
+  misaligned: "方向偏了",
+  low_quality: "质量不行",
+};
+
+function clipTitle(title: string, max = 18): string {
+  const clean = title.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+}
+
+function renderFeedbackSuffix(state: RunCardState): string {
+  const fb = state.feedback;
+  if (!fb) return "";
+  if (fb.rating === "up") {
+    if (fb.closedRequirement && !fb.undone) {
+      return ` · 已赞 · 已归档「${clipTitle(fb.closedRequirement.title)}」✓`;
+    }
+    if (fb.undone) return " · 已赞 👍 · 已撤销归档";
+    return " · 已赞 👍";
+  }
+  const tagText = fb.tag ? ` · ${FEEDBACK_TAG_LABELS[fb.tag]}` : " 👎";
+  const reopenText = fb.reopenedRequirement
+    ? ` · 已重新打开「${clipTitle(fb.reopenedRequirement.title)}」`
+    : "";
+  return ` · 已踩${tagText}${reopenText}`;
+}
+
+/** The streamed footer line: status word + elapsed + Web link + optional feedback summary. */
 export function renderStatusContent(state: RunCardState, meta: RunCardMeta): string {
   const entry = HEADER_BY_STATUS[cardStatusKey(state)] ?? HEADER_BY_STATUS.streaming!;
   const elapsed = state.terminal ? "" : ` · 耗时 ${elapsedLine(meta.startedAt)}`;
   const webLink =
     (meta.roomUrl ? ` · [打开会议室](${meta.roomUrl})` : "") +
     (meta.webUrl ? ` · [运行详情](${meta.webUrl})` : "");
-  return `**${entry.footer}**${elapsed}${webLink}`;
+  const feedback = state.terminal?.status === "completed" ? renderFeedbackSuffix(state) : "";
+  return `**${entry.footer}**${elapsed}${webLink}${feedback}`;
+}
+
+function subtleTextButton(
+  elementId: string,
+  label: string,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    tag: "button",
+    element_id: elementId,
+    type: "text",
+    size: "tiny",
+    text: { tag: "plain_text", content: label },
+    behaviors: [{ type: "callback", value }],
+  };
+}
+
+/** Subtle completed-card footer: keeps status text on the left and low-key
+ *  ghost text buttons (👍/👎 or Undo) on the right without adding new cards. */
+function renderCompletedFooterElements(
+  state: RunCardState,
+  meta: RunCardMeta,
+): Record<string, unknown>[] {
+  const statusEl = {
+    tag: "markdown",
+    element_id: STATUS_ELEMENT_ID,
+    content: renderStatusContent(state, meta),
+    text_size: "notation",
+  };
+  const fb = state.feedback;
+
+  // Unrated completed card: subtle 👍 / 👎 ghost buttons tucked at right of footer
+  if (!fb) {
+    return [
+      {
+        tag: "column_set",
+        flex_mode: "none",
+        horizontal_spacing: "4px",
+        columns: [
+          {
+            tag: "column",
+            width: "weighted",
+            weight: 1,
+            vertical_align: "center",
+            elements: [statusEl],
+          },
+          {
+            tag: "column",
+            width: "auto",
+            vertical_align: "center",
+            elements: [
+              subtleTextButton("fb_up", "👍", { action: "feedback_up", runId: meta.runId }),
+            ],
+          },
+          {
+            tag: "column",
+            width: "auto",
+            vertical_align: "center",
+            elements: [
+              subtleTextButton("fb_down", "👎", { action: "feedback_down", runId: meta.runId }),
+            ],
+          },
+        ],
+      },
+    ];
+  }
+
+  // Thumbs-up auto-closed a Requirement: show quiet Undo text link inline
+  if (fb.rating === "up" && fb.closedRequirement && !fb.undone) {
+    return [
+      {
+        tag: "column_set",
+        flex_mode: "none",
+        horizontal_spacing: "4px",
+        columns: [
+          {
+            tag: "column",
+            width: "weighted",
+            weight: 1,
+            vertical_align: "center",
+            elements: [statusEl],
+          },
+          {
+            tag: "column",
+            width: "auto",
+            vertical_align: "center",
+            elements: [
+              subtleTextButton("fb_undo", "撤销", {
+                action: "undo_req_close",
+                runId: meta.runId,
+                requirementId: fb.closedRequirement.id,
+              }),
+            ],
+          },
+        ],
+      },
+    ];
+  }
+
+  // Thumbs-down without tag yet: offer ultra-light optional one-tap micro-tags
+  if (fb.rating === "down" && !fb.tag) {
+    return [
+      statusEl,
+      {
+        tag: "column_set",
+        flex_mode: "none",
+        horizontal_spacing: "4px",
+        columns: [
+          {
+            tag: "column",
+            width: "auto",
+            vertical_align: "center",
+            elements: [
+              subtleTextButton("fb_tag_inc", "还没做完", {
+                action: "feedback_tag",
+                runId: meta.runId,
+                tag: "incomplete",
+              }),
+            ],
+          },
+          {
+            tag: "column",
+            width: "auto",
+            vertical_align: "center",
+            elements: [
+              subtleTextButton("fb_tag_mis", "方向偏了", {
+                action: "feedback_tag",
+                runId: meta.runId,
+                tag: "misaligned",
+              }),
+            ],
+          },
+          {
+            tag: "column",
+            width: "auto",
+            vertical_align: "center",
+            elements: [
+              subtleTextButton("fb_tag_qual", "质量不行", {
+                action: "feedback_tag",
+                runId: meta.runId,
+                tag: "low_quality",
+              }),
+            ],
+          },
+        ],
+      },
+    ];
+  }
+
+  return [statusEl];
 }
 
 function pendingActionButtons(
@@ -548,11 +727,15 @@ export function renderRunCard(state: RunCardState, meta: RunCardMeta): Record<st
   } else if (!state.terminal) {
     elements.push(stopButton(meta.runId));
   }
-  elements.push({
-    tag: "markdown",
-    element_id: STATUS_ELEMENT_ID,
-    content: renderStatusContent(state, meta),
-  });
+  if (state.terminal?.status === "completed") {
+    elements.push(...renderCompletedFooterElements(state, meta));
+  } else {
+    elements.push({
+      tag: "markdown",
+      element_id: STATUS_ELEMENT_ID,
+      content: renderStatusContent(state, meta),
+    });
+  }
 
   // streaming_mode only while live: the CardKit create REQUIRES it for the
   // streaming element updates; terminal cards freeze client-side.

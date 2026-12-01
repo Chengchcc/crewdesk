@@ -830,19 +830,24 @@ export function listActiveRunCards(db: Database, larkChatId: string): RunCardRec
     .map(parseRunCard);
 }
 
-/** The active card carried by one Lark message (reaction-triggered stop). */
-export function getActiveRunCardByLarkMessage(
-  db: Database,
-  larkMessageId: string,
-): RunCardRecord | null {
+/** Any run card (live or terminal) carried by one Lark message. Used for
+ *  post-completion feedback and undo-archive button callbacks. */
+export function getRunCardByLarkMessage(db: Database, larkMessageId: string): RunCardRecord | null {
   const row = d(db)
     .select()
     .from(schema.runCard)
     .where(eq(schema.runCard.larkMessageId, larkMessageId))
     .get();
-  if (!row) return null;
-  const card = parseRunCard(row);
-  return RUN_CARD_ACTIVE_STATUSES[card.status] === true ? card : null;
+  return row ? parseRunCard(row) : null;
+}
+
+/** The active card carried by one Lark message (reaction-triggered stop). */
+export function getActiveRunCardByLarkMessage(
+  db: Database,
+  larkMessageId: string,
+): RunCardRecord | null {
+  const card = getRunCardByLarkMessage(db, larkMessageId);
+  return card && RUN_CARD_ACTIVE_STATUSES[card.status] === true ? card : null;
 }
 
 /** Non-terminal cards to re-drive after a bot restart. */

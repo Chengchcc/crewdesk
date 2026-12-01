@@ -89,7 +89,9 @@ export function requirementRoutes(
                     }
                   })(),
                 }
-              : {};
+              : body.status === "open"
+                ? { acceptedAt: null, acceptedEvidence: null }
+                : {};
           return { requirement: svc.update(id, { ...body, ...acceptance }) };
         } catch (err) {
           if (err instanceof RequirementNotFoundError) {

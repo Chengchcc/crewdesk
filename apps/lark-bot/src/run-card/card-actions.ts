@@ -2,8 +2,10 @@ import type { Database } from "bun:sqlite";
 import {
   getActiveRunCardByLarkMessage,
   getInputCardByLarkMessage,
+  getRunCardByLarkMessage,
   getWorkflowCardByLarkMessage,
 } from "../bindings-sqlite.js";
+import type { RunFeedbackTag } from "./card-state.js";
 
 /**
  * ADR 0031 §6 (revised): card.action.trigger IS reachable — lark-cli ≥1.0.9x
@@ -115,6 +117,10 @@ function collectFields(node: unknown, depth: number, found: FoundFields): void {
 
 export type RunCardAction =
   | { action: "stop"; runId: string }
+  | { action: "feedback_up"; runId: string }
+  | { action: "feedback_down"; runId: string }
+  | { action: "feedback_tag"; runId: string; tag: RunFeedbackTag }
+  | { action: "undo_req_close"; runId: string; requirementId: string }
   | { action: "workflow_human"; executionId: string; nodeId: string; approved: boolean }
   /** ADR 0037: drop a message that is still waiting. Cancels THAT input — the
    *  turn already running is untouched. */
@@ -176,6 +182,25 @@ export function decodeActionValue(raw: string): RunCardAction | null {
     return { action: "workflow_human", executionId, nodeId: wfNodeId, approved };
   }
   if (action === "stop" && runIdValid) return { action: "stop", runId };
+  if (action === "feedback_up" && runIdValid) return { action: "feedback_up", runId };
+  if (action === "feedback_down" && runIdValid) return { action: "feedback_down", runId };
+  const tag = "tag" in parsed ? parsed.tag : undefined;
+  if (
+    action === "feedback_tag" &&
+    runIdValid &&
+    (tag === "incomplete" || tag === "misaligned" || tag === "low_quality")
+  ) {
+    return { action: "feedback_tag", runId, tag };
+  }
+  const requirementId = "requirementId" in parsed ? parsed.requirementId : undefined;
+  if (
+    action === "undo_req_close" &&
+    runIdValid &&
+    typeof requirementId === "string" &&
+    requirementId.length > 0
+  ) {
+    return { action: "undo_req_close", runId, requirementId };
+  }
   const isApproval =
     action === "approve" ||
     action === "approve_always" ||
@@ -247,6 +272,17 @@ export interface CardActionDeps {
    *  already ended, the input stays queued for the next turn instead of being
    *  cancelled — the caller's redraw reflects whichever way it went. */
   steerQueuedInput: (inputId: string) => Promise<{ error?: unknown }>;
+  /** Record 👍/👎 (or micro-tag) feedback for a completed run card and redraw its footer. */
+  submitRunFeedback?: (input: {
+    runId: string;
+    rating: "up" | "down";
+    tag?: RunFeedbackTag;
+  }) => Promise<{ error?: unknown }>;
+  /** Reopen a Requirement that was auto-archived by a thumbs-up click. */
+  reopenRequirement?: (input: {
+    runId: string;
+    requirementId: string;
+  }) => Promise<{ error?: unknown }>;
   log: (message: string) => void;
 }
 
@@ -355,6 +391,61 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       return "steer-failed";
     }
     return "input-steered";
+  }
+  // Post-completion subtle feedback & undo-archive actions validate against ANY
+  // run_card row (including terminal "completed" cards) for this chat + runId.
+  if (
+    action.action === "feedback_up" ||
+    action.action === "feedback_down" ||
+    action.action === "feedback_tag" ||
+    action.action === "undo_req_close"
+  ) {
+    const terminalCard = getRunCardByLarkMessage(deps.db, event.messageId);
+    if (
+      !terminalCard ||
+      terminalCard.larkChatId !== event.chatId ||
+      terminalCard.runId !== action.runId
+    ) {
+      deps.log(
+        `card feedback rejected: operator=${event.operatorId} msg=${event.messageId} chat=${event.chatId} run=${action.runId} (no matching card)`,
+      );
+      return "rejected";
+    }
+    if (action.action === "undo_req_close") {
+      if (!deps.reopenRequirement) return "feedback-failed";
+      const { error } = await deps.reopenRequirement({
+        runId: action.runId,
+        requirementId: action.requirementId,
+      });
+      if (error) {
+        releaseEventId(event.eventId);
+        deps.log(
+          `card undo-req-close failed: run=${action.runId} req=${action.requirementId} ${JSON.stringify(error).slice(0, 120)}`,
+        );
+        return "feedback-failed";
+      }
+      return "req-reopened";
+    }
+    if (!deps.submitRunFeedback) return "feedback-failed";
+    const rating = action.action === "feedback_up" ? "up" : "down";
+    const tag = action.action === "feedback_tag" ? action.tag : undefined;
+    const { error } = await deps.submitRunFeedback({
+      runId: action.runId,
+      rating,
+      ...(tag ? { tag } : {}),
+    });
+    if (error) {
+      releaseEventId(event.eventId);
+      deps.log(
+        `card feedback failed: run=${action.runId} action=${action.action} ${JSON.stringify(error).slice(0, 120)}`,
+      );
+      return "feedback-failed";
+    }
+    return action.action === "feedback_up"
+      ? "feedback-up"
+      : action.action === "feedback_tag"
+        ? "feedback-tagged"
+        : "feedback-down";
   }
   const card = getActiveRunCardByLarkMessage(deps.db, event.messageId);
   const chatMatches = card?.larkChatId === event.chatId;

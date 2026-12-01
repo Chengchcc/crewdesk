@@ -20,6 +20,7 @@ import {
   type RunFeedbackRow,
   summarizeEvalResults,
 } from "./domain.js";
+import type { FeedbackRequirementAction } from "./feedback-closure.js";
 import { type GraderRuntimeDeps, gradeEvalTrial, type TrialObservation } from "./graders.js";
 import type { EvalSuiteCommitInfo, EvalSuiteStore } from "./suite-store.js";
 import { type SynthesizedEvalCase, synthesizeEvalCase } from "./synthesize.js";
@@ -156,6 +157,15 @@ export interface EvalServiceDeps {
         costDeltaUsd: number;
       };
     }) => Promise<{ proposalId: string } | null>;
+  };
+  readonly feedbackHooks?: {
+    /** Assess whether human feedback on a Run should auto-close or reopen an active Requirement. */
+    readonly onFeedbackSaved?: (input: {
+      runId: string;
+      rating: "up" | "down";
+      tags: readonly string[];
+      note: string | null;
+    }) => Promise<FeedbackRequirementAction>;
   };
 }
 
@@ -1027,6 +1037,41 @@ export function createEvalService(deps: EvalServiceDeps) {
         ...input,
         feedbackId: input.feedbackId ?? ulid(),
       });
+    },
+
+    /** Persist human feedback and run the post-feedback Requirement closure/reopen check
+     *  (never fails the feedback write if closure assessment throws). */
+    async submitFeedback(input: {
+      feedbackId?: string;
+      runId?: string | null;
+      workflowExecutionId?: string | null;
+      rating: "up" | "down";
+      tags?: readonly string[];
+      note?: string | null;
+      promotedSuiteId?: string | null;
+      promotedCaseId?: string | null;
+    }): Promise<{
+      feedback: RunFeedbackRow;
+      requirementAction: FeedbackRequirementAction;
+    }> {
+      const feedback = this.saveFeedback(input);
+      let requirementAction: FeedbackRequirementAction = { action: "none" };
+      if (input.runId && deps.feedbackHooks?.onFeedbackSaved) {
+        try {
+          requirementAction = await deps.feedbackHooks.onFeedbackSaved({
+            runId: input.runId,
+            rating: input.rating,
+            tags: input.tags ?? [],
+            note: input.note ?? null,
+          });
+        } catch (err) {
+          console.warn(
+            `[evals] feedback closure check failed for run ${input.runId}:`,
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
+      return { feedback, requirementAction };
     },
 
     listFeedback(filter?: {
