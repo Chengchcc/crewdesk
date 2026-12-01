@@ -4,6 +4,8 @@ import { api, type PendingProposalRow, type ProposalKindName } from "@/lib/api";
 export const proposalKeys = {
   all: ["proposals"] as const,
   pending: ["proposals", "pending"] as const,
+  forConversation: (conversationId: string) =>
+    ["proposals", "conversation", conversationId] as const,
 };
 
 /** Every proposal still waiting for a decision. */
@@ -11,6 +13,15 @@ export function pendingProposalsQuery() {
   return queryOptions({
     queryKey: proposalKeys.pending,
     queryFn: () => api.listPendingProposals(),
+  });
+}
+
+/** Proposals originated in one conversation (pending + resolved history). */
+export function conversationProposalsQuery(conversationId: string) {
+  return queryOptions({
+    queryKey: proposalKeys.forConversation(conversationId),
+    queryFn: () => api.listConversationProposals(conversationId),
+    enabled: conversationId.trim() !== "",
   });
 }
 
@@ -40,11 +51,14 @@ export function owningEditorHref(
   return null;
 }
 
-/** Whether adopting the proposal here applies it at once. */
-export function appliesFromInbox(proposal: Pick<PendingProposalRow, "kind" | "targetId">): boolean {
-  if (proposal.kind === "workflow_definition") return true;
-  const href = owningEditorHref(proposal);
-  return href === null;
+/** Whether adopting the proposal here applies it at once. All four kinds
+ *  (new/updated member, workflow definition, project create/update) now apply
+ *  directly on the server, while agent & workflow editors stay available for
+ *  deeper customization. */
+export function appliesFromInbox(
+  _proposal: Pick<PendingProposalRow, "kind" | "targetId">,
+): boolean {
+  return true;
 }
 
 /** The page where the proposal's kind of resource lives, for looking at what it would change. */

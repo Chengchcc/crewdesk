@@ -296,40 +296,78 @@ export function wireFeatureSet(deps: FeatureRoutesWiringDeps): FeatureSet {
     productTools,
     settings: settingsRoutes(settingsSvc),
     // ADR 0040: proposal adoption reuses the same service paths as HTTP routes.
-    proposal: proposalRoutes(proposalSvc, {
-      updateAgent: async (agentId, input) => {
-        await agentSvc.update(agentId, input as Parameters<typeof agentSvc.update>[1]);
+    proposal: proposalRoutes(
+      proposalSvc,
+      {
+        createAgent: async (input, soul) => {
+          const projects = Array.isArray(input.projects)
+            ? input.projects.filter(
+                (pid): pid is string => typeof pid === "string" && projectSvc.exists(pid),
+              )
+            : [];
+          const { projects: _projects, ...createInput } = input;
+          const created = await agentSvc.create(
+            createInput as unknown as Parameters<typeof agentSvc.create>[0],
+          );
+          if (projects.length > 0) {
+            await agentSvc.update(created.id, { projects });
+          }
+          if (soul !== undefined && soul.trim() !== "") {
+            await identityStore.updateIdentity(created.id, { soul });
+          }
+          return { id: created.id, name: created.config.name };
+        },
+        updateAgent: async (agentId, input) => {
+          await agentSvc.update(agentId, input as Parameters<typeof agentSvc.update>[1]);
+        },
+        writeAgentSoul: async (agentId, soul) => {
+          await identityStore.updateIdentity(agentId, { soul });
+        },
+        createProject: async ({ name, repoUrl, defaultBranch, attachTo }) => {
+          const created = await projectSvc.createProject({
+            name,
+            repoUrl,
+            ...(defaultBranch !== undefined ? { defaultBranch } : {}),
+          });
+          for (const agentId of attachTo) {
+            const agent = await agentSvc.getById(agentId).catch(() => null);
+            if (!agent) continue;
+            const current = agent.config.runtime_config.projects;
+            if (current.includes(created.projectId)) continue;
+            await agentSvc.update(agentId, { projects: [...current, created.projectId] });
+          }
+          return created.projectId;
+        },
+        readWorkflowDefinition: async (workflowId) => {
+          if (!/^[A-Za-z0-9._-]+$/.test(workflowId)) return null;
+          const file = join(config.dataDir, "workflows", `${workflowId}.workflow.json`);
+          if (!existsSync(file)) return null;
+          return JSON.parse(await Bun.file(file).text());
+        },
+        saveWorkflowDefinition,
+        updateProject: async (projectId, patch) => {
+          try {
+            await projectSvc.update(projectId, patch);
+          } catch (err) {
+            throw new ProposalNotApplicable(err instanceof Error ? err.message : String(err));
+          }
+        },
       },
-      createProject: async ({ name, repoUrl, defaultBranch, attachTo }) => {
-        const created = await projectSvc.createProject({
-          name,
-          repoUrl,
-          ...(defaultBranch !== undefined ? { defaultBranch } : {}),
-        });
-        for (const agentId of attachTo) {
-          const agent = await agentSvc.getById(agentId).catch(() => null);
-          if (!agent) continue;
-          const current = agent.config.runtime_config.projects;
-          if (current.includes(created.projectId)) continue;
-          await agentSvc.update(agentId, { projects: [...current, created.projectId] });
-        }
-        return created.projectId;
+      {
+        onResolved: async ({ proposal, decision, summary }) => {
+          if (!proposal.conversationId) return;
+          const label = decision === "adopted" ? "已采纳提案" : "已忽略提案";
+          await convSvc
+            .postMessage({
+              conversationId: proposal.conversationId,
+              senderMemberId: "user",
+              trigger: false,
+              content: `【${label}】${summary}`,
+            })
+            .catch(() => {});
+        },
       },
-      readWorkflowDefinition: async (workflowId) => {
-        if (!/^[A-Za-z0-9._-]+$/.test(workflowId)) return null;
-        const file = join(config.dataDir, "workflows", `${workflowId}.workflow.json`);
-        if (!existsSync(file)) return null;
-        return JSON.parse(await Bun.file(file).text());
-      },
-      saveWorkflowDefinition,
-      updateProject: async (projectId, patch) => {
-        try {
-          await projectSvc.update(projectId, patch);
-        } catch (err) {
-          throw new ProposalNotApplicable(err instanceof Error ? err.message : String(err));
-        }
-      },
-    }),
+    ),
     auth: authRoutes(passwordSvc),
     providers: providerRoutes(providerSvc, { onChange: refreshOmaProviderEnv }),
     harnesses: harnessRoutes(harnessCatalog),

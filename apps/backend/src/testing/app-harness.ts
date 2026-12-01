@@ -20,11 +20,14 @@ const modelsYml = `providers:
         maxTokens: 8192
 `;
 
+import type { ProposalService } from "../features/proposal/index.js";
+
 /** Minimal shape the route tests rely on (in-process Elysia handle). */
 export interface TestApp {
   app: { handle(request: Request): Promise<Response> };
   /** Temp dir doubles as dataDir and workspaceRoot. */
   dataDir: string;
+  proposalSvc: ProposalService;
   dispose(): Promise<void>;
 }
 
@@ -83,6 +86,7 @@ export async function setupTestApp(opts?: {
   return {
     app: createApp(TOKEN, installed.featureSet),
     dataDir: dir,
+    proposalSvc: installed.proposalSvc,
     dispose: async () => {
       await installed.dispose();
       await services.mcpClientManager.disconnectAll();

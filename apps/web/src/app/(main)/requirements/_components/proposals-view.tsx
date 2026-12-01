@@ -34,7 +34,7 @@ import { t } from "@/lib/i18n";
 function reviewNote(kind: PendingProposal["kind"]): string {
   if (kind === "agent_config") {
     return t(
-      "Adopting from here would write the agent at once. Review the suggestion in the agent editor; applying it there only fills the form.",
+      "Click Adopt to apply directly (creates a new member or updates config and SOUL.md), or open in the agent editor to customize first.",
     );
   }
   if (kind === "workflow_definition") {

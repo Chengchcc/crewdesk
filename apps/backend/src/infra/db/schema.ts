@@ -783,12 +783,20 @@ export const proposal = sqliteTable(
     targetId: text().notNull(),
     payload: text().notNull(),
     status: text().notNull(),
+    /** Optional source conversation where the agent filed this proposal, so the
+     *  originating chat can render inline preview/adopt cards and feed the
+     *  human's decision back into the agent's context. */
+    conversationId: text("conversation_id"),
+    /** Short server-recorded summary of what adoption created/updated (or why
+     *  it was discarded), surfaced in the UI and next-turn agent context. */
+    resolutionSummary: text("resolution_summary"),
     createdAt: integer({ mode: "number" }).notNull(),
     resolvedAt: integer({ mode: "number" }),
   },
   (table) => [
     index("idx_proposal_pending").on(table.kind, table.targetId, table.status),
     index("idx_proposal_status_created").on(table.status, table.createdAt),
+    index("idx_proposal_conv").on(table.conversationId, table.createdAt),
   ],
 );
 

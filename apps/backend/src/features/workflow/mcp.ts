@@ -51,7 +51,12 @@ export interface WorkflowMcpServerOptions {
   /** Record the same proposal where the editor can read it later (ADR 0040): a proposal that
    *  arrives while the editor is closed used to be lost. */
   readonly proposals?: {
-    propose(kind: ProposalKind, targetId: string, payload: unknown): unknown;
+    propose(
+      kind: ProposalKind,
+      targetId: string,
+      payload: unknown,
+      opts?: { conversationId?: string | null },
+    ): unknown;
   };
 }
 
@@ -75,10 +80,18 @@ function safePath(workflowDir: string, workflowId: string): string {
 export function callWorkflowTool(
   deps: {
     workflowDir: string;
-    proposals?: { propose(kind: ProposalKind, targetId: string, payload: unknown): unknown };
+    proposals?: {
+      propose(
+        kind: ProposalKind,
+        targetId: string,
+        payload: unknown,
+        opts?: { conversationId?: string | null },
+      ): unknown;
+    };
   },
   name: string,
   args: Record<string, unknown>,
+  conversationId?: string | null,
 ): string {
   const workflowId = typeof args.workflowId === "string" ? args.workflowId : "";
   if (name === "workflow_read") {
@@ -94,11 +107,15 @@ export function callWorkflowTool(
     // on Save must be a failed tool call, not a silent no-op the model only
     // discovers a round trip later.
     parseWorkflow(args.definition);
-    // NO file write. The agent's proposed DSL is pushed to the editor over the
-    // definition SSE; the editor shows it as an unsaved edit and the user
-    // commits it with (Ctrl/Cmd)S. The live file is never touched until then.
-    deps.proposals?.propose("workflow_definition", workflowId, args.definition);
-    return `proposed update for ${workflowId} (${randomUUID().slice(0, 8)}) — NOT saved: the editor holds it as an unsaved change and the user applies it with Ctrl/Cmd+S`;
+    // NO file write. The agent's proposed DSL is shown inline in this
+    // conversation for 1-click approval and also held by the workflow editor.
+    deps.proposals?.propose(
+      "workflow_definition",
+      workflowId,
+      args.definition,
+      conversationId ? { conversationId } : undefined,
+    );
+    return `proposed update for ${workflowId} (${randomUUID().slice(0, 8)}) — NOT saved: shown as an inline proposal card in this conversation for 1-click approval (or apply with Ctrl/Cmd+S in the workflow editor)`;
   }
   throw new Error(`unknown tool: ${name}`);
 }
@@ -111,7 +128,7 @@ export async function createWorkflowMcpServer(
   const port = opts.port ?? 0;
   mkdirSync(workflowDir, { recursive: true });
 
-  const makeServer = (): Server => {
+  const makeServer = (conversationId: string | null): Server => {
     const s = new Server({ name: "workflow", version: "1.0.0" }, { capabilities: { tools: {} } });
     s.setRequestHandler(ListToolsRequestSchema, async () => ({
       tools: [
@@ -128,7 +145,7 @@ export async function createWorkflowMcpServer(
         {
           name: "workflow_write",
           description:
-            "Propose a full replacement definition for a workflow (validated by parseWorkflow). NOT persisted: the editor holds it as an unsaved change and the user applies it with Ctrl/Cmd+S.",
+            "Propose a full replacement definition for a workflow (validated by parseWorkflow). NOT persisted until the user clicks Approve on the inline proposal card in this conversation (or saves in the workflow editor).",
           inputSchema: {
             type: "object",
             properties: {
@@ -144,7 +161,12 @@ export async function createWorkflowMcpServer(
     s.setRequestHandler(CallToolRequestSchema, async (req) => {
       const args = (req.params.arguments ?? {}) as Record<string, unknown>;
       try {
-        const text = callWorkflowTool({ workflowDir, proposals }, req.params.name, args);
+        const text = callWorkflowTool(
+          { workflowDir, proposals },
+          req.params.name,
+          args,
+          conversationId,
+        );
         return { content: [{ type: "text", text }] };
       } catch (err) {
         return {
@@ -175,7 +197,7 @@ export async function createWorkflowMcpServer(
     const url = req.url ?? "";
     if (req.method === "GET" && url === "/sse") {
       const transport = new SSEServerTransport("/messages", res);
-      const sessionServer = makeServer();
+      const sessionServer = makeServer(caller?.conversationId ?? null);
       sessions.set(transport.sessionId, {
         transport,
         server: sessionServer,

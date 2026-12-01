@@ -140,6 +140,7 @@ export interface EvalServiceDeps {
     /** File a durable `agent_config` proposal for a verified winning Auto-Tune candidate. */
     readonly proposeWinningAgentConfig?: (input: {
       agentId: string;
+      conversationId?: string;
       modelOverride?: string;
       reasoningEffort?: "none" | "low" | "high" | "max";
       promptOverride?: string;
@@ -1323,6 +1324,7 @@ export function createEvalService(deps: EvalServiceDeps) {
 
       const created = await deps.autoTuneHooks.proposeWinningAgentConfig({
         agentId: cmp.agentId,
+        conversationId,
         modelOverride: cmp.knobs.modelOverride,
         reasoningEffort: cmp.knobs.reasoningEffort,
         promptOverride: mergedSoul,

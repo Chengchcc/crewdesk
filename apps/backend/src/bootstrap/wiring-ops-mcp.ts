@@ -222,7 +222,11 @@ export function wireOpsAndMcp(deps: OpsAndMcpWiringDeps) {
               transport: "sse" as const,
               url: sseUrlEndpoint(config.productToolsMcpUrl),
               bearerTokenEnv: "PRODUCT_TOOLS_RUN_TOKEN",
-              timeoutMs: config.askTimeoutMs + 60_000,
+              // Max safe 32-bit timer (~24.8 days) when askTimeoutMs is 0 (indefinite wait).
+              timeoutMs:
+                config.askTimeoutMs > 0
+                  ? Math.min(config.askTimeoutMs + 60_000, 2_147_483_647)
+                  : 2_147_483_647,
             },
           ]
         : []),

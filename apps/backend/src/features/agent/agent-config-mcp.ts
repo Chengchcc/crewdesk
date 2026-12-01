@@ -124,6 +124,10 @@ export interface AgentProxyCreateInput {
   model?: string;
   reasoningEffort?: "none" | "low" | "high" | "max";
   permissionMode?: "ask" | "auto" | "deny" | "yolo";
+  description?: string;
+  role?: "front" | "worker";
+  soul?: string;
+  skills?: Array<{ id: string; description?: string }>;
 }
 
 export interface AgentCreateBudget {
@@ -170,7 +174,12 @@ export interface AgentConfigMcpDeps {
    *  while the edit page is closed used to be lost, and the tool's own answer sends the user to
    *  that page. */
   readonly proposals?: {
-    propose(kind: ProposalKind, targetId: string, payload: unknown): unknown;
+    propose(
+      kind: ProposalKind,
+      targetId: string,
+      payload: unknown,
+      opts?: { conversationId?: string | null },
+    ): unknown;
   };
 }
 
@@ -220,12 +229,39 @@ export function readAgentCreateInput(args: Record<string, unknown>): AgentProxyC
   if (str(args.permissionMode) && !permissionMode) {
     throw new Error(`permissionMode must be one of ${MODES.join(", ")}`);
   }
+  const description = str(args.description);
+  const ROLES = ["front", "worker"] as const;
+  const role = ROLES.find((r) => r === str(args.role));
+  if (str(args.role) && !role) {
+    throw new Error(`role must be one of ${ROLES.join(", ")}`);
+  }
+  const soul = str(args.soul);
+  let skills: Array<{ id: string; description?: string }> | undefined;
+  if (Array.isArray(args.skills)) {
+    const parsed = args.skills
+      .map((entry) => {
+        if (typeof entry === "string" && entry.trim() !== "") return { id: entry.trim() };
+        if (typeof entry === "object" && entry !== null) {
+          const id = str((entry as { id?: unknown }).id);
+          if (!id) return null;
+          const desc = str((entry as { description?: unknown }).description);
+          return desc ? { id, description: desc } : { id };
+        }
+        return null;
+      })
+      .filter((item): item is { id: string; description?: string } => item !== null);
+    if (parsed.length > 0) skills = parsed;
+  }
   return {
     name,
     harness,
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(permissionMode ? { permissionMode } : {}),
+    ...(description ? { description } : {}),
+    ...(role ? { role } : {}),
+    ...(soul ? { soul } : {}),
+    ...(skills ? { skills } : {}),
   };
 }
 
@@ -236,25 +272,33 @@ export async function callAgentConfigTool(
   deps: AgentConfigMcpDeps,
   name: string,
   args: Record<string, unknown>,
+  conversationId?: string | null,
 ): Promise<string> {
   if (name === "agent_create") {
     const input = readAgentCreateInput(args);
     deps.reserveCreate();
     // The operator's decision (2026-11-24): an agent never creates a member.
-    // It proposes one and a person presses Create — the same shape as
-    // agent_write, so the create page shows a filled form instead of a new row
-    // appearing behind the human's back. Direct creation stays on the HTTP
-    // route, where a person is at the keyboard.
+    // It proposes one and a person approves it — directly from the inline
+    // proposal card in this conversation or from /team/new/edit.
     const proposed = {
       name: input.name,
       harness: input.harness,
       ...(input.model ? { model: input.model } : {}),
       ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+      ...(input.description ? { description: input.description } : {}),
+      ...(input.role ? { role: input.role } : {}),
+      ...(input.soul ? { soul: input.soul } : {}),
+      ...(input.skills ? { skills: input.skills } : {}),
     };
-    deps.proposals?.propose("agent_config", AGENT_DRAFT_ID, proposed);
+    deps.proposals?.propose(
+      "agent_config",
+      AGENT_DRAFT_ID,
+      proposed,
+      conversationId ? { conversationId } : undefined,
+    );
     const id8 = randomUUID().slice(0, 8);
-    return `proposed a new member "${input.name}" (${id8}) — NOT created: open /team/new/edit, review the filled form and press Create`;
+    return `proposed a new member "${input.name}" (${id8}) — NOT created: shown as an inline proposal card in this conversation for 1-click approval (or open /team/new/edit to customize before creating)`;
   }
   const agentId = typeof args.agentId === "string" ? args.agentId : "";
   if (!agentId) throw new Error("agentId required");
@@ -284,14 +328,18 @@ export async function callAgentConfigTool(
       args.config as Record<string, unknown>,
       currentConfig,
     );
-    // NO file write. The proposed config is pushed to the edit page (or the
-    // create page's form for the draft id) over the agent-config SSE; the
-    // form shows it as an unsaved edit and the user commits it with Save.
-    deps.proposals?.propose("agent_config", agentId, sanitizedConfig);
+    // NO file write. The proposed config is shown inline in this conversation
+    // for 1-click approval and also loaded by the member edit/create page.
+    deps.proposals?.propose(
+      "agent_config",
+      agentId,
+      sanitizedConfig,
+      conversationId ? { conversationId } : undefined,
+    );
     const id8 = randomUUID().slice(0, 8);
     return isDraft
-      ? `proposed a new-agent config (${id8}) — NOT created: the create page (/team/new/edit) filled its form, and the user commits it with Create`
-      : `proposed update for ${agentId} (${id8}) — NOT saved: open /team/${agentId}/edit, review the unsaved change and Save to apply`;
+      ? `proposed a new-agent config (${id8}) — NOT created: shown as an inline proposal card in this conversation for 1-click approval (or open /team/new/edit to customize before creating)`
+      : `proposed update for ${agentId} (${id8}) — NOT saved: shown as an inline proposal card in this conversation for 1-click approval (or open /team/${agentId}/edit to review and Save)`;
   }
   throw new Error(`unknown tool: ${name}`);
 }
@@ -310,7 +358,7 @@ export async function createAgentConfigMcpServer(
   const host = opts.host ?? "127.0.0.1";
   const port = opts.port ?? 0;
 
-  const makeServer = (): Server => {
+  const makeServer = (conversationId: string | null): Server => {
     const s = new Server(
       { name: "agent-config", version: "1.0.0" },
       { capabilities: { tools: {} } },
@@ -320,7 +368,7 @@ export async function createAgentConfigMcpServer(
         {
           name: "agent_create",
           description:
-            'Propose a NEW member (a teammate): nothing is created. The create page (/team/new/edit) is filled from your proposal and the user presses Create — a member is a configuration change, so it needs their click. Pass a display name, the harness to run it on, and optionally its model (take your own from the Workspace system reminder if the user has no preference). Say "proposed", never "created".',
+            'Propose a NEW member (a teammate): nothing is created yet. An inline proposal card appears directly in this conversation so the user can preview all fields (including description and SOUL.md) and approve with 1 click (or open /team/new/edit to customize). Pass a display name, the harness to run it on, and optionally model, role, description, skills, and soul. Say "proposed", never "created".',
           inputSchema: {
             type: "object",
             properties: {
@@ -334,6 +382,31 @@ export async function createAgentConfigMcpServer(
                 type: "string",
                 description:
                   "The model that harness runs, in that harness's own vocabulary; omit for its default.",
+              },
+              role: {
+                type: "string",
+                enum: ["worker", "front"],
+                description: "Member role: worker (specialist) or front (front-desk PA).",
+              },
+              description: {
+                type: "string",
+                description: "Short capability summary shown on the team roster.",
+              },
+              soul: {
+                type: "string",
+                description: "Optional initial SOUL.md persona and guidelines for this member.",
+              },
+              skills: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    description: { type: "string" },
+                  },
+                  required: ["id"],
+                },
+                description: "Optional capability card skill tags.",
               },
               reasoningEffort: { type: "string", enum: ["none", "low", "high", "max"] },
               permissionMode: {
@@ -358,7 +431,7 @@ export async function createAgentConfigMcpServer(
         {
           name: "agent_write",
           description:
-            'Propose a config: for an EXISTING agent by its id (the edit page /team/<id>/edit adopts it as an unsaved edit), or for a new agent with agentId "new" (the create page /team/new/edit fills its form). The user commits with Save/Create. Never writes agent.yml directly.',
+            'Propose a config update: for an EXISTING agent by its id, or for a new agent with agentId "new". An inline proposal card appears directly in this conversation for 1-click approval (and is also loaded on /team/<id>/edit). Never writes agent.yml directly.',
           inputSchema: {
             type: "object",
             properties: {
@@ -378,6 +451,7 @@ export async function createAgentConfigMcpServer(
           { readConfig, agentExists, reserveCreate, proposals },
           req.params.name,
           args,
+          conversationId,
         );
         return { content: [{ type: "text", text }] };
       } catch (err) {
@@ -409,7 +483,7 @@ export async function createAgentConfigMcpServer(
     const url = req.url ?? "";
     if (req.method === "GET" && url === "/sse") {
       const transport = new SSEServerTransport("/messages", res);
-      const sessionServer = makeServer();
+      const sessionServer = makeServer(caller?.conversationId ?? null);
       sessions.set(transport.sessionId, {
         transport,
         server: sessionServer,

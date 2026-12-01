@@ -33,11 +33,12 @@ function agentConfigLines(payload: Record<string, unknown>): string[] {
     parts.unshift(autoTune.summary.trim());
   }
   add("role", payload.role);
+  add("description", payload.description);
   add("model", runtime.model ?? payload.model);
   add("reasoning", runtime.reasoning_effort ?? payload.reasoningEffort);
-  add("permission", runtime.permission_mode);
-  add("harness", runtime.harness);
-  add("projects", runtime.projects);
+  add("permission", runtime.permission_mode ?? payload.permissionMode);
+  add("harness", runtime.harness ?? payload.harness);
+  add("projects", runtime.projects ?? payload.projects);
   add("deny paths", runtime.deny_write_paths);
   add("deny commands", runtime.deny_commands);
   return parts;

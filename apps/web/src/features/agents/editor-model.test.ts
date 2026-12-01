@@ -19,6 +19,7 @@ const ymlProposal = {
   id: "p1",
   kind: "agent_config" as const,
   targetId: "coder",
+  conversationId: null,
   createdAt: 1,
   payload: {
     name: "Coder",

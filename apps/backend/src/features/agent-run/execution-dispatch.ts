@@ -159,6 +159,7 @@ export function createExecutionDispatcher(ctx: ExecutionDispatchCtx): {
     const productToolsToken = deps.productToolsTokenRegistry.mint({
       runId,
       agentId: run.agentId,
+      conversationId: run.conversationId,
     });
     // The branch's CLI session ref is kind-scoped (`<kind>:<ref>`, ADR 0020
     // decision 6): a ref written by another backend is junk to this CLI and

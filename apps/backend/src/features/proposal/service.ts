@@ -1,23 +1,37 @@
 import {
+  type ConversationProposal,
   isProposalKind,
   type PendingProposal,
   type ProposalKind,
   type ProposalRow,
+  type ProposalStatus,
 } from "./domain.js";
 import type { ProposalPort } from "./ports.js";
 
 export interface ProposalService {
   /** Record what a tool proposed. The newest pending one wins: a page reads the latest, so an
    *  older pending row is left where it is rather than rewritten. */
-  propose(kind: ProposalKind, targetId: string, payload: unknown): PendingProposal;
+  propose(
+    kind: ProposalKind,
+    targetId: string,
+    payload: unknown,
+    opts?: { conversationId?: string | null },
+  ): PendingProposal;
   pending(kind: ProposalKind, targetId: string): PendingProposal | null;
   /** Every pending proposal (optionally one kind), newest first. */
   pendingAll(kind?: ProposalKind): PendingProposal[];
+  /** Pending and recently resolved proposals belonging to one conversation, newest first. */
+  listForConversation(conversationId: string, limit?: number): ConversationProposal[];
   /** One pending proposal by id (the decision route applies before resolving). */
   pendingById(id: string): PendingProposal | null;
   /** `payload` is the reviewed values an adoption applied; the row then holds them instead of
    *  what the tool sent. */
-  resolve(id: string, decision: "adopted" | "discarded", payload?: unknown): boolean;
+  resolve(
+    id: string,
+    decision: "adopted" | "discarded",
+    payload?: unknown,
+    resolutionSummary?: string | null,
+  ): boolean;
 }
 
 export function createProposalService(deps: {
@@ -27,17 +41,22 @@ export function createProposalService(deps: {
 }): ProposalService {
   const now = deps.now ?? (() => Date.now());
   return {
-    propose(kind, targetId, payload) {
+    propose(kind, targetId, payload, opts) {
       const createdAt = now();
       const id = deps.idGen();
+      const conversationId =
+        typeof opts?.conversationId === "string" && opts.conversationId.trim() !== ""
+          ? opts.conversationId.trim()
+          : null;
       deps.port.insert({
         id,
         kind,
         targetId,
         payload: JSON.stringify(payload ?? null),
+        conversationId,
         createdAt,
       });
-      return { id, kind, targetId, payload, createdAt };
+      return { id, kind, targetId, payload, conversationId, createdAt };
     },
 
     pendingById(id) {
@@ -60,14 +79,24 @@ export function createProposalService(deps: {
       return out;
     },
 
+    listForConversation(conversationId, limit = 50) {
+      if (!deps.port.listForConversation) return [];
+      const out: ConversationProposal[] = [];
+      for (const row of deps.port.listForConversation(conversationId, limit)) {
+        const item = toConversationProposal(row);
+        if (item !== null) out.push(item);
+      }
+      return out;
+    },
+
     pending(kind, targetId) {
       const row = deps.port.latestPending(kind, targetId);
       return row === null ? null : toProposal(row);
     },
 
-    resolve(id, decision, payload) {
+    resolve(id, decision, payload, resolutionSummary) {
       const applied = payload === undefined ? undefined : JSON.stringify(payload);
-      return deps.port.resolve(id, decision, now(), applied);
+      return deps.port.resolve(id, decision, now(), applied, resolutionSummary);
     },
   };
 }
@@ -82,5 +111,25 @@ function toProposal(row: ProposalRow): PendingProposal | null {
   } catch {
     return null;
   }
-  return { id: row.id, kind: row.kind, targetId: row.targetId, payload, createdAt: row.createdAt };
+  return {
+    id: row.id,
+    kind: row.kind,
+    targetId: row.targetId,
+    payload,
+    conversationId: row.conversationId ?? null,
+    createdAt: row.createdAt,
+  };
+}
+
+function toConversationProposal(row: ProposalRow): ConversationProposal | null {
+  const base = toProposal(row);
+  if (!base) return null;
+  const status: ProposalStatus =
+    row.status === "adopted" || row.status === "discarded" ? row.status : "pending";
+  return {
+    ...base,
+    status,
+    resolvedAt: row.resolvedAt ?? null,
+    resolutionSummary: row.resolutionSummary ?? null,
+  };
 }

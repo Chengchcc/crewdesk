@@ -16,11 +16,12 @@ describe("proposal routing", () => {
     );
   });
 
-  test("project and workflow proposals can be applied from the inbox", () => {
+  test("all four proposal kinds can be applied directly from the inbox or chat", () => {
     expect(owningEditorHref({ kind: "project_creation", targetId: "new" })).toBeNull();
     expect(owningEditorHref({ kind: "project_update", targetId: "p1" })).toBeNull();
     expect(appliesFromInbox({ kind: "project_update", targetId: "p1" })).toBeTruthy();
-    expect(appliesFromInbox({ kind: "agent_config", targetId: "a1" })).toBeFalsy();
+    expect(appliesFromInbox({ kind: "agent_config", targetId: "a1" })).toBeTruthy();
+    expect(appliesFromInbox({ kind: "agent_config", targetId: "new" })).toBeTruthy();
     expect(appliesFromInbox({ kind: "workflow_definition", targetId: "w1" })).toBeTruthy();
   });
 

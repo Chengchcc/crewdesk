@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAgentList } from "@/features/agents/hooks";
 import { useArtifacts } from "@/features/artifacts/hooks";
 import { artifactKeys } from "@/features/artifacts/query-keys";
+import { proposalKeys } from "@/features/proposals/queries";
 import type { ConversationController } from "@/hooks/useConversation";
 import type { ArtifactMeta } from "@/lib/api";
 import { api } from "@/lib/api";
@@ -25,6 +26,7 @@ import { extractText } from "@/lib/timeline";
 import type { TodoItem, TransientBubble } from "@/lib/transient-reducer";
 import { ArtifactPreviewSheet } from "./ArtifactPreviewSheet";
 import { Composer, type RecommendedSkill } from "./Composer";
+import { ConversationProposalTray } from "./ConversationProposalTray";
 import { useChatInspector } from "./chat-inspector-context";
 import { type ConversationDensity, ConversationDensityContext } from "./conversation-density";
 import { Timeline } from "./Timeline";
@@ -150,6 +152,7 @@ export function ConversationPanel({
   useEffect(() => {
     if (wasBusy.current && !busy) {
       qc.invalidateQueries({ queryKey: artifactKeys.all });
+      qc.invalidateQueries({ queryKey: proposalKeys.all });
     }
     wasBusy.current = busy;
   }, [busy, qc]);
@@ -510,6 +513,9 @@ export function ConversationPanel({
                     <div className="mt-4">
                       <TimelineTransientTrace msgCount={0} thinking="" tools={[]} />
                     </div>
+                  )}
+                  {!replayMode && (
+                    <ConversationProposalTray conversationId={conversationId} busy={busy} />
                   )}
                 </div>
               )}

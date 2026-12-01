@@ -380,21 +380,31 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
       }
     },
     proposeProject: (input) => {
-      const proposal = proposalSvc.propose("project_creation", input.name, {
-        name: input.name,
-        repoUrl: input.repoUrl,
-        ...(input.defaultBranch !== undefined ? { defaultBranch: input.defaultBranch } : {}),
-        ...(input.attachTo !== undefined ? { attachTo: [...input.attachTo] } : {}),
-        proposedBy: input.proposedBy,
-      });
+      const proposal = proposalSvc.propose(
+        "project_creation",
+        input.name,
+        {
+          name: input.name,
+          repoUrl: input.repoUrl,
+          ...(input.defaultBranch !== undefined ? { defaultBranch: input.defaultBranch } : {}),
+          ...(input.attachTo !== undefined ? { attachTo: [...input.attachTo] } : {}),
+          proposedBy: input.proposedBy,
+        },
+        input.conversationId ? { conversationId: input.conversationId } : undefined,
+      );
       return { proposalId: proposal.id };
     },
     proposeProjectUpdate: (input) => {
-      const proposal = proposalSvc.propose("project_update", input.projectId, {
-        projectId: input.projectId,
-        ...input.changes,
-        proposedBy: input.proposedBy,
-      });
+      const proposal = proposalSvc.propose(
+        "project_update",
+        input.projectId,
+        {
+          projectId: input.projectId,
+          ...input.changes,
+          proposedBy: input.proposedBy,
+        },
+        input.conversationId ? { conversationId: input.conversationId } : undefined,
+      );
       return { proposalId: proposal.id };
     },
     projects: {

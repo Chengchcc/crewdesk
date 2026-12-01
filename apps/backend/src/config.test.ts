@@ -24,7 +24,7 @@ describe("loadConfig", () => {
     expect(cfg.workflowScriptDenyReadDirs).toContain("/secret/a");
     expect(cfg.workflowScriptDenyReadDirs).toContain("/secret/b");
     expect(cfg.runTimeoutMs).toBe(30 * 60_000);
-    expect(cfg.askTimeoutMs).toBe(24 * 60 * 60_000);
+    expect(cfg.askTimeoutMs).toBe(0);
   });
 
   test("disables script nodes and local network by default", () => {

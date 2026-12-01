@@ -434,7 +434,7 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       };
     },
 
-    async save({ agentId, workflowId, definition, summary }) {
+    async save({ agentId, conversationId, workflowId, definition, summary }) {
       await assertFrontDesk(agentId, "workflow_save");
       if (!WORKFLOW_ID_RE.test(workflowId)) {
         throw new Error(`invalid workflow id: ${workflowId}`);
@@ -449,20 +449,25 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       // ADR 0084 D2: script code or enabled cron triggers require human
       // verification & approval via Proposal; pure declarative SOPs save directly.
       if (risk.requiresApproval) {
-        const proposal = proposalSvc.propose("workflow_definition", workflowId, {
-          definition: parsed,
-          requiresApprovalFor: risk.reasons,
-          scriptNodes: risk.scriptNodes,
-          cronTriggers: risk.cronTriggers,
-          proposedBy: agentId,
-          ...(summary ? { summary } : {}),
-        });
+        const proposal = proposalSvc.propose(
+          "workflow_definition",
+          workflowId,
+          {
+            definition: parsed,
+            requiresApprovalFor: risk.reasons,
+            scriptNodes: risk.scriptNodes,
+            cronTriggers: risk.cronTriggers,
+            proposedBy: agentId,
+            ...(summary ? { summary } : {}),
+          },
+          conversationId ? { conversationId } : undefined,
+        );
         return {
           status: "pending_approval",
           workflowId,
           proposalId: proposal.id,
           requiresApprovalFor: risk.reasons,
-          message: `Workflow "${workflowId}" contains ${risk.reasons.join(" + ")} changes that require human verification and approval in Web before taking effect.`,
+          message: `Workflow "${workflowId}" contains ${risk.reasons.join(" + ")} changes — shown as an inline proposal card in this conversation (and in Web → Proposals) for 1-click approval before taking effect.`,
         };
       }
       const commit = workflowStore.write(workflowId, parsed, {

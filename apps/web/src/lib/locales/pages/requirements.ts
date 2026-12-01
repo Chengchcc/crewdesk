@@ -190,4 +190,6 @@ export const requirementsZh: Record<string, string> = {
     "来自单次 Rewind 对话调优 — 建议先运行回归检查，确认不会弄坏该成员的其它用例。",
   "Run the member's eval suite with these proposed knobs before adopting.":
     "采纳前可用这套提案旋钮跑一次该成员的回归评估集。",
+  "Click Adopt to apply directly (creates a new member or updates config and SOUL.md), or open in the agent editor to customize first.":
+    "点击「采纳」即可直接生效（新建成员或更新配置与 SOUL.md），也可以先在成员编辑器中细调。",
 };

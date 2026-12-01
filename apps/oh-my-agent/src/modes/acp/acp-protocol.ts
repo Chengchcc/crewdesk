@@ -123,9 +123,20 @@ function acpMcpTimeoutMs(): number {
   return DEFAULT_ACP_MCP_TIMEOUT_MS;
 }
 
+/** Human-in-the-loop ask calls wait for a person to answer and must not be
+ *  killed by the 120s generic MCP tool timeout (observed 2026-12-01: a 126s
+ *  human reply lost to the 120s timer and caused the agent to ask again). */
+function isHumanWaitToolCall(method: string, params: Record<string, unknown>): boolean {
+  if (method !== "tools/call") return false;
+  const toolName = typeof params.name === "string" ? params.name : "";
+  return toolName === "ask_question" || toolName.endsWith("__ask_question");
+}
+
 /** One `mcp/message` round trip (RFCD envelope: serverId + logical
  *  requestId + flattened method/params). Bounded by timeout + AbortSignal
- *  so a hung product tool never wedges the loop indefinitely. */
+ *  so a hung product tool never wedges the loop indefinitely; human-wait
+ *  `ask_question` calls are exempt from the short timer and wait until
+ *  answered or aborted. */
 export async function acpMcpCall(
   client: acp.AgentContext,
   serverId: string,
@@ -147,16 +158,18 @@ export async function acpMcpCall(
     },
   } as never) as Promise<{ result?: { result?: unknown; error?: { message?: string } } }>;
 
-  const timeoutMs = acpMcpTimeoutMs();
+  const timeoutMs = isHumanWaitToolCall(method, params) ? 0 : acpMcpTimeoutMs();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   const response = await new Promise<{
     result?: { result?: unknown; error?: { message?: string } };
   }>((resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`mcp/${method} timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-    timer.unref?.();
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        reject(new Error(`mcp/${method} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      timer.unref?.();
+    }
     if (signal) {
       onAbort = () => reject(new Error(`mcp/${method} aborted`));
       signal.addEventListener("abort", onAbort, { once: true });

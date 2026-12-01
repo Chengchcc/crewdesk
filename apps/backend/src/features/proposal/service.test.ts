@@ -10,12 +10,24 @@ function memoryPort(): ProposalPort & { rows: ProposalRow[] } {
   return {
     rows,
     insert(row) {
-      rows.push({ ...row, status: "pending", resolvedAt: null });
+      rows.push({
+        ...row,
+        conversationId: row.conversationId ?? null,
+        status: "pending",
+        resolvedAt: null,
+        resolutionSummary: null,
+      });
     },
     listPending(kind) {
       return [...rows]
         .reverse()
         .filter((r) => r.status === "pending" && (kind === undefined || r.kind === kind));
+    },
+    listForConversation(conversationId, limit = 50) {
+      return [...rows]
+        .reverse()
+        .filter((r) => r.conversationId === conversationId)
+        .slice(0, limit);
     },
     latestPending(kind, targetId) {
       return (
@@ -24,12 +36,13 @@ function memoryPort(): ProposalPort & { rows: ProposalRow[] } {
           .find((r) => r.kind === kind && r.targetId === targetId && r.status === "pending") ?? null
       );
     },
-    resolve(id, status, resolvedAt, payload) {
+    resolve(id, status, resolvedAt, payload, resolutionSummary) {
       const row = rows.find((r) => r.id === id && r.status === "pending");
       if (!row) return false;
       row.status = status;
       row.resolvedAt = resolvedAt;
       if (payload !== undefined) row.payload = payload;
+      if (resolutionSummary !== undefined) row.resolutionSummary = resolutionSummary;
       return true;
     },
   };
@@ -80,10 +93,12 @@ describe("proposals", () => {
       id: "p9",
       kind: "something_else",
       targetId: "agent-1",
+      conversationId: null,
       payload: "{}",
       status: "pending",
       createdAt: 1,
       resolvedAt: null,
+      resolutionSummary: null,
     });
     expect(serviceOf(port).pending("agent_config", "agent-1")).toBeNull();
   });
@@ -94,10 +109,12 @@ describe("proposals", () => {
       id: "p8",
       kind: "agent_config",
       targetId: "agent-1",
+      conversationId: null,
       payload: "{not json",
       status: "pending",
       createdAt: 1,
       resolvedAt: null,
+      resolutionSummary: null,
     });
     expect(serviceOf(port).pending("agent_config", "agent-1")).toBeNull();
   });
@@ -116,6 +133,56 @@ describe("proposals", () => {
       expect(service.pending("agent_config", "researcher")).toBeNull();
       expect(service.pendingAll("agent_config").map((p) => p.id)).toEqual([otherTarget.id]);
       expect(service.resolve(older.id, "adopted")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("sqlite adapter links proposals to conversationId and keeps distinct new-member drafts pending", () => {
+    const db = openDb(":memory:");
+    try {
+      const port = sqliteProposalAdapter(db);
+      let n = 0;
+      const service = createProposalService({ port, idGen: () => `cp${++n}`, now: () => 3000 + n });
+      const dupArchitect = service.propose(
+        "agent_config",
+        "new",
+        { name: "Story Architect", harness: "oma" },
+        { conversationId: "conv-1" },
+      );
+      const architect = service.propose(
+        "agent_config",
+        "new",
+        { name: "Story Architect", harness: "oma", description: "v2" },
+        { conversationId: "conv-1" },
+      );
+      const writer = service.propose(
+        "agent_config",
+        "new",
+        { name: "Chapter Writer", harness: "oma" },
+        { conversationId: "conv-1" },
+      );
+      service.propose(
+        "project_creation",
+        "other-proj",
+        { name: "other-proj", repoUrl: "https://example.com/r.git" },
+        { conversationId: "conv-2" },
+      );
+
+      expect(
+        service.resolve(architect.id, "adopted", undefined, 'Created member "Story Architect"'),
+      ).toBe(true);
+
+      // Same-name duplicate draft is superseded, while the distinct second member stays pending.
+      expect(service.pendingById(dupArchitect.id)).toBeNull();
+      expect(service.pendingById(writer.id)?.id).toBe(writer.id);
+
+      const history = service.listForConversation("conv-1", 10);
+      expect(history.map((h) => [h.id, h.status, h.resolutionSummary])).toEqual([
+        [writer.id, "pending", null],
+        [architect.id, "adopted", 'Created member "Story Architect"'],
+        [dupArchitect.id, "discarded", "Superseded by adopted proposal with the same name"],
+      ]);
     } finally {
       db.close();
     }

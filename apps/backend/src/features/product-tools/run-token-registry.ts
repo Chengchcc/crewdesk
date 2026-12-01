@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 export interface RunTokenContext {
   readonly runId: string;
   readonly agentId: string;
+  readonly conversationId?: string;
   /** Retained for informational purposes only — NOT a security boundary.
    *  The lifecycle is mint-at-dispatch / revoke-at-settle (B2). */
   readonly exp?: number;

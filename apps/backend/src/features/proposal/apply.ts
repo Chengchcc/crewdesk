@@ -9,11 +9,19 @@
  *  Kinds without a server-side application are refused here rather than marked:
  *  "adopted" must never be a word the deployment cannot stand behind.
  */
-import type { ProposalKind } from "./domain.js";
+import { AGENT_DRAFT_ID } from "@chengchenccc/api-contract";
+import type { ProposalApplyResult, ProposalKind } from "./domain.js";
 
 export interface ApplyDeps {
+  /** Create a brand-new agent from an `agent_config` draft (`targetId === "new"`). */
+  createAgent?: (
+    input: Record<string, unknown>,
+    soul?: string,
+  ) => Promise<{ id: string; name: string }>;
   /** Patch an existing agent with the proposed config. Throws on validation. */
   updateAgent: (agentId: string, input: Record<string, unknown>) => Promise<void>;
+  /** Optional SOUL.md writer when an `agent_config` proposal includes `soul`. */
+  writeAgentSoul?: (agentId: string, soul: string) => Promise<void>;
   /** Register a project and attach it to the named members (one decision). */
   createProject: (input: {
     name: string;
@@ -32,9 +40,10 @@ export interface ApplyDeps {
 
 export class ProposalNotApplicable extends Error {}
 
-/** The stored payload of an `agent_config` proposal is the same shape the
- *  agent-config MCP reads out; the update API takes a flatter one. Mapping
- *  lives here so the route stays about lifecycle. */
+/** The stored payload of an `agent_config` proposal can be either the nested
+ *  `agent.yml` shape (`runtime_config`) or the flat shape (`agent_create`,
+ *  Auto-Tune, Rewind fork). Mapping both here lets 1-click adoption work
+ *  identically for every producer. */
 export function agentUpdateFromConfig(payload: Record<string, unknown>): Record<string, unknown> {
   const runtime = (payload.runtime_config ?? {}) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
@@ -45,15 +54,15 @@ export function agentUpdateFromConfig(payload: Record<string, unknown>): Record<
   put("description", payload.description);
   put("skills", payload.skills);
   put("role", payload.role);
-  put("harness", runtime.harness);
-  put("model", runtime.model);
-  put("reasoningEffort", runtime.reasoning_effort);
-  put("permissionMode", runtime.permission_mode);
+  put("harness", runtime.harness ?? payload.harness);
+  put("model", runtime.model ?? payload.model);
+  put("reasoningEffort", runtime.reasoning_effort ?? payload.reasoningEffort);
+  put("permissionMode", runtime.permission_mode ?? payload.permissionMode);
   put("denyWritePaths", runtime.deny_write_paths);
   put("allowWritePaths", runtime.allow_write_paths);
   put("denyCommands", runtime.deny_commands);
   put("maxSteps", runtime.max_steps === 0 ? undefined : runtime.max_steps);
-  put("projects", runtime.projects);
+  put("projects", runtime.projects ?? payload.projects);
   const servers = runtime.mcp_servers;
   if (Array.isArray(servers)) {
     out.mcpServers = servers.map((entry) => {
@@ -67,16 +76,59 @@ export function agentUpdateFromConfig(payload: Record<string, unknown>): Record<
   return out;
 }
 
+export function agentCreateFromConfig(payload: Record<string, unknown>): Record<string, unknown> {
+  const fields = agentUpdateFromConfig(payload);
+  const name = typeof fields.name === "string" ? fields.name.trim() : "";
+  if (name === "") {
+    throw new ProposalNotApplicable("the new-member proposal has no name");
+  }
+  return {
+    ...fields,
+    name,
+    harness: typeof fields.harness === "string" && fields.harness.trim() ? fields.harness : "oma",
+  };
+}
+
 export async function applyProposal(input: {
   kind: ProposalKind;
   targetId: string;
   payload: unknown;
   deps: ApplyDeps;
-}): Promise<void> {
+}): Promise<ProposalApplyResult> {
   const payload = (input.payload ?? {}) as Record<string, unknown>;
   if (input.kind === "agent_config") {
-    await input.deps.updateAgent(input.targetId, agentUpdateFromConfig(payload));
-    return;
+    const soul = typeof payload.soul === "string" && payload.soul.trim() ? payload.soul : undefined;
+    if (input.targetId === AGENT_DRAFT_ID) {
+      if (!input.deps.createAgent) {
+        throw new ProposalNotApplicable(
+          "creating a new member directly from a proposal is not enabled here",
+        );
+      }
+      const created = await input.deps.createAgent(agentCreateFromConfig(payload), soul);
+      return {
+        action: "created",
+        resourceKind: "agent",
+        resourceId: created.id,
+        label: created.name,
+      };
+    }
+    const patch = agentUpdateFromConfig(payload);
+    if (Object.keys(patch).length > 0) {
+      await input.deps.updateAgent(input.targetId, patch);
+    }
+    if (soul !== undefined && input.deps.writeAgentSoul) {
+      await input.deps.writeAgentSoul(input.targetId, soul);
+    }
+    const label =
+      typeof payload.name === "string" && payload.name.trim()
+        ? payload.name.trim()
+        : input.targetId;
+    return {
+      action: "updated",
+      resourceKind: "agent",
+      resourceId: input.targetId,
+      label,
+    };
   }
   if (input.kind === "project_creation") {
     const name = typeof payload.name === "string" ? payload.name : "";
@@ -89,20 +141,31 @@ export async function applyProposal(input: {
       : [];
     const defaultBranch =
       typeof payload.defaultBranch === "string" ? payload.defaultBranch : undefined;
-    await input.deps.createProject({
+    const projectId = await input.deps.createProject({
       name,
       repoUrl,
       attachTo,
       ...(defaultBranch !== undefined ? { defaultBranch } : {}),
     });
-    return;
+    return {
+      action: "created",
+      resourceKind: "project",
+      resourceId: projectId,
+      label: name,
+    };
   }
   if (input.kind === "project_update") {
     if (!input.deps.updateProject) {
       throw new ProposalNotApplicable("project changes cannot be applied here");
     }
-    await input.deps.updateProject(input.targetId, projectPatchFrom(payload));
-    return;
+    const patch = projectPatchFrom(payload);
+    await input.deps.updateProject(input.targetId, patch);
+    return {
+      action: "updated",
+      resourceKind: "project",
+      resourceId: input.targetId,
+      label: patch.name ?? input.targetId,
+    };
   }
   // workflow_definition (ADR 0084 D2): unwrap envelope `{ definition, ... }` or
   // accept bare WorkflowDefinition. When saveWorkflowDefinition is wired, adopting
@@ -115,7 +178,12 @@ export async function applyProposal(input: {
   if (input.deps.saveWorkflowDefinition) {
     try {
       await input.deps.saveWorkflowDefinition(input.targetId, definition);
-      return;
+      return {
+        action: "saved",
+        resourceKind: "workflow",
+        resourceId: input.targetId,
+        label: input.targetId,
+      };
     } catch (err) {
       throw new ProposalNotApplicable(err instanceof Error ? err.message : String(err));
     }
@@ -129,6 +197,12 @@ export async function applyProposal(input: {
       "the saved definition is not this proposal; save it in the workflow editor first, or discard the proposal",
     );
   }
+  return {
+    action: "saved",
+    resourceKind: "workflow",
+    resourceId: input.targetId,
+    label: input.targetId,
+  };
 }
 
 /** Whether two JSON values are the same document, whatever the key order. */

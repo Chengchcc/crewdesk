@@ -56,6 +56,90 @@ describe("adoption applies the payload", () => {
     expect(seen[0]?.[1].model).toBe("m");
   });
 
+  test("agent_config with targetId new creates a new member with optional SOUL.md", async () => {
+    const created: Array<[Record<string, unknown>, string | undefined]> = [];
+    const res = await applyProposal({
+      kind: "agent_config",
+      targetId: "new",
+      payload: {
+        name: "Story Architect",
+        harness: "oma",
+        role: "worker",
+        description: "Plans novel arcs",
+        soul: "# Story Architect\nDesign gripping sci-fi plots.",
+      },
+      deps: {
+        createAgent: async (input, soul) => {
+          created.push([input, soul]);
+          return { id: "story-arch-1", name: String(input.name) };
+        },
+        updateAgent: async () => {},
+        createProject: async () => "p",
+      },
+    });
+    expect(created).toHaveLength(1);
+    expect(created[0]?.[0]).toMatchObject({
+      name: "Story Architect",
+      harness: "oma",
+      role: "worker",
+      description: "Plans novel arcs",
+    });
+    expect(created[0]?.[1]).toContain("Story Architect");
+    expect(res).toEqual({
+      action: "created",
+      resourceKind: "agent",
+      resourceId: "story-arch-1",
+      label: "Story Architect",
+    });
+  });
+
+  test("agent_config with targetId new refuses when createAgent is absent or name is blank", async () => {
+    await expect(
+      applyProposal({
+        kind: "agent_config",
+        targetId: "new",
+        payload: { name: "Story Architect", harness: "oma" },
+        deps: { updateAgent: async () => {}, createProject: async () => "p" },
+      }),
+    ).rejects.toBeInstanceOf(ProposalNotApplicable);
+
+    await expect(
+      applyProposal({
+        kind: "agent_config",
+        targetId: "new",
+        payload: { name: "   ", harness: "oma" },
+        deps: {
+          createAgent: async () => ({ id: "x", name: "x" }),
+          updateAgent: async () => {},
+          createProject: async () => "p",
+        },
+      }),
+    ).rejects.toBeInstanceOf(ProposalNotApplicable);
+  });
+
+  test("agent_config updating existing agent writes SOUL.md when provided", async () => {
+    const souls: Array<[string, string]> = [];
+    const res = await applyProposal({
+      kind: "agent_config",
+      targetId: "a1",
+      payload: { name: "Coder", model: "openai/gpt-5", soul: "# Updated soul" },
+      deps: {
+        updateAgent: async () => {},
+        writeAgentSoul: async (id, soul) => {
+          souls.push([id, soul]);
+        },
+        createProject: async () => "p",
+      },
+    });
+    expect(souls).toEqual([["a1", "# Updated soul"]]);
+    expect(res).toEqual({
+      action: "updated",
+      resourceKind: "agent",
+      resourceId: "a1",
+      label: "Coder",
+    });
+  });
+
   test("a kind the deployment cannot apply is refused, not marked", async () => {
     await expect(
       applyProposal({

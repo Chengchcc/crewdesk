@@ -18,7 +18,23 @@ export interface PendingProposal {
   /** What was proposed, as the tool sent it. Unknown out here on purpose: a page renders what it
    *  recognises, exactly as it does for a saved config or definition. */
   payload: unknown;
+  conversationId: string | null;
   createdAt: number;
+}
+
+/** A proposal surfaced in its originating conversation (pending or already decided). */
+export interface ConversationProposal extends PendingProposal {
+  status: ProposalStatus;
+  resolvedAt: number | null;
+  resolutionSummary: string | null;
+}
+
+/** Concrete server-side side effect returned by `applyProposal` on adoption. */
+export interface ProposalApplyResult {
+  readonly action: "created" | "updated" | "saved";
+  readonly resourceKind: "agent" | "project" | "workflow";
+  readonly resourceId: string;
+  readonly label: string;
 }
 
 /** The stored shape: the payload is JSON text until the service parses it. */
@@ -28,6 +44,8 @@ export interface ProposalRow {
   targetId: string;
   payload: string;
   status: string;
+  conversationId: string | null;
+  resolutionSummary: string | null;
   createdAt: number;
   resolvedAt: number | null;
 }

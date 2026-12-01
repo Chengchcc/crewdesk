@@ -277,6 +277,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     skillPackPort,
     convPort,
     projectSvc,
+    proposalSvc,
     opsStore: services.opsStore,
     ulid,
   });

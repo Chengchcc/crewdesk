@@ -2,14 +2,59 @@ import { Elysia, t } from "elysia";
 import { DomainError } from "../../infra/domain-errors.js";
 import { parseBoundedLimit } from "../../infra/http-utils.js";
 import { type ApplyDeps, applyProposal, ProposalNotApplicable, reviewedPayload } from "./apply.js";
-import { isProposalKind } from "./domain.js";
+import { isProposalKind, type PendingProposal, type ProposalApplyResult } from "./domain.js";
 import type { ProposalService } from "./service.js";
+
+export interface ProposalRouteHooks {
+  /** Called best-effort after a proposal is adopted or discarded so its
+   *  originating conversation can record the decision into the ledger. */
+  onResolved?: (info: {
+    proposal: PendingProposal;
+    decision: "adopted" | "discarded";
+    result: ProposalApplyResult | null;
+    summary: string;
+  }) => Promise<void> | void;
+}
+
+function summarizeDecision(
+  proposal: PendingProposal,
+  decision: "adopted" | "discarded",
+  result: ProposalApplyResult | null,
+): string {
+  const payload =
+    proposal.payload && typeof proposal.payload === "object"
+      ? (proposal.payload as Record<string, unknown>)
+      : {};
+  const fallbackName =
+    typeof payload.name === "string" && payload.name.trim() !== ""
+      ? payload.name.trim()
+      : proposal.targetId;
+  if (decision === "discarded") {
+    return `Discarded ${proposal.kind} "${fallbackName}"`;
+  }
+  if (result) {
+    const noun =
+      result.resourceKind === "agent"
+        ? "member"
+        : result.resourceKind === "project"
+          ? "project"
+          : "workflow";
+    const verb =
+      result.action === "created" ? "Created" : result.action === "updated" ? "Updated" : "Saved";
+    return `${verb} ${noun} "${result.label}" (id: ${result.resourceId})`;
+  }
+  return `Adopted ${proposal.kind} "${fallbackName}"`;
+}
 
 /** The two edges a page needs: read the pending proposal for a target, and say what it did with
  *  it. The decision has its own first segment instead of living under `proposals/:id`: two paths
  *  that differ only in a second parameter collapse into one route in a typed client, and the
  *  decision travels in the body anyway. */
-export function proposalRoutes(service: ProposalService, apply?: ApplyDeps) {
+export function proposalRoutes(
+  service: ProposalService,
+  apply?: ApplyDeps,
+  hooks?: ProposalRouteHooks,
+) {
   // Single-flight guard per proposal id so two concurrent adopt clicks cannot
   // both execute side effects (e.g. creating a project twice) before resolve().
   const inFlight = new Set<string>();
@@ -30,6 +75,9 @@ export function proposalRoutes(service: ProposalService, apply?: ApplyDeps) {
         }),
       },
     )
+    .get("/api/conversations/:id/proposals", ({ params: { id } }) => ({
+      proposals: service.listForConversation(id, 50),
+    }))
     .get("/api/proposals/:kind/:targetId", ({ params, set }) => {
       if (!isProposalKind(params.kind)) {
         set.status = 400;
@@ -63,9 +111,10 @@ export function proposalRoutes(service: ProposalService, apply?: ApplyDeps) {
           // A page that let the human review the suggestion in a form sends what they saved:
           // that is what gets applied, and what the row records from then on.
           const applied = reviewedPayload(pending.kind, pending.payload, body.payload);
+          let result: ProposalApplyResult | null = null;
           if (decision === "adopted" && apply !== undefined) {
             try {
-              await applyProposal({
+              result = await applyProposal({
                 kind: pending.kind,
                 targetId: pending.targetId,
                 payload: applied,
@@ -85,12 +134,20 @@ export function proposalRoutes(service: ProposalService, apply?: ApplyDeps) {
               return { error: "Failed to apply proposal" };
             }
           }
+          const summary = summarizeDecision(pending, decision, result);
           const recorded = decision === "adopted" ? applied : undefined;
-          if (!service.resolve(params.id, decision, recorded)) {
+          if (!service.resolve(params.id, decision, recorded, summary)) {
             set.status = 409;
             return { error: "this proposal is no longer pending" };
           }
-          return { ok: true };
+          if (hooks?.onResolved) {
+            try {
+              await hooks.onResolved({ proposal: pending, decision, result, summary });
+            } catch (err) {
+              console.error(`[proposal] onResolved hook failed for ${params.id}:`, err);
+            }
+          }
+          return { ok: true, result, summary };
         } finally {
           inFlight.delete(params.id);
         }

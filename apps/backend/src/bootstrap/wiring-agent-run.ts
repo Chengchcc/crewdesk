@@ -57,6 +57,7 @@ import {
 import type { RunTokenRegistry } from "../features/product-tools/run-token-registry.js";
 import type { ProjectService } from "../features/project/index.js";
 import type { WorkspaceLockRegistry } from "../features/project/workspace-lock.js";
+import type { ProposalService } from "../features/proposal/index.js";
 import type { createMemoryRecall } from "../features/recall/memory-recall.js";
 import type { RequirementService } from "../features/requirement/index.js";
 import type { RuntimeOpsStore } from "../features/runtime-ops/index.js";
@@ -114,6 +115,7 @@ export interface AgentRunServiceWiringDeps {
   skillPackPort: SkillPackPort;
   convPort: ConversationPort;
   projectSvc: ProjectService;
+  proposalSvc?: ProposalService;
   opsStore: RuntimeOpsStore;
   ulid: () => string;
 }
@@ -131,6 +133,7 @@ export function wireAgentRunService(deps: AgentRunServiceWiringDeps): AgentRunSe
     skillPackPort,
     convPort,
     projectSvc,
+    proposalSvc,
     opsStore,
     ulid,
   } = deps;
@@ -206,7 +209,39 @@ export function wireAgentRunService(deps: AgentRunServiceWiringDeps): AgentRunSe
         roomProject === null
           ? ""
           : `\n\nThis room is about the project "${roomProject.name}". A request here is about that project unless the person says otherwise — do not ask which project.`;
-      const withRoom = `${withInterrupted}${roomLine}`.trim();
+      let proposalBlock = "";
+      if (proposalSvc) {
+        try {
+          const convProposals = proposalSvc.listForConversation(conversationId, 10);
+          if (convProposals.length > 0) {
+            const lines = convProposals.map((p) => {
+              const payload =
+                p.payload && typeof p.payload === "object"
+                  ? (p.payload as Record<string, unknown>)
+                  : {};
+              const title =
+                typeof payload.name === "string" && payload.name.trim() !== ""
+                  ? payload.name.trim()
+                  : p.targetId;
+              const detail =
+                p.status === "pending"
+                  ? "awaiting user click on the inline proposal card in this conversation"
+                  : (p.resolutionSummary ?? p.status);
+              return `- [${p.status}] ${p.kind} "${title}" (proposalId=${p.id}): ${detail}`;
+            });
+            proposalBlock = [
+              "",
+              "",
+              "## Proposals in This Conversation (live status)",
+              "Proposals created in this conversation are rendered as interactive inline cards for the user. Treat the statuses below as ground truth — do NOT re-submit a proposal that is already pending or adopted, and if the user replies in text saying they approve without clicking the card, remind them to click the Approve button on the inline card.",
+              ...lines,
+            ].join("\n");
+          }
+        } catch {
+          /* proposal status lookup never blocks a run */
+        }
+      }
+      const withRoom = `${withInterrupted}${roomLine}${proposalBlock}`.trim();
       const result: {
         systemPrompt?: string;
         skillRoots?: readonly string[];

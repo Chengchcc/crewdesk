@@ -20,6 +20,9 @@ export type ProposalKindName =
   | "project_creation"
   | "project_update";
 export type PendingProposalRow = NonNullable<ApiReturn<typeof api.getPendingProposal>["proposal"]>;
+export type ConversationProposalRow = ApiReturn<
+  typeof api.listConversationProposals
+>["proposals"][number];
 
 export type ProjectRow = ApiReturn<typeof api.listProjects>["projects"][number];
 export type CodingTerminalRow = ApiReturn<typeof api.listCodingTerminals>["terminals"][number];
@@ -818,6 +821,9 @@ export const api = {
   /** Every still-pending proposal (ADR 0040 inbox), optionally of one kind. */
   listPendingProposals: (kind?: ProposalKindName) =>
     unwrap(client.api.proposals.pending.get({ query: kind === undefined ? undefined : { kind } })),
+  /** Every proposal (pending + resolved) originated from one conversation. */
+  listConversationProposals: (conversationId: string) =>
+    unwrap(client.api.conversations({ id: conversationId }).proposals.get()),
   /** The pending proposal for a target (ADR 0040: an MCP tool proposes, a page adopts), or null
    *  when nothing is waiting. */
   getPendingProposal: (kind: ProposalKindName, targetId: string) =>

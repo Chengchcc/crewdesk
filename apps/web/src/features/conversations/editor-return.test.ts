@@ -6,6 +6,7 @@ const wfProposal: PendingProposalRow = {
   id: "prop-wf",
   kind: "workflow_definition",
   targetId: "artifact-gc",
+  conversationId: null,
   payload: { meta: { name: "Weekly artifact GC" } },
   createdAt: 200,
 };
@@ -14,6 +15,7 @@ const memberProposal: PendingProposalRow = {
   id: "prop-member",
   kind: "agent_config",
   targetId: "new",
+  conversationId: null,
   payload: { name: "UX Designer" },
   createdAt: 150,
 };

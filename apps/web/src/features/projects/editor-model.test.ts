@@ -17,7 +17,14 @@ const form = {
 };
 
 function proposal(id: string, payload: unknown): PendingProposalRow {
-  return { id, kind: "project_update", targetId: "p1", payload, createdAt: 1 };
+  return {
+    id,
+    kind: "project_update",
+    targetId: "p1",
+    conversationId: null,
+    payload,
+    createdAt: 1,
+  };
 }
 
 describe("project editor model", () => {

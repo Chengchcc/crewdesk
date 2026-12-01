@@ -133,6 +133,7 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
       ? {
           proposeWinningAgentConfig: async ({
             agentId,
+            conversationId,
             modelOverride,
             reasoningEffort,
             promptOverride,
@@ -152,7 +153,12 @@ export function wireEvals(deps: EvalsWiringDeps): { evalSvc: EvalService } {
                 ...comparison,
               },
             };
-            const created = proposalSvc.propose("agent_config", agentId, proposedPayload);
+            const created = proposalSvc.propose(
+              "agent_config",
+              agentId,
+              proposedPayload,
+              conversationId ? { conversationId } : undefined,
+            );
             return { proposalId: created.id };
           },
         }

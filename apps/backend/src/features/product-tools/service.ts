@@ -230,6 +230,7 @@ export interface ProductToolsServiceDeps {
      *  holding the copy is a project nobody can work in. */
     attachTo?: readonly string[];
     proposedBy: string;
+    conversationId?: string;
   }) => { proposalId: string };
   /** Metadata changes to a project that is already registered. The human reviews them in a
    *  form; adopting the proposal is what applies them. */
@@ -237,6 +238,7 @@ export interface ProductToolsServiceDeps {
     projectId: string;
     changes: { name?: string; repoUrl?: string; defaultBranch?: string };
     proposedBy: string;
+    conversationId?: string;
   }) => { proposalId: string };
   /** ADR 0074: the project registry, so the front desk can classify which
    *  project a request is about instead of guessing. Absent = no projects. */
@@ -416,6 +418,7 @@ export interface ProductToolsServiceDeps {
     read(workflowId: string): Promise<unknown>;
     save(input: {
       agentId: string;
+      conversationId?: string;
       workflowId: string;
       definition: Record<string, unknown>;
       summary?: string;
@@ -548,7 +551,7 @@ export interface ProductToolsService {
  *  from the run, never trusted from MCP arguments. */
 export function createProductToolsService(deps: ProductToolsServiceDeps): ProductToolsService {
   const { runPort, contextPort, conversationPort, callPort } = deps;
-  const askTimeoutMs = deps.askTimeoutMs ?? 600_000;
+  const askTimeoutMs = deps.askTimeoutMs ?? 0;
   // keyed `${runId}:${callId}` — mirrors oma approval's pendingApprovalsByRun.
   const pendingAsks = new Map<string, (answer: AskQuestionResult | null) => void>();
 
@@ -1223,12 +1226,13 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       projectId,
       changes,
       proposedBy: run.agentId,
+      conversationId: run.conversationId,
     });
     return {
       content: JSON.stringify({
         proposalId: proposal.proposalId,
         state: "proposed",
-        note: "A human reviews it in the project form; nothing has changed yet.",
+        note: "Shown as an inline proposal card in this conversation (and in Web → Proposals) for 1-click approval; nothing has changed yet.",
       }),
     };
   }
@@ -1250,12 +1254,13 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       defaultBranch: defaultBranch === "" ? undefined : defaultBranch,
       attachTo: attachTo.length === 0 ? undefined : attachTo,
       proposedBy: run.agentId,
+      conversationId: run.conversationId,
     });
     return {
       content: JSON.stringify({
         proposalId: proposal.proposalId,
         state: "proposed",
-        note: "A human adopts it in Web → Proposals; nothing is registered yet.",
+        note: "Shown as an inline proposal card in this conversation (and in Web → Proposals) for 1-click approval; nothing is registered yet.",
       }),
     };
   }
@@ -1695,13 +1700,16 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     let answer: AskQuestionResult | null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      answer = await Promise.race([
-        promise,
-        new Promise<null>((r) => {
-          timer = setTimeout(() => r(null), askTimeoutMs);
-          timer.unref?.();
-        }),
-      ]);
+      answer =
+        askTimeoutMs > 0
+          ? await Promise.race([
+              promise,
+              new Promise<null>((r) => {
+                timer = setTimeout(() => r(null), askTimeoutMs);
+                timer.unref?.();
+              }),
+            ])
+          : await promise;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       pendingAsks.delete(key);
@@ -2222,6 +2230,7 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
               : undefined;
           const result = await deps.workflows.save({
             agentId: run.agentId,
+            conversationId: run.conversationId,
             workflowId,
             definition: definition as Record<string, unknown>,
             ...(summary ? { summary } : {}),
