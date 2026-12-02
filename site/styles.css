@@ -105,7 +105,7 @@ pre code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   height: 60px;
 }
 
@@ -116,6 +116,8 @@ pre code {
   font-weight: 600;
   color: var(--ink-strong);
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .brand-name {
@@ -134,12 +136,16 @@ pre code {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 16px;
   font-size: 13px;
   color: var(--mute);
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .nav-links a {
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: color 150ms ease;
 }
 
@@ -150,7 +156,8 @@ pre code {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .lang-toggle {
@@ -1212,6 +1219,19 @@ pre code {
 }
 
 /* ── Responsive ── */
+
+@media (max-width: 1120px) {
+  .brand-tag,
+  .site-search-trigger span,
+  .site-search-kbd {
+    display: none;
+  }
+
+  .nav-links {
+    gap: 12px;
+    font-size: 12.5px;
+  }
+}
 
 @media (max-width: 960px) {
   .nav-links {
