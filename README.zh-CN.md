@@ -2,7 +2,9 @@
 
 # CrewDesk
 
-**前台守住你的注意力，后台跑起 AI-Native 工程团队——单机 Bun + SQLite 统一接入 `oma` / Claude Code / `pi` / `omp` 四引擎，内置实时 HTML 预览、Rewind/Replay 评测飞轮、Git Wiki 与 Web / 飞书实时同步。**
+**自托管 AI 工程团队控制台——让多 Agent 协作不再淹没你的注意力。**
+
+前台由一位超级助理（PA）守住注意力、收口需求与审批，后台多位专职 Worker 在隔离 Git 车间里干活——单机 Bun + SQLite 统一接入 `oma` / Claude Code / `pi` / `omp` 四引擎，Web 与飞书实时同步。
 
 [English](README.md) · **简体中文** · [官方网站](https://chengchcc.github.io/crewdesk/?lang=zh) · [使用文档](https://chengchcc.github.io/crewdesk/docs/zh/)
 

@@ -2,7 +2,9 @@
 
 # CrewDesk
 
-**Guard your attention at the front desk. Run an AI-native engineering team in isolated workshops — across 4 coding harnesses (`oma` · Claude Code · `pi` · `omp`), live HTML previews, Rewind/Replay evals, Git Wiki, and Web + Lark sync on a single Bun + SQLite stack.**
+**Run a self-hosted AI engineering team without drowning in terminal noise.**
+
+One front-desk Personal Assistant guards your attention while specialist workers execute in isolated git workshops — across `oma`, Claude Code, `pi`, and `omp` on a single Bun + SQLite stack.
 
 **English** · [简体中文](README.zh-CN.md) · [Website](https://chengchcc.github.io/crewdesk/) · [User Guide](https://chengchcc.github.io/crewdesk/docs/)
 
