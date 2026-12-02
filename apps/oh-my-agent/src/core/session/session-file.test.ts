@@ -21,6 +21,7 @@ import {
   renameSession,
   sessionDir,
   sessionDirFor,
+  sessionMessageFingerprint,
 } from "./session-file.js";
 
 const dir = `/tmp/oma-session-${Math.random().toString(36).slice(2, 8)}`;
@@ -116,6 +117,60 @@ describe("session-file compaction round-trip", () => {
       { role: "user", text: "q2" },
       { role: "assistant", text: "a2" },
       { role: "user", text: "q3" },
+    ]);
+  });
+
+  test("partial compaction with retainedFromFingerprints folds covered prefix and keeps tail intact", () => {
+    const m1 = { role: "user", text: "q1" };
+    const m2 = { role: "assistant", text: "a1" };
+    const m3 = { role: "user", text: "q2" };
+    const m4 = { role: "assistant", text: "a2" };
+    const m5 = { role: "user", text: "q3" };
+    appendSessionMessages("s-partial-anchored", dir, [m1, m2, m3, m4]);
+    appendSessionCompaction("s-partial-anchored", "q1/a1 summarized", dir, false, [
+      sessionMessageFingerprint(m3),
+      sessionMessageFingerprint(m4),
+    ]);
+    appendSessionMessages("s-partial-anchored", dir, [m5]);
+
+    expect(loadSessionMessages("s-partial-anchored")).toEqual([
+      {
+        role: "user",
+        text: "<previous_session_summary>\nq1/a1 summarized\n</previous_session_summary>",
+        synthetic: "session-summary",
+      },
+      m3,
+      m4,
+      m5,
+    ]);
+  });
+
+  test("successive anchored partial compactions monotonically advance the fold without re-summarizing old prefix", () => {
+    const m1 = { role: "user", text: "ok" };
+    const m2 = { role: "assistant", text: "a1" };
+    const m3 = { role: "user", text: "ok" };
+    const m4 = { role: "assistant", text: "a2" };
+    const m5 = { role: "user", text: "q3" };
+    const m6 = { role: "assistant", text: "a3" };
+    appendSessionMessages("s-chain", dir, [m1, m2, m3, m4]);
+    appendSessionCompaction("s-chain", "epoch 1", dir, false, [
+      sessionMessageFingerprint(m3),
+      sessionMessageFingerprint(m4),
+    ]);
+    appendSessionMessages("s-chain", dir, [m5, m6]);
+    appendSessionCompaction("s-chain", "epoch 2", dir, false, [
+      sessionMessageFingerprint(m5),
+      sessionMessageFingerprint(m6),
+    ]);
+
+    expect(loadSessionMessages("s-chain")).toEqual([
+      {
+        role: "user",
+        text: "<previous_session_summary>\nepoch 2\n</previous_session_summary>",
+        synthetic: "session-summary",
+      },
+      m5,
+      m6,
     ]);
   });
 

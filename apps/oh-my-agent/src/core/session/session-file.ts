@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -98,6 +99,54 @@ export function withoutOrphanToolResults(
   return out;
 }
 
+/** Stable content fingerprint for matching a retained branch message back to
+ *  its line in the session JSONL file across branch/file space differences
+ *  (branch-only `meta`/hidden messages never reach the file, so a raw count
+ *  could drift; a content hash cannot). */
+export function sessionMessageFingerprint(message: {
+  readonly role?: unknown;
+  readonly text?: unknown;
+  readonly blocks?: unknown;
+}): string {
+  const role = typeof message.role === "string" ? message.role : "";
+  const text = typeof message.text === "string" ? message.text : "";
+  const blocks =
+    Array.isArray(message.blocks) && message.blocks.length > 0 ? message.blocks : undefined;
+  const payload = JSON.stringify(blocks ? { role, text, blocks } : { role, text });
+  return createHash("sha256").update(payload).digest("hex").slice(0, 16);
+}
+
+/** Locate the cut index in `messages[floor .. messages.length - 1]` for a
+ *  partial compaction anchored by `retainedFromFingerprints` (the leading
+ *  uncovered conversational messages). Prefers a 2-message consecutive match
+ *  (globally unambiguous even when short messages like "ok" repeat), falls back
+ *  to single-message match, and scans backwards so the most recent matching
+ *  boundary wins. Returns undefined when nothing matches (fail-safe: no fold). */
+function findPartialCompactionCut(
+  messages: readonly Record<string, unknown>[],
+  floor: number,
+  anchors: readonly string[],
+): number | undefined {
+  if (anchors.length === 0 || messages.length <= floor) return undefined;
+  const fps = new Array<string>(messages.length);
+  for (let i = floor; i < messages.length; i++) {
+    fps[i] = sessionMessageFingerprint(messages[i]!);
+  }
+  for (let a = 0; a < anchors.length; a++) {
+    const first = anchors[a]!;
+    const second = a + 1 < anchors.length ? anchors[a + 1] : undefined;
+    if (second !== undefined) {
+      for (let i = messages.length - 2; i >= floor; i--) {
+        if (fps[i] === first && fps[i + 1] === second) return i;
+      }
+    }
+    for (let i = messages.length - 1; i >= floor; i--) {
+      if (fps[i] === first) return i;
+    }
+  }
+  return undefined;
+}
+
 /** Load the transcript messages of a session file (wire-loose shape). */
 export function loadSessionMessages(
   id: string,
@@ -116,12 +165,23 @@ export function loadSessionMessages(
         message?: Record<string, unknown>;
         summary?: string;
         replacesEarlierMessages?: unknown;
+        retainedFromFingerprints?: unknown;
       };
       if (evt.type === "message" && evt.message?.role) messages.push(evt.message);
       else if (evt.type === "compaction" && typeof evt.summary === "string") {
         if (evt.replacesEarlierMessages !== false) {
           foldSummary = evt.summary;
           foldFrom = messages.length;
+        } else if (Array.isArray(evt.retainedFromFingerprints)) {
+          const anchors = evt.retainedFromFingerprints.filter(
+            (v): v is string => typeof v === "string" && v.length > 0,
+          );
+          const floor = foldFrom ?? 0;
+          const cutIdx = findPartialCompactionCut(messages, floor, anchors);
+          if (cutIdx !== undefined && cutIdx > floor) {
+            foldSummary = evt.summary;
+            foldFrom = cutIdx;
+          }
         }
       }
     } catch {
@@ -358,6 +418,7 @@ export function appendSessionCompaction(
   summary: string,
   dir: string = sessionDir(),
   replacesEarlierMessages?: boolean,
+  retainedFromFingerprints?: readonly string[],
 ): void {
   const path = sessionFilePath(id, dir);
   if (!existsSync(path)) return;
@@ -368,6 +429,9 @@ export function appendSessionCompaction(
       timestamp: new Date().toISOString(),
       summary,
       ...(replacesEarlierMessages !== undefined ? { replacesEarlierMessages } : {}),
+      ...(retainedFromFingerprints && retainedFromFingerprints.length > 0
+        ? { retainedFromFingerprints }
+        : {}),
     })}\n`,
   );
 }

@@ -38,13 +38,15 @@ export async function persistSessionTurn(opts: {
     appendSessionMessages(opts.sessionId, opts.cwd, opts.messages, opts.dir);
   }
   for (const compaction of await opts.runtime.compactions()) {
-    // The flag rides the event: a summary that does NOT describe the whole
-    // file must not fold it, or a resume drops the messages it never saw.
+    // Full-branch compactions fold everything before the event; partial
+    // compactions carry `retainedFromFingerprints` to fold only the covered
+    // prefix while keeping the un-summarized tail intact.
     appendSessionCompaction(
       opts.sessionId,
       compaction.summary,
       opts.dir,
       compaction.replacesEarlierMessages,
+      compaction.retainedFromFingerprints,
     );
   }
   if (opts.title) appendSessionTitle(opts.sessionId, opts.title, opts.dir);

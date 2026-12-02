@@ -49,6 +49,7 @@ import {
   listSessions,
   loadSessionCheckpoints,
   loadSessionGoalState,
+  loadSessionMessages,
   loadSessionPlanState,
   readSessionTitle,
   type SessionCheckpoint,
@@ -1231,8 +1232,13 @@ export async function runTuiSession(opts: TuiModeOptions, io: TuiIo): Promise<nu
       io.setHeader?.({ model: modelId, sessionId: session.sessionId, title: sessionTitle });
     }
     // Compaction happened mid-run: surface what was folded away so the
-    // user knows the context was summarized.
-    for (const compaction of await runtime.compactions()) {
+    // user knows the context was summarized, and sync in-memory transcript
+    // with the folded session file so the next turn preserves KV cache.
+    const runCompactions = await runtime.compactions();
+    if (runCompactions.length > 0) {
+      session.messages = loadSessionMessages(session.sessionId, session.dir);
+    }
+    for (const compaction of runCompactions) {
       const summary = compaction.summary;
       pushStatus(`compacted: ${summary.slice(0, 160)}${summary.length > 160 ? "…" : ""}`);
     }

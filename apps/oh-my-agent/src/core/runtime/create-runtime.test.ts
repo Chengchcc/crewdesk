@@ -359,6 +359,7 @@ describe("createOmaRuntime", () => {
     const compactions = await rt.compactions();
     expect(compactions).toHaveLength(1);
     expect(compactions[0]!.replacesEarlierMessages).toBe(false);
+    expect(compactions[0]!.retainedFromFingerprints?.length).toBeGreaterThan(0);
     expect(typeof compactions[0]!.summary).toBe("string");
     // contextUsage() must agree with what the loop considers live: the two
     // 15K-char history messages were covered by the compaction, so counting

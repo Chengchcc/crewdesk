@@ -7,6 +7,7 @@ import type { OmaLoopResult } from "../index.js";
 import { extractAutonomousMemory, type MemoryLearnResult } from "../memory/autonomous-memory.js";
 import { getVectorMemory } from "../memory/vector-memory.js";
 import type { PluginMcpConfig } from "../plugins/plugin-resolve.js";
+import { sessionMessageFingerprint } from "../session/session-file.js";
 import type { RuntimeKnobs } from "../settings/project-settings.js";
 import type { ApprovalHandler } from "./approval.js";
 import { latestCompaction } from "./compaction.js";
@@ -138,6 +139,11 @@ const DEFAULT_MEMORY_MIN_TOOL_CALLS = 5;
 export interface CompactionSummary {
   readonly summary: string;
   readonly replacesEarlierMessages: boolean;
+  /** Content fingerprints of the leading uncovered conversational messages
+   *  after a partial compaction cut so `loadSessionMessages()` can fold the
+   *  exact covered prefix across branch/file space differences without
+   *  dropping un-summarized tail messages. */
+  readonly retainedFromFingerprints?: readonly string[];
 }
 
 export interface OmaRuntime {
@@ -486,18 +492,30 @@ export async function createOmaRuntime(options: CreateOmaRuntimeOptions): Promis
      *  run never compacted). Read the store BEFORE close(). */
     async compactions(): Promise<readonly CompactionSummary[]> {
       const branch = await rt.store.readBranch(options.runId);
-      const liveEntries = branch.filter((e) => e.type === "message").map((e) => e.entryId);
+      const liveMessages = branch.filter(
+        (e): e is Extract<typeof e, { type: "message" }> =>
+          e.type === "message" &&
+          e.source !== "meta" &&
+          (e.message as { synthetic?: unknown }).synthetic !== "session-summary",
+      );
       const summaries: CompactionSummary[] = [];
       for (const entry of branch) {
         if (entry.type === "compaction" && entry.summary) {
           const covered = new Set(entry.coversEntryIds);
+          const uncovered = liveMessages.filter((e) => !covered.has(e.entryId));
+          const replacesEarlierMessages = liveMessages.length > 0 && uncovered.length === 0;
+          const retainedFromFingerprints =
+            !replacesEarlierMessages && uncovered.length > 0
+              ? uncovered.slice(0, 8).map((e) => sessionMessageFingerprint(e.message))
+              : undefined;
           summaries.push({
             summary: entry.summary,
             // "Describes the branch" is checked against the branch AS IT IS
             // NOW: a compaction that ran mid-run has messages persisted after
-            // it, which it cannot describe, so it must not fold them away.
-            replacesEarlierMessages:
-              liveEntries.length > 0 && liveEntries.every((id) => covered.has(id)),
+            // it, which it cannot describe, so it must not fold them away;
+            // instead, `retainedFromFingerprints` anchors the exact cut point.
+            replacesEarlierMessages,
+            ...(retainedFromFingerprints ? { retainedFromFingerprints } : {}),
           });
         }
       }
