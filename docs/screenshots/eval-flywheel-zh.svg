@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="CrewDesk 生产遥测到功能评测与 Auto-Tune 回归门禁闭环架构图">
+  <defs>
+    <linearGradient id="evBgZh" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111517" />
+      <stop offset="100%" stop-color="#0d1012" />
+    </linearGradient>
+    <marker id="ezArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
+    </marker>
+    <marker id="ezArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
+    </marker>
+    <marker id="ezArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="ezArrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8ad8f0" />
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
+    .title { font-size: 14px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11px; fill: #9ba7a2; }
+    .badge { font-size: 10px; font-weight: 600; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="960" height="520" rx="16" fill="url(#evBgZh)" stroke="#252c2f" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0085 · 真实运行时评测与 AUTO-TUNE 闭环</text>
+  <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">零外挂 Runner · 三层评分器 · pass^k 稳定性 · Proposal 回归门禁</text>
+
+  <!-- Top Return Loop -->
+  <path d="M 816 144 L 816 96 L 136 96 L 136 140" fill="none" stroke="#b8a5ed" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ezArrowViolet)" />
+  <rect x="330" y="83" width="300" height="24" rx="12" fill="#211d30" stroke="#635491" />
+  <text x="480" y="99" text-anchor="middle" class="sans badge" fill="#b8a5ed">提议 ≠ 保存 · 回归通过后再采纳上线</text>
+
+  <!-- Step 1: Production Telemetry -->
+  <rect x="34" y="144" width="198" height="170" rx="12" fill="#171622" stroke="#53467d" stroke-width="1.4" />
+  <text x="48" y="166" class="mono kicker" fill="#b8a5ed">1 · 生产遥测 /system</text>
+  <text x="48" y="188" class="sans title">不撒谎的性能信号</text>
+  <text x="48" y="210" class="sans sub">• AI 健康摘要（Top 1–3）</text>
+  <text x="48" y="227" class="sans sub">• 三色瀑布图拆分耗时：</text>
+  <text x="56" y="242" class="mono" style="font-size:10px; fill:#8ad8f0">model / tool / human_wait</text>
+  <text x="48" y="261" class="sans sub">• Cache 命中率与 TTFT</text>
+  <text x="48" y="278" class="sans sub">• 归因标注 + 根因诊断</text>
+  <rect x="48" y="287" width="170" height="18" rx="4" fill="#231f33" stroke="#53467d" />
+  <text x="133" y="300" text-anchor="middle" class="mono" style="font-size:9.5px; fill:#b8a5ed">一键沉淀 → eval_case_add</text>
+
+  <line x1="232" y1="229" x2="254" y2="229" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#ezArrowViolet)" />
+
+  <!-- Step 2: Real-Runtime Isolated Trials -->
+  <rect x="258" y="144" width="218" height="170" rx="12" fill="#162127" stroke="#366273" stroke-width="1.4" />
+  <text x="272" y="166" class="mono kicker" fill="#8ad8f0">2 · 隔离真实执行引擎</text>
+  <text x="272" y="188" class="sans title">测的就是线上同一套代码</text>
+  <text x="272" y="210" class="sans sub">• Git 留痕 *.eval.json</text>
+  <text x="272" y="227" class="sans sub">• 复用真实 Agent / Workflow</text>
+  <text x="272" y="244" class="sans sub">• 临时 Git worktree 用完回收</text>
+  <text x="272" y="261" class="sans sub">• 外发副作用工具 Dry-run 拦截</text>
+  <text x="272" y="278" class="sans sub">• 多轮 mockAnswers 模拟人答</text>
+  <rect x="272" y="287" width="190" height="18" rx="4" fill="#13262e" stroke="#366273" />
+  <text x="367" y="300" text-anchor="middle" class="mono" style="font-size:9.5px; fill:#8ad8f0">eval:&lt;id&gt; 隔离 · 费用熔断</text>
+
+  <line x1="476" y1="229" x2="498" y2="229" stroke="#8ad8f0" stroke-width="1.6" marker-end="url(#ezArrowCyan)" />
+
+  <!-- Step 3: 3-Layer Graders -->
+  <rect x="502" y="144" width="208" height="170" rx="12" fill="#141e1b" stroke="#396654" stroke-width="1.4" />
+  <text x="516" y="166" class="mono kicker" fill="#b4f1d1">3 · 三层评分器</text>
+  <text x="516" y="188" class="sans title">确定性优先，裁判兜底</text>
+  <rect x="516" y="198" width="180" height="30" rx="6" fill="#101816" stroke="#2f5446" />
+  <text x="524" y="211" class="sans" style="font-size:9.5px; font-weight:700; fill:#b4f1d1">L1 代码硬断言（0 LLM 成本）</text>
+  <text x="524" y="223" class="sans sub" style="font-size:9.5px">Skill · 工具 · 路由 · 沙箱单测</text>
+
+  <rect x="516" y="233" width="180" height="30" rx="6" fill="#101816" stroke="#2f5446" />
+  <text x="524" y="246" class="sans" style="font-size:9.5px; font-weight:700; fill:#b4f1d1">L2 过程轨迹与预算约束</text>
+  <text x="524" y="258" class="sans sub" style="font-size:9.5px">步数 · 纯执行耗时 · 禁止空转</text>
+
+  <rect x="516" y="268" width="180" height="30" rx="6" fill="#1c1914" stroke="#5e4d38" />
+  <text x="524" y="281" class="sans" style="font-size:9.5px; font-weight:700; fill:#edc48c">L3 LLM 裁判（按需启用）</text>
+  <text x="524" y="293" class="sans sub" style="font-size:9.5px">开放式文档/评审 rubric 1..5</text>
+
+  <line x1="710" y1="229" x2="732" y2="229" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#ezArrowMint)" />
+
+  <!-- Step 4: pass^k Diff & Auto-Tune -->
+  <rect x="736" y="144" width="190" height="170" rx="12" fill="#241e16" stroke="#755c39" stroke-width="1.4" />
+  <text x="750" y="166" class="mono kicker" fill="#edc48c">4 · 对比与 AUTO-TUNE</text>
+  <text x="750" y="188" class="sans title">先验证回归，再放行</text>
+  <text x="750" y="210" class="sans sub">• pass@k vs pass^k 稳定性</text>
+  <text x="750" y="227" class="sans sub">• A/B Diff 置顶 Pass→Fail</text>
+  <text x="750" y="244" class="sans sub">• 任意用例直达 Run Trace</text>
+  <text x="750" y="261" class="sans sub">• eval_auto_tune 调参建议</text>
+  <text x="750" y="278" class="sans sub">• Proposal 回归门禁拦截</text>
+  <rect x="750" y="287" width="162" height="18" rx="4" fill="#30261a" stroke="#755c39" />
+  <text x="831" y="300" text-anchor="middle" class="sans" style="font-size:9.5px; fill:#edc48c">支持单 Case 试跑与只重跑失败项</text>
+
+  <!-- Bottom Comparison Card -->
+  <rect x="34" y="336" width="442" height="82" rx="11" fill="#15191c" stroke="#2f373b" stroke-width="1.2" />
+  <text x="50" y="357" class="mono kicker" fill="#edc48c">为什么必须看 pass^k 而不是单次凭感觉（k = 3，单次 75%）</text>
+  <text x="50" y="379" class="sans sub" style="fill:#d4ddd8">
+    <tspan font-weight="700" fill="#8ad8f0">pass@3 = 98.4%</tspan>（至少过 1 次 —— 只反映能力上限）
+  </text>
+  <text x="50" y="399" class="sans sub" style="fill:#d4ddd8">
+    <tspan font-weight="700" fill="#edc48c">pass^3 = 42.2%</tspan>（连续 3 次全过 —— 才是无人值守真实稳定性）
+  </text>
+
+  <!-- Bottom Right Card -->
+  <rect x="494" y="336" width="432" height="82" rx="11" fill="#15191c" stroke="#2f373b" stroke-width="1.2" />
+  <text x="510" y="357" class="mono kicker" fill="#b4f1d1">单机极简本体 — 零外部 Trace 运维栈</text>
+  <text x="510" y="379" class="sans sub" style="fill:#d4ddd8">• 只增 2 个领域名词：<tspan font-weight="700" fill="#f4f7f5">EvalSuite</tspan>（Git）+ <tspan font-weight="700" fill="#f4f7f5">EvalRun</tspan>（SQLite）</text>
+  <text x="510" y="399" class="sans sub" style="fill:#d4ddd8">• 无需部署 ClickHouse / Langfuse / 平行 Trace 表</text>
+
+  <!-- Bottom Spine -->
+  <rect x="34" y="436" width="892" height="60" rx="11" fill="#14181b" stroke="#2b3337" stroke-width="1.2" />
+  <text x="50" y="458" class="mono kicker" fill="#b4f1d1">对话内直接驱动闭环 — PA PRODUCT TOOLS</text>
+  <text x="50" y="479" class="mono" style="font-size:11px; fill:#d4ddd8">run_diagnose  ·  eval_list  ·  eval_inspect  ·  eval_run  ·  eval_diff  ·  eval_case_add  ·  eval_auto_tune</text>
+</svg>

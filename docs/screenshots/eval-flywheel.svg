@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="CrewDesk Production to Eval and Auto-Tune Flywheel Diagram">
+  <defs>
+    <linearGradient id="evBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111517" />
+      <stop offset="100%" stop-color="#0d1012" />
+    </linearGradient>
+    <marker id="eArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
+    </marker>
+    <marker id="eArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
+    </marker>
+    <marker id="eArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="eArrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8ad8f0" />
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.13em; }
+    .title { font-size: 14px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11px; fill: #9ba7a2; }
+    .badge { font-size: 10px; font-weight: 600; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="960" height="520" rx="16" fill="url(#evBg)" stroke="#252c2f" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0085 · REAL-RUNTIME EVALS &amp; AUTO-TUNE FLYWHEEL</text>
+  <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">No Separate Eval Runner · 3-Layer Graders · pass^k · Proposal Regression Gate</text>
+
+  <!-- Top Return Loop: Adopt Proposal -> Production -->
+  <path d="M 816 144 L 816 96 L 136 96 L 136 140" fill="none" stroke="#b8a5ed" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#eArrowViolet)" />
+  <rect x="336" y="83" width="288" height="24" rx="12" fill="#211d30" stroke="#635491" />
+  <text x="480" y="99" text-anchor="middle" class="mono badge" fill="#b8a5ed">Propose ≠ Save · Adopt verified patch to prod</text>
+
+  <!-- Step 1: Production Telemetry -->
+  <rect x="34" y="144" width="198" height="170" rx="12" fill="#171622" stroke="#53467d" stroke-width="1.4" />
+  <text x="48" y="166" class="mono kicker" fill="#b8a5ed">1 · PRODUCTION /system</text>
+  <text x="48" y="188" class="sans title">Real Telemetry &amp; Signal</text>
+  <text x="48" y="210" class="sans sub">• AI Health Brief (Top 1–3)</text>
+  <text x="48" y="227" class="sans sub">• 3-color Waterfall:</text>
+  <text x="56" y="242" class="mono" style="font-size:10px; fill:#8ad8f0">model / tool / human_wait</text>
+  <text x="48" y="261" class="sans sub">• Cache Hit Rate &amp; TTFT</text>
+  <text x="48" y="278" class="sans sub">• Feedback + run_diagnose</text>
+  <rect x="48" y="287" width="170" height="18" rx="4" fill="#231f33" stroke="#53467d" />
+  <text x="133" y="300" text-anchor="middle" class="mono" style="font-size:9.5px; fill:#b8a5ed">Promote → eval_case_add</text>
+
+  <line x1="232" y1="229" x2="254" y2="229" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#eArrowViolet)" />
+
+  <!-- Step 2: Real-Runtime Isolated Trials -->
+  <rect x="258" y="144" width="218" height="170" rx="12" fill="#162127" stroke="#366273" stroke-width="1.4" />
+  <text x="272" y="166" class="mono kicker" fill="#8ad8f0">2 · ISOLATED REAL RUNNER</text>
+  <text x="272" y="188" class="sans title">Same Engine, Zero Pollution</text>
+  <text x="272" y="210" class="sans sub">• Git-backed *.eval.json</text>
+  <text x="272" y="227" class="sans sub">• Real Agent Run / Workflow</text>
+  <text x="272" y="244" class="sans sub">• Ephemeral Git worktree</text>
+  <text x="272" y="261" class="sans sub">• Dry-run outbound tools</text>
+  <text x="272" y="278" class="sans sub">• Multi-turn mockAnswers</text>
+  <rect x="272" y="287" width="190" height="18" rx="4" fill="#13262e" stroke="#366273" />
+  <text x="367" y="300" text-anchor="middle" class="mono" style="font-size:9.5px; fill:#8ad8f0">auth: eval:&lt;id&gt; · cost fuse</text>
+
+  <line x1="476" y1="229" x2="498" y2="229" stroke="#8ad8f0" stroke-width="1.6" marker-end="url(#eArrowCyan)" />
+
+  <!-- Step 3: 3-Layer Graders -->
+  <rect x="502" y="144" width="208" height="170" rx="12" fill="#141e1b" stroke="#396654" stroke-width="1.4" />
+  <text x="516" y="166" class="mono kicker" fill="#b4f1d1">3 · 3-LAYER GRADERS</text>
+  <text x="516" y="188" class="sans title">Deterministic First</text>
+  <rect x="516" y="198" width="180" height="30" rx="6" fill="#101816" stroke="#2f5446" />
+  <text x="524" y="211" class="mono" style="font-size:9.5px; fill:#b4f1d1">L1 Contract (0 LLM cost)</text>
+  <text x="524" y="223" class="sans sub" style="font-size:9.5px">skill · tool · workflow · sandbox</text>
+
+  <rect x="516" y="233" width="180" height="30" rx="6" fill="#101816" stroke="#2f5446" />
+  <text x="524" y="246" class="mono" style="font-size:9.5px; fill:#b4f1d1">L2 Trajectory &amp; Budget</text>
+  <text x="524" y="258" class="sans sub" style="font-size:9.5px">maxTools · activeMs · no spin</text>
+
+  <rect x="516" y="268" width="180" height="30" rx="6" fill="#1c1914" stroke="#5e4d38" />
+  <text x="524" y="281" class="mono" style="font-size:9.5px; fill:#edc48c">L3 LLM Judge (opt-in)</text>
+  <text x="524" y="293" class="sans sub" style="font-size:9.5px">rubric 1..5 for open prose only</text>
+
+  <line x1="710" y1="229" x2="732" y2="229" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#eArrowMint)" />
+
+  <!-- Step 4: pass^k Diff & Auto-Tune -->
+  <rect x="736" y="144" width="190" height="170" rx="12" fill="#241e16" stroke="#755c39" stroke-width="1.4" />
+  <text x="750" y="166" class="mono kicker" fill="#edc48c">4 · DIFF &amp; AUTO-TUNE</text>
+  <text x="750" y="188" class="sans title">Prove Before Merge</text>
+  <text x="750" y="210" class="sans sub">• pass@k vs pass^k (k=3)</text>
+  <text x="750" y="227" class="sans sub">• A/B Diff: Pass→Fail top</text>
+  <text x="750" y="244" class="sans sub">• Click case → Run Trace</text>
+  <text x="750" y="261" class="sans sub">• eval_auto_tune advisor</text>
+  <text x="750" y="278" class="sans sub">• Proposal Regression Gate</text>
+  <rect x="750" y="287" width="162" height="18" rx="4" fill="#30261a" stroke="#755c39" />
+  <text x="831" y="300" text-anchor="middle" class="mono" style="font-size:9.5px; fill:#edc48c">rerun failed cases only</text>
+
+  <!-- Bottom Comparison Card: pass@k vs pass^k -->
+  <rect x="34" y="336" width="442" height="82" rx="11" fill="#15191c" stroke="#2f373b" stroke-width="1.2" />
+  <text x="50" y="357" class="mono kicker" fill="#edc48c">WHY pass^k BEATS SINGLE-TRIAL VIBES (k = 3, p = 75%)</text>
+  <text x="50" y="379" class="sans sub" style="fill:#d4ddd8">
+    <tspan font-weight="700" fill="#8ad8f0">pass@3 = 98.4%</tspan> (at least 1 win — capability ceiling)
+  </text>
+  <text x="50" y="399" class="sans sub" style="fill:#d4ddd8">
+    <tspan font-weight="700" fill="#edc48c">pass^3 = 42.2%</tspan> (all 3 pass — true unattended reliability)
+  </text>
+
+  <!-- Bottom Right Card: Zero External Stack -->
+  <rect x="494" y="336" width="432" height="82" rx="11" fill="#15191c" stroke="#2f373b" stroke-width="1.2" />
+  <text x="510" y="357" class="mono kicker" fill="#b4f1d1">SINGLE-BOX ONTOLOGY — ZERO EXTERNAL TRACE STACK</text>
+  <text x="510" y="379" class="sans sub" style="fill:#d4ddd8">• Only 2 new domain nouns: <tspan font-weight="700" fill="#f4f7f5">EvalSuite</tspan> (Git) + <tspan font-weight="700" fill="#f4f7f5">EvalRun</tspan> (SQLite)</text>
+  <text x="510" y="399" class="sans sub" style="fill:#d4ddd8">• No ClickHouse / Langfuse / parallel trace tables required</text>
+
+  <!-- Bottom Spine -->
+  <rect x="34" y="436" width="892" height="60" rx="11" fill="#14181b" stroke="#2b3337" stroke-width="1.2" />
+  <text x="50" y="458" class="mono kicker" fill="#b4f1d1">PA PRODUCT TOOLS — OPERATE THE ENTIRE LOOP FROM CHAT</text>
+  <text x="50" y="479" class="mono" style="font-size:11px; fill:#d4ddd8">run_diagnose  ·  eval_list  ·  eval_inspect  ·  eval_run  ·  eval_diff  ·  eval_case_add  ·  eval_auto_tune</text>
+</svg>
