@@ -156,5 +156,5 @@ Agent 调 `wiki_patch` 时必须带上读到的 `expected_revision`。要是期�
 - **CrewDesk 工程博客系列：**
   - [Workflow 还是 Super Agent？Loop Engineering 的两种形态，装在同一棵会话树上](../workflow-vs-super-agent/)
   - [告别「演示级」Agent 评测：真实执行引擎、三层评分器、pass^k 与 Auto-Tune 闭环](../agent-evals-and-auto-tune/)
-  - [用 CrewDesk 写长篇小说实战：活体 Git Wiki 设定集、二号审校门与可控返工工作流](../writing-a-novel-with-crewdesk/)
+  - [用 CrewDesk 写长篇小说实战：Git Wiki 设定集、二号审校门与可控返工工作流](../writing-a-novel-with-crewdesk/)
   - [从 DeepSeek SuperAgent 原型出发：聊聊 CrewDesk 的「注意力管理」与系统架构](../super-agent-attention-firewall/)

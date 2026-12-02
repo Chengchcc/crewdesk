@@ -248,6 +248,15 @@ sessions actually running inside that app.
   handling), not plumbing
 - **Test helpers:** `@chengchenccc/test-helpers` exports `echoModel()` with `EchoScript` type for deterministic model responses
 
+## 中文写作规范（博客、文档与 Wiki）
+
+写中文博客（`docs/blog/*.zh-CN.md`）、指南或项目 Wiki 时，遵守以下规范：
+
+- **第一人称用「我」或「笔者」，不用「我们」**：技术笔记与实践复盘用作者真实视角，能省略主语时直接省掉。
+- **拒绝欧化汉语（翻译腔）**：遵循欧化中文除弊原则（`https://www.cxumol.com/westernized-cn/`）与本仓 `humanizer-zh` 技能。短句为主、长短交错；拆掉多层「的」字长定语；少用「进行、作出、实施、作为、关于、存在、具有、……性」等万金油动词与伪术语；省去多余代词（「它」「这些」）和生硬的「被」字句。
+- **不用生造比喻与非母语语法**：不写「硬生生钉住」「钉死」「连根拔起」「活体设定集」「银弹」「站队」这类生硬比喻、直译词或网络梗，平实说清事实与机制。
+- **去掉 AI 套话与过度修辞**：少用破折号（`——`）；避免「不是……而是……」「不仅……而且……」排比、三段式凑数和结尾硬憋金句；去掉「极其、彻底、绝不、一针见血、归根结底」等空洞强调词。
+
 ## 编辑纪律（血泪教训）
 
 本仓库的编辑工具（行区间 PUT/CUT）**多次吃掉相邻行**——一次编辑替换了一个区间，却在边界处吞掉了一行关键语句（如 `io.onLiveInput?.(steerHandler);`、`modelId = ...`、`cliSessionRef` 赋值），typecheck 依然通过但行为静默损坏，直到测试变红才暴露。

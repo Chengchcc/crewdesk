@@ -48,3 +48,5 @@
 已删除的概念不保留页面。`span`、`attempt`、`session 持久化`、`daemon`、`checkpointer`、`Pet`、`Recap`、`Loop`、`CronJob`、`knowledge_pack` 这些都已经从代码里删干净了，wiki 里不留它们的页，历史只在 ADR 和 git 记录里。
 
 一页只讲一件事，页与页靠链接连起来，不靠复制。深层架构规范以 `docs/architecture/` 下的英文单源为准，仅三篇入口页提供中文镜像。
+
+中文博客、指南与 Wiki 正文遵守仓库根 [`AGENTS.md`](../AGENTS.md) 的「中文写作规范」：第一人称用「我」或「笔者」（不用「我们」），不用欧化汉语、生造比喻与 AI 套话。
