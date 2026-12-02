@@ -1,7 +1,7 @@
 ---
 title: 拆解 oma：安全沙箱、权限分类、上下文压缩，以及和 pi 相比怎么样
 description: 深入 CrewDesk 背后的独立 Coding Agent 运行时 oma（基于 Bun）：三层安全与反注入权限分类器、两级上下文裁剪与结构化压缩、终端 Mermaid 渲染，以及与 Mario Zechner 的 pi 的坦诚对比。
-date: 2026-12-01
+date: 2026-11-30
 tags: oma, Coding Agent, 安全沙箱, 上下文压缩, pi, Bun
 image: screenshots/oma-tui-mermaid.png
 ---
@@ -48,7 +48,7 @@ Anthropic、OpenAI 兼容接口、DeepSeek、Groq、OpenRouter 以及 `~/.oma/mo
 
 这里面有两个踩过真坑才补上的细节：
 
-- **可写工作区里的只读策略文件**：哪怕当前工作区允许写入，`.mcp.json`、`.oma/plugins.json`、`.oma/settings.json` 和 `.oma/settings.local.json` 在 `bwrap` 里依然被挂载为**只读**——防止沙箱里的命令顺手改写 MCP 地址或削弱自己的安全策略。
+- **宿主目录遮蔽 + 只读策略文件**：在 Linux 下，`bwrap` 会在绑定工作区*之前*先用 `--tmpfs` 遮蔽 `/root`、`/home` 和 `/tmp`，把宿主的 `~/.ssh`、`~/.oma`、`~/.env` 彻底藏起来；同时把可写工作区里的 `.mcp.json`、`.oma/plugins.json`、`.oma/settings.json` 和 `.oma/settings.local.json` 重新挂载为**只读**——防止命令顺手改写 MCP 地址或削弱自己的安全策略。
 - **严格的 `/dev/tty` 隔离**：后台命令一律以 `detached: true`（跨平台 `setsid`）+ `stdin: "ignore"` 启动，彻底避免 `ssh`/`scp` 这类命令抢占 TUI 的控制终端、把密码提示刷烂界面或吞掉编辑器按键。
 
 ## 上下文治理：读侧旧结果裁剪 + 配对安全的结构化压缩

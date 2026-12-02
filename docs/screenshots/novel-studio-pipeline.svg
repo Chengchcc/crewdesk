@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-label="CrewDesk Novel Writing Pipeline Diagram">
+  <defs>
+    <linearGradient id="novelBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111517" />
+      <stop offset="100%" stop-color="#0d1012" />
+    </linearGradient>
+    <marker id="nArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
+    </marker>
+    <marker id="nArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
+    </marker>
+    <marker id="nArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kicker { font-size: 10.5px; font-weight: 700; letter-spacing: 0.14em; }
+    .title { font-size: 14.5px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11.5px; fill: #9ba7a2; }
+    .badge { font-size: 10.5px; font-weight: 600; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="960" height="480" rx="16" fill="url(#novelBg)" stroke="#252c2f" stroke-width="1.5" />
+
+  <!-- Top Header Strip -->
+  <text x="36" y="42" class="mono kicker" fill="#b4f1d1">CREWDESK · LONG-FORM FICTION PIPELINE</text>
+  <text x="36" y="64" class="sans" style="font-size:19px; font-weight:700; fill:#f4f7f5">Chapter Workflow DAG + Living Git Wiki Story Bible</text>
+
+  <!-- Top Rework Arc: Continuity Audit -> Draft Chapter -->
+  <path d="M 480 156 L 480 106 L 264 106 L 264 152" fill="none" stroke="#edc48c" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#nArrowAmber)" />
+  <rect x="286" y="92" width="174" height="24" rx="12" fill="#2c2318" stroke="#665235" />
+  <text x="373" y="108" text-anchor="middle" class="mono badge" fill="#edc48c">rework · maxAttempts: 3</text>
+
+  <!-- Node 0: PA / Story Brief -->
+  <rect x="36" y="156" width="126" height="128" rx="12" fill="#211d30" stroke="#635491" stroke-width="1.3" />
+  <text x="50" y="179" class="mono kicker" fill="#b8a5ed">FRONT DESK</text>
+  <text x="50" y="202" class="sans title">Showrunner</text>
+  <text x="50" y="220" class="sans title">PA</text>
+  <text x="50" y="244" class="sans sub">Arc &amp; beats</text>
+  <text x="50" y="261" class="sans sub">No file writes</text>
+
+  <line x1="162" y1="220" x2="184" y2="220" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#nArrowViolet)" />
+
+  <!-- Node 1: Draft Chapter -->
+  <rect x="188" y="156" width="174" height="128" rx="12" fill="#181b1e" stroke="#396654" stroke-width="1.3" />
+  <text x="204" y="179" class="mono kicker" fill="#b4f1d1">AGENT NODE</text>
+  <text x="204" y="203" class="sans title">Chapter Writer</text>
+  <text x="204" y="226" class="sans sub">Reads Git Wiki canon</text>
+  <text x="204" y="244" class="sans sub">Drafts ch-12.md in</text>
+  <text x="204" y="262" class="mono" style="font-size:11px; fill:#b4f1d1">agent/&lt;runId&gt;</text>
+
+  <line x1="362" y1="220" x2="386" y2="220" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#nArrowMint)" />
+
+  <!-- Node 2: Continuity Audit -->
+  <rect x="390" y="156" width="180" height="128" rx="12" fill="#181b1e" stroke="#396654" stroke-width="1.3" />
+  <text x="406" y="179" class="mono kicker" fill="#b4f1d1">2ND-AGENT GATE</text>
+  <text x="406" y="203" class="sans title">Continuity Editor</text>
+  <text x="406" y="226" class="sans sub">Checks timeline, voice,</text>
+  <text x="406" y="244" class="sans sub">foreshadowing &amp; tropes</text>
+  <text x="406" y="262" class="mono" style="font-size:11px; fill:#b4f1d1">JSON outputSchema</text>
+
+  <line x1="570" y1="220" x2="594" y2="220" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#nArrowMint)" />
+
+  <!-- Node 3: Human Gate -->
+  <rect x="598" y="156" width="166" height="128" rx="12" fill="#292117" stroke="#80653e" stroke-width="1.4" />
+  <text x="614" y="179" class="mono kicker" fill="#edc48c">HUMAN GATE</text>
+  <text x="614" y="203" class="sans title">Author Review</text>
+  <text x="614" y="226" class="sans sub">Pauses in /today</text>
+  <text x="614" y="244" class="sans sub">&amp; Lark card:</text>
+  <text x="614" y="262" class="mono" style="font-size:11px; fill:#edc48c">approve|revise|hold</text>
+
+  <line x1="764" y1="220" x2="788" y2="220" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#nArrowMint)" />
+
+  <!-- Node 4: Sync Story Bible -->
+  <rect x="792" y="156" width="132" height="128" rx="12" fill="#181b1e" stroke="#396654" stroke-width="1.3" />
+  <text x="806" y="179" class="mono kicker" fill="#b4f1d1">AGENT NODE</text>
+  <text x="806" y="203" class="sans title">Archivist</text>
+  <text x="806" y="226" class="sans sub">CAS-safe</text>
+  <text x="806" y="244" class="mono" style="font-size:11px; fill:#b4f1d1">wiki_patch</text>
+  <text x="806" y="262" class="sans sub">with citations</text>
+
+  <!-- Bottom: Living Story Bible (Git Wiki) -->
+  <path d="M 858 284 L 858 352 L 826 352" fill="none" stroke="#b4f1d1" stroke-width="1.5" marker-end="url(#nArrowMint)" />
+  <path d="M 275 352 L 275 288" fill="none" stroke="#8ea09a" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#nArrowMint)" />
+  <path d="M 480 352 L 480 288" fill="none" stroke="#8ea09a" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#nArrowMint)" />
+
+  <rect x="36" y="344" width="786" height="104" rx="12" fill="#181b1e" stroke="#3d4944" stroke-width="1.2" />
+  <text x="56" y="370" class="mono kicker" fill="#edc48c">SHARED GIT-BACKED WIKI — LIVING STORY BIBLE</text>
+
+  <rect x="56" y="384" width="174" height="46" rx="8" fill="#202529" stroke="#2f393d" />
+  <text x="70" y="404" class="mono" style="font-size:12px; font-weight:700; fill:#f4f7f5">characters/</text>
+  <text x="70" y="421" class="sans sub">Voice, injuries, secrets</text>
+
+  <rect x="244" y="384" width="174" height="46" rx="8" fill="#202529" stroke="#2f393d" />
+  <text x="258" y="404" class="mono" style="font-size:12px; font-weight:700; fill:#f4f7f5">timeline/</text>
+  <text x="258" y="421" class="sans sub">Exact dates &amp; travel time</text>
+
+  <rect x="432" y="384" width="174" height="46" rx="8" fill="#202529" stroke="#2f393d" />
+  <text x="446" y="404" class="mono" style="font-size:12px; font-weight:700; fill:#f4f7f5">foreshadowing/</text>
+  <text x="446" y="421" class="sans sub">Planted vs. paid-off clues</text>
+
+  <rect x="620" y="384" width="184" height="46" rx="8" fill="#202529" stroke="#2f393d" />
+  <text x="634" y="404" class="mono" style="font-size:12px; font-weight:700; fill:#f4f7f5">world-rules/ + lint</text>
+  <text x="634" y="421" class="sans sub">Hard lore + weekly wiki_lint</text>
+</svg>

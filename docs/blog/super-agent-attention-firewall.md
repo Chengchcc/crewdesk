@@ -64,38 +64,7 @@ On Lark/Feishu and Web, internal worker-to-PA handoffs stay quiet so your phone 
 
 CrewDesk deliberately avoids Docker Compose sprawl, Postgres, and Redis. One Bun runtime and one SQLite database (WAL mode) act as the single source of truth across every surface:
 
-```text
-+-------------------------------------------------------------------+
-|  L1: Surfaces                                                     |
-|  Web Console (Next.js)  |  Lark/Feishu Bot  |  oma TUI / Coding   |
-+-------------------------------------------------------------------+
-                    |  HTTP + AHP WebSocket (/ws/ahp, 1-time ticket)
-                    v
-+-------------------------------------------------------------------+
-|  L2: Product Backend (Elysia + SQLite WAL, 33 tables)             |
-|  - Conversation Ledger (canonical truth + branch projection)      |
-|  - Requirements, Approvals (fail-closed), Two-Agent Delivery Gate |
-|  - Workflow DAG Engine, Reminders, Functional Evals & Auto-Tune   |
-|  - Per-Run Product MCP Servers (single-Run bearer tokens)         |
-+-------------------------------------------------------------------+
-                    |  L3: ACP stdio child-process boundary
-          +---------+-----------------------------------+
-          |                                             |
-          v                                             v
-+-----------------------------+     +-------------------------------+
-|  Front Desk: Super Agent    |     |  Isolated Workshops (Workers) |
-|  (Personal Assistant / PA)  |     |  Coder / Reviewer / Researcher|
-|  - ZERO bash / write / read |     |  - Isolated git copy per req  |
-|  - Product MCP tools only   |     |  - Push locked to agent/<id>  |
-|  - Reads & compiles Wiki    |     |  - OS sandbox + deny rules    |
-+-----------------------------+     +-------------------------------+
-                                                    |
-                                                    v
-                                    +-------------------------------+
-                                    |  Shared Git-Backed Wiki       |
-                                    |  (source-cited durable memory)|
-                                    +-------------------------------+
-```
+![CrewDesk layered system architecture: Surfaces, Elysia + SQLite WAL backend, ACP stdio boundary, Front-Desk PA with zero exec tools, Isolated Workshops, and Shared Git Wiki](../screenshots/crewdesk-architecture.svg)
 
 ### Key Architectural Boundaries
 

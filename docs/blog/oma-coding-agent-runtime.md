@@ -1,7 +1,7 @@
 ---
 title: "Inside oma: Security, Permissions, Compaction, and How It Compares to pi"
 description: A deep look at CrewDesk's standalone Bun coding agent runtime (oma) — covering its OS sandbox, anti-injection permission classifier, pair-safe compaction pipeline, terminal Mermaid UI, and an honest comparison with Mario Zechner's pi.
-date: 2026-12-01
+date: 2026-11-30
 tags: oma, Coding Agent, Security, Compaction, pi, Bun
 image: screenshots/oma-tui-mermaid.png
 ---
@@ -48,7 +48,7 @@ In `bash-sandbox.ts`, shell execution wraps spawns in **Linux Bubblewrap (`bwrap
 
 Two subtle details we learned the hard way:
 
-- **Read-only config mounts inside a writable workspace**: Even when the workspace is writable, `.mcp.json`, `.oma/plugins.json`, `.oma/settings.json`, and `.oma/settings.local.json` are mounted read-only inside `bwrap`, so a running command cannot tamper with its own MCP servers or weaken security rules.
+- **Host home masking + read-only config mounts**: On Linux, `bwrap` mounts `--tmpfs` over `/root`, `/home`, and `/tmp` *before* binding the workspace — keeping `~/.ssh`, `~/.oma`, and `~/.env` invisible — and re-binds `.mcp.json`, `.oma/plugins.json`, `.oma/settings.json`, and `.oma/settings.local.json` read-only even inside a writable workspace so a command can never tamper with its own MCP servers or weaken security rules.
 - **Strict `/dev/tty` isolation**: Headless commands spawn with `detached: true` (portable `setsid`) and `stdin: "ignore"`, so tools like `ssh`/`scp` can never steal keystrokes or print password prompts over the TUI.
 
 ## Context Hygiene: Read-Side Pruning + Pair-Safe Compaction

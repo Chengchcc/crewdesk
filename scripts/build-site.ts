@@ -1098,7 +1098,7 @@ function renderBlogFooter(rootPrefix: string, isZh: boolean): string {
         <div class="footer-links">
           <a href="${homeHref}">${isZh ? "官网首页" : "Website"}</a>
           <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}">${isZh ? "文档" : "Docs"}</a>
-          <a href="${rootPrefix}blog/rss.xml">RSS</a>
+          <a href="${rootPrefix}${isZh ? "blog/zh/rss.xml" : "blog/rss.xml"}">RSS</a>
           <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>
@@ -1116,6 +1116,9 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
     : "Engineering notes on Super Agent attention firewalls, the standalone oma coding agent runtime, and single-box Bun + SQLite architecture.";
   const ogUrl = `${SITE_ORIGIN}/${route}`;
   const ogImage = `${SITE_ORIGIN}/screenshots/social-preview.png`;
+  const rssHref = `${rootPrefix}${isZh ? "blog/zh/rss.xml" : "blog/rss.xml"}`;
+  const gridClass =
+    langPosts.length >= 3 && langPosts.length % 2 === 1 ? "blog-grid has-featured" : "blog-grid";
 
   const cardsHtml = langPosts
     .map((p) => {
@@ -1155,7 +1158,10 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
     <meta property="og:url" content="${ogUrl}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#101214" />
-    <link rel="alternate" type="application/rss+xml" title="CrewDesk Engineering Blog" href="${rootPrefix}blog/rss.xml" />
+    <link rel="canonical" href="${ogUrl}" />
+    <link rel="alternate" hreflang="en" href="${SITE_ORIGIN}/blog/" />
+    <link rel="alternate" hreflang="zh-CN" href="${SITE_ORIGIN}/blog/zh/" />
+    <link rel="alternate" type="application/rss+xml" title="${isZh ? "CrewDesk 工程博客" : "CrewDesk Engineering Blog"}" href="${rssHref}" />
     <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
@@ -1176,12 +1182,12 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
         <h1>${isZh ? "工程笔记与架构实录" : "Engineering Notes & Architecture"}</h1>
         <p>${escapeHtml(description)}</p>
         <div class="blog-hero-actions">
-          <a class="btn btn-secondary" href="${rootPrefix}blog/rss.xml">RSS Feed</a>
+          <a class="btn btn-secondary" href="${rssHref}">RSS Feed</a>
           <a class="btn btn-ghost" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">${isZh ? "查看 GitHub 仓库 ↗" : "View on GitHub ↗"}</a>
         </div>
       </section>
 
-      <section class="blog-grid" aria-label="${isZh ? "文章列表" : "Blog posts"}">
+      <section class="${gridClass}" aria-label="${isZh ? "文章列表" : "Blog posts"}">
         ${cardsHtml}
       </section>
     </main>
@@ -1271,7 +1277,10 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
     <meta property="og:url" content="${ogUrl}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#101214" />
-    <link rel="alternate" type="application/rss+xml" title="CrewDesk Engineering Blog" href="${rootPrefix}blog/rss.xml" />
+    <link rel="canonical" href="${ogUrl}" />
+    ${post.lang === "en" ? `<link rel="alternate" hreflang="en" href="${ogUrl}" />` : post.counterpart ? `<link rel="alternate" hreflang="en" href="${SITE_ORIGIN}/${post.counterpart}" />` : ""}
+    ${post.lang === "zh" ? `<link rel="alternate" hreflang="zh-CN" href="${ogUrl}" />` : post.counterpart ? `<link rel="alternate" hreflang="zh-CN" href="${SITE_ORIGIN}/${post.counterpart}" />` : ""}
+    <link rel="alternate" type="application/rss+xml" title="${isZh ? "CrewDesk 工程博客" : "CrewDesk Engineering Blog"}" href="${rootPrefix}${isZh ? "blog/zh/rss.xml" : "blog/rss.xml"}" />
     <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
@@ -1384,9 +1393,15 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
 `;
 }
 
-function renderBlogRss(posts: readonly BlogPost[]): string {
-  const enPosts = posts.filter((p) => p.lang === "en");
-  const items = enPosts
+function renderBlogRss(posts: readonly BlogPost[], lang: "en" | "zh"): string {
+  const isZh = lang === "zh";
+  const langPosts = posts.filter((p) => p.lang === lang);
+  const channelLink = `${SITE_ORIGIN}/${isZh ? "blog/zh/" : "blog/"}`;
+  const channelTitle = isZh ? "CrewDesk 工程博客" : "CrewDesk Engineering Blog";
+  const channelDesc = isZh
+    ? "关于 Super Agent 注意力管理架构、oma 独立 Coding Agent 运行时与实战案例。"
+    : "Engineering notes on Super Agent attention firewalls, oma coding agent runtime, and practical CrewDesk workflows.";
+  const items = langPosts
     .map((p) => {
       const link = `${SITE_ORIGIN}/${p.route}`;
       const pubDate = new Date(`${p.date}T00:00:00Z`).toUTCString();
@@ -1403,10 +1418,10 @@ function renderBlogRss(posts: readonly BlogPost[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
-    <title>CrewDesk Engineering Blog</title>
-    <link>${SITE_ORIGIN}/blog/</link>
-    <description>Engineering notes on Super Agent attention firewalls, oma coding agent runtime, and single-box Bun + SQLite architecture.</description>
-    <language>en</language>
+    <title>${escapeHtml(channelTitle)}</title>
+    <link>${channelLink}</link>
+    <description>${escapeHtml(channelDesc)}</description>
+    <language>${isZh ? "zh-CN" : "en"}</language>
 ${items}
   </channel>
 </rss>
@@ -1450,7 +1465,8 @@ function build() {
       mkdirSync(dirname(outFile), { recursive: true });
       writeFileSync(outFile, compileBlogPost(post, blogPosts), "utf8");
     }
-    writeFileSync(join(OUT, "blog/rss.xml"), renderBlogRss(blogPosts), "utf8");
+    writeFileSync(join(OUT, "blog/rss.xml"), renderBlogRss(blogPosts, "en"), "utf8");
+    writeFileSync(join(OUT, "blog/zh/rss.xml"), renderBlogRss(blogPosts, "zh"), "utf8");
   }
 
   console.log(

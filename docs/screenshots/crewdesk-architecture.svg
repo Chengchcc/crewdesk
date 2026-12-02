@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img" aria-label="CrewDesk System Architecture Diagram">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111517" />
+      <stop offset="100%" stop-color="#0d1012" />
+    </linearGradient>
+    <linearGradient id="paGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#221d33" />
+      <stop offset="100%" stop-color="#181b1e" />
+    </linearGradient>
+    <linearGradient id="workerGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#182b24" />
+      <stop offset="100%" stop-color="#181b1e" />
+    </linearGradient>
+    <marker id="arrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
+    </marker>
+    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="arrowMute" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#899691" />
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; }
+    .h2 { font-size: 16px; font-weight: 700; fill: #f4f7f5; }
+    .sub { font-size: 12.5px; fill: #9ba7a2; }
+    .item { font-size: 12.5px; fill: #cfd8d4; }
+    .pill-text { font-size: 11.5px; font-weight: 600; }
+    .edge-label { font-size: 11px; fill: #94a39d; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="960" height="600" rx="16" fill="url(#bgGrad)" stroke="#252c2f" stroke-width="1.5" />
+
+  <!-- L1: Surfaces -->
+  <rect x="32" y="24" width="896" height="92" rx="12" fill="#181b1e" stroke="#2c3539" stroke-width="1.2" />
+  <text x="52" y="47" class="mono kicker" fill="#b4f1d1">L1 · SURFACES</text>
+
+  <rect x="52" y="60" width="268" height="42" rx="8" fill="#202529" stroke="#303a3e" />
+  <text x="186" y="80" text-anchor="middle" class="sans h2" style="font-size:14px">Web Console (Next.js 15)</text>
+  <text x="186" y="95" text-anchor="middle" class="mono" style="font-size:11px; fill:#8f9c97">/today · /chat · /workflows · /wiki</text>
+
+  <rect x="346" y="60" width="268" height="42" rx="8" fill="#202529" stroke="#303a3e" />
+  <text x="480" y="80" text-anchor="middle" class="sans h2" style="font-size:14px">Lark / Feishu Bot</text>
+  <text x="480" y="95" text-anchor="middle" class="mono" style="font-size:11px; fill:#8f9c97">Interactive cards · fail-closed approvals</text>
+
+  <rect x="640" y="60" width="268" height="42" rx="8" fill="#202529" stroke="#303a3e" />
+  <text x="774" y="80" text-anchor="middle" class="sans h2" style="font-size:14px">oma CLI / TUI &amp; PTY</text>
+  <text x="774" y="95" text-anchor="middle" class="mono" style="font-size:11px; fill:#8f9c97">Standalone terminal · worktree coding</text>
+
+  <!-- Connector L1 -> L2 -->
+  <line x1="480" y1="116" x2="480" y2="152" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#arrowMint)" />
+  <rect x="316" y="122" width="328" height="22" rx="11" fill="#131917" stroke="#2a463b" />
+  <text x="480" y="137" text-anchor="middle" class="mono edge-label" style="fill:#b4f1d1">HTTP + AHP WebSocket (/ws/ahp · 1-time ticket)</text>
+
+  <!-- L2: Product Backend -->
+  <rect x="32" y="156" width="896" height="128" rx="12" fill="#181b1e" stroke="#32463d" stroke-width="1.3" />
+  <text x="52" y="180" class="mono kicker" fill="#b4f1d1">L2 · PRODUCT BACKEND — SINGLE BUN + SQLITE WAL (33 TABLES)</text>
+
+  <rect x="52" y="194" width="204" height="72" rx="8" fill="#202529" stroke="#2d373b" />
+  <text x="66" y="216" class="sans h2" style="font-size:13.5px">Conversation Ledger</text>
+  <text x="66" y="235" class="sans sub">Canonical single truth</text>
+  <text x="66" y="253" class="sans sub">Branch projection &amp; replay</text>
+
+  <rect x="270" y="194" width="204" height="72" rx="8" fill="#202529" stroke="#2d373b" />
+  <text x="284" y="216" class="sans h2" style="font-size:13.5px">Attention &amp; Gates</text>
+  <text x="284" y="235" class="sans sub">Requirements &amp; /today</text>
+  <text x="284" y="253" class="sans sub">Fail-closed approvals &amp; gate</text>
+
+  <rect x="488" y="194" width="204" height="72" rx="8" fill="#202529" stroke="#2d373b" />
+  <text x="502" y="216" class="sans h2" style="font-size:13.5px">Workflow &amp; Evals</text>
+  <text x="502" y="235" class="sans sub">DAG engine + rework budget</text>
+  <text x="502" y="253" class="sans sub">Functional evals &amp; Auto-Tune</text>
+
+  <rect x="706" y="194" width="202" height="72" rx="8" fill="#202529" stroke="#2d373b" />
+  <text x="720" y="216" class="sans h2" style="font-size:13.5px">Product MCP Servers</text>
+  <text x="720" y="235" class="sans sub">Per-Run bearer tokens</text>
+  <text x="720" y="253" class="sans sub">Revoked immediately on settle</text>
+
+  <!-- Connector L2 -> L3 Split -->
+  <path d="M 480 284 L 480 308 L 246 308 L 246 334" fill="none" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#arrowViolet)" />
+  <path d="M 480 284 L 480 308 L 702 308 L 702 334" fill="none" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#arrowMint)" />
+  <rect x="330" y="296" width="300" height="22" rx="11" fill="#14171a" stroke="#323b40" />
+  <text x="480" y="311" text-anchor="middle" class="mono edge-label" style="fill:#d2dcd8">L3 · ACP stdio child-process boundary</text>
+
+  <!-- Left Box: Front Desk PA -->
+  <rect x="32" y="338" width="428" height="156" rx="12" fill="url(#paGrad)" stroke="#62538f" stroke-width="1.4" />
+  <text x="52" y="362" class="mono kicker" fill="#b8a5ed">FRONT DESK · SUPER AGENT (PA)</text>
+  <rect x="312" y="346" width="132" height="22" rx="11" fill="#36283f" stroke="#78548c" />
+  <text x="378" y="361" text-anchor="middle" class="mono pill-text" fill="#f3c6e8">ZERO EXEC TOOLS</text>
+
+  <text x="52" y="392" class="sans item">• No bash, read, write, edit, or eval in tool registry</text>
+  <text x="52" y="414" class="sans item">• Turns rough intent into tracked Requirements</text>
+  <text x="52" y="436" class="sans item">• Answers routine worker blockers from Git Wiki</text>
+  <text x="52" y="458" class="sans item">• Propose ≠ Save for config, workflows &amp; patches</text>
+  <text x="52" y="480" class="mono" style="font-size:11.5px; fill:#b8a5ed">Tools: Product MCP only (dispatch · wiki · evals)</text>
+
+  <!-- Right Box: Isolated Workshops -->
+  <rect x="484" y="338" width="444" height="156" rx="12" fill="url(#workerGrad)" stroke="#3b6e58" stroke-width="1.4" />
+  <text x="504" y="362" class="mono kicker" fill="#b4f1d1">ISOLATED WORKSHOPS · SPECIALIST WORKERS</text>
+
+  <text x="504" y="392" class="sans item">• Coder, Reviewer &amp; Researcher in isolated child sessions</text>
+  <text x="504" y="414" class="sans item">• Isolated git copy per Requirement; push locked to agent/&lt;id&gt;</text>
+  <text x="504" y="436" class="sans item">• OS sandbox (bwrap / Seatbelt) + deny_write_paths &amp; rules</text>
+  <text x="504" y="458" class="sans item">• 2nd independent worker clears the Two-Agent Delivery Gate</text>
+  <text x="504" y="480" class="mono" style="font-size:11.5px; fill:#b4f1d1">Runtime: oma (daily) · Claude / pi / omp (ACP experimental)</text>
+
+  <!-- Bidirectional escalation between PA and Workers -->
+  <line x1="460" y1="416" x2="484" y2="416" stroke="#edc48c" stroke-width="1.6" stroke-dasharray="3 3" />
+
+  <!-- Bottom: Shared Git-Backed Wiki -->
+  <line x1="246" y1="494" x2="246" y2="520" stroke="#899691" stroke-width="1.4" marker-end="url(#arrowMute)" />
+  <line x1="702" y1="494" x2="702" y2="520" stroke="#899691" stroke-width="1.4" marker-end="url(#arrowMute)" />
+
+  <rect x="32" y="524" width="896" height="54" rx="10" fill="#181b1e" stroke="#453b2c" stroke-width="1.2" />
+  <text x="54" y="547" class="mono kicker" fill="#edc48c">SHARED GIT-BACKED WIKI</text>
+  <text x="54" y="566" class="sans sub">Plain Markdown committed to git · raw/ source citations · CAS-safe wiki_patch · automated wiki_lint</text>
+  <rect x="748" y="538" width="160" height="26" rx="13" fill="#2c2419" stroke="#665336" />
+  <text x="828" y="555" text-anchor="middle" class="mono pill-text" fill="#edc48c">COMPOUNDING MEMORY</text>
+</svg>

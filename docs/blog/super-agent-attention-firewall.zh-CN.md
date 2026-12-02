@@ -66,38 +66,7 @@ Worker 的 `project_push` 在代码层被锁死只能推 `agent/<runId>` 分支�
 
 为了把个人和小团队的自托管成本压到最低，CrewDesk 刻意放弃了 Docker Compose、Postgres 和 Redis，整套系统只依赖**单机 Bun + 单个 SQLite 文件（WAL 模式）**：
 
-```text
-+-------------------------------------------------------------------+
-|  L1: 交互入口层 (Surfaces)                                         |
-|  Web 控制台 (Next.js)  |  飞书 / Lark Bot  |  oma TUI / Coding     |
-+-------------------------------------------------------------------+
-                    |  HTTP + AHP WebSocket (/ws/ahp，一次性 Ticket)
-                    v
-+-------------------------------------------------------------------+
-|  L2: 产品控制面 (Elysia + SQLite WAL，33 张表)                     |
-|  - 统一对话账本 (Conversation Ledger，唯一事实源 + 分支投影)        |
-|  - 事项 Requirement、Fail-Closed 审批、二号成员交付门              |
-|  - Workflow DAG 引擎、定时提醒、Functional Evals 与 Auto-Tune      |
-|  - 单 Run 作用域 Product MCP Server（结单即吊销 Bearer Token）     |
-+-------------------------------------------------------------------+
-                    |  L3: ACP stdio 子进程边界
-          +---------+-----------------------------------+
-          |                                             |
-          v                                             v
-+-----------------------------+     +-------------------------------+
-|  前台：Super Agent (PA)      |     |  后台：隔离车间 (Workers)      |
-|  - 物理禁用 bash / 写 / 读   |     |  Coder / Reviewer / Researcher|
-|  - 仅挂载 Product MCP 工具   |     |  - 按事项分配独立 Git 副本     |
-|  - 查/写共享 Git Wiki        |     |  - 仅允许推 agent/<runId>      |
-|                             |     |  - OS 沙箱 + 路径/命令黑名单   |
-+-----------------------------+     +-------------------------------+
-                                                    |
-                                                    v
-                                    +-------------------------------+
-                                    |  共享 Git-Backed Wiki         |
-                                    |  （带来源引用的长期团队记忆）   |
-                                    +-------------------------------+
-```
+![CrewDesk 系统架构图：入口层、Elysia + SQLite WAL 控制面、ACP 子进程边界、前台无执行权限 PA、后台隔离车间与共享 Git Wiki](../screenshots/crewdesk-architecture-zh.svg)
 
 ### 几个关键的架构取舍
 
