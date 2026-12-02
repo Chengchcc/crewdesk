@@ -36,6 +36,7 @@
 }
 
 html {
+  color-scheme: dark;
   scroll-behavior: smooth;
   background: var(--canvas);
   color: var(--ink);

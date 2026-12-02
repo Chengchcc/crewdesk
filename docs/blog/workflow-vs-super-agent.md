@@ -53,7 +53,10 @@ Here is how CrewDesk implements that single tree (being explicit about what is *
 At execution start, `resolveExecutionOwnership()` resolves a single host PA conversation in priority order:
 
 ```text
-explicit conversationId -> workflow.notifyConversationId -> latest root chat for projectId -> latest global root chat
+1. explicit conversationId
+2. workflow.notifyConversationId
+3. latest root chat for projectId
+4. latest global root chat
 ```
 
 From that point on, every worker node spawned by the Workflow sets `parentConversationId = hostConversationId` and posts a lightweight `dispatchTo: { conversationId }` progress card to the host room (`trigger: false`, so it does not wake or bill the PA).

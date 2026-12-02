@@ -44,7 +44,7 @@ image: screenshots/workflow-vs-super-agent-zh.svg
 
 > **所有团队协作都长在同一棵「宿主 PA 会话 → Worker 子会话」树上。PA 自主 `dispatch` 是手动驾驶，Workflow DAG 只是挂在这条宿主会话上的「L3 自动驾驶剧本」。**
 
-就像在高速上开辅助驾驶：你打开或接管 L3 自动驾驶时，不需要下车换另一辆车。底盘（宿主会话账本）、后备箱（共享 Requirement 与 Git Worktree）和乘客（团队成员）全都是同一套，切换的只是**「下一步由人/PA 临场决定，还是按确定性剧本自动推进」**。
+就像在高速上开辅助驾驶：你打开或接管 L3 自动驾驶时，不需要下车换另一辆车。底盘（宿主会话账本）、后备箱（共享 Requirement 与 Git Worktree）和乘客（团队成员）全都是同一套，切换的只是「**下一步由人/PA 临场决定，还是按确定性剧本自动推进**」。
 
 具体落在四项机制上（明确区分 **Phase 1 已落地** 与 **Phase 2 / 3 演进路线**）：
 
@@ -53,7 +53,10 @@ image: screenshots/workflow-vs-super-agent-zh.svg
 每次 Workflow 启动时，`resolveExecutionOwnership()` 按固定优先级锁定唯一宿主 PA 会话：
 
 ```text
-触发入参 conversationId -> workflow.notifyConversationId -> 同 projectId 最新根会话 -> 全站最新根会话
+1. 触发入参 conversationId
+2. workflow.notifyConversationId
+3. 同 projectId 最新根会话
+4. 全站最新根会话
 ```
 
 此后，Workflow 拉起的每个 Worker 节点都会写入 `parentConversationId = hostConversationId`，并向宿主会话写入一条与 PA `dispatch` 同构的 `dispatchTo: { conversationId }` 进展跳转卡（`trigger: false`，绝不额外唤醒 PA 烧 Token）。

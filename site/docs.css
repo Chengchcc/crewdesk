@@ -266,10 +266,11 @@
 
 .docs-prose h1 {
   margin: 0 0 18px;
-  font-size: clamp(1.75rem, 3.2vw, 2.3rem);
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.18;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+  text-wrap: balance;
   color: var(--ink-strong);
 }
 
@@ -372,6 +373,8 @@
   border: 1px solid var(--hairline-soft);
   background: var(--panel);
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-soft) transparent;
 }
 
 .prose-code-block pre {
@@ -391,6 +394,8 @@
   overflow: hidden;
   display: block;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-soft) transparent;
 }
 
 .docs-prose thead {
@@ -430,6 +435,13 @@
   border-radius: 12px;
   border: 1px solid var(--hairline-soft);
   background: var(--panel);
+}
+
+.docs-prose img[src$=".svg"] {
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
 }
 
 /* ── Pagination & Footer Meta ── */
