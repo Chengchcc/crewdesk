@@ -21,6 +21,7 @@ import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { AskQuestionCard } from "./AskQuestionCard";
 import { DagStatsBar } from "./DagStatsBar";
+import { HumanGateContextPanel } from "./HumanGateContextPanel";
 import { humanizeWorkflowError } from "./humanize-error";
 import { RunConsole } from "./RunConsole";
 import { type NodeStatus, WorkflowCanvas } from "./WorkflowCanvas";
@@ -428,24 +429,31 @@ export function ExecutionTraceView({
                     </div>
                   </div>
                 ) : (
-                  <AskQuestionCard
-                    title={pendingHuman.question ?? t("A few questions")}
-                    input={{
-                      questions:
-                        (
-                          pendingHuman.form as
-                            | { questions?: AskQuestionInput["questions"] }
-                            | undefined
-                        )?.questions ?? [],
-                    }}
-                    onSubmit={async (result) => {
-                      await api.resolveWorkflowHumanTask(execution.executionId, {
-                        nodeId: pendingHuman!.nodeId,
-                        answer: { answers: result.answers } as Record<string, unknown>,
-                      });
-                      router.refresh();
-                    }}
-                  />
+                  <>
+                    <HumanGateContextPanel
+                      definition={execution.definition}
+                      nodeRuns={nodeRuns}
+                      humanNodeId={pendingHuman.nodeId}
+                    />
+                    <AskQuestionCard
+                      title={pendingHuman.question ?? t("A few questions")}
+                      input={{
+                        questions:
+                          (
+                            pendingHuman.form as
+                              | { questions?: AskQuestionInput["questions"] }
+                              | undefined
+                          )?.questions ?? [],
+                      }}
+                      onSubmit={async (result) => {
+                        await api.resolveWorkflowHumanTask(execution.executionId, {
+                          nodeId: pendingHuman!.nodeId,
+                          answer: { answers: result.answers } as Record<string, unknown>,
+                        });
+                        router.refresh();
+                      }}
+                    />
+                  </>
                 )}
               </div>
             )}

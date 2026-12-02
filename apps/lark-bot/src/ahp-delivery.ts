@@ -54,6 +54,13 @@ export interface AhpDeliveryDeps {
    *  very next AHP frame without restarting the watcher. */
   readonly getNotifyMode?: () => ConversationNotifyMode;
   readonly onSend: (chatId: string, text: string, idempotencyKey: string) => Promise<void>;
+  /** Optional CardKit renderer for actionable workflow system notices. Returns
+   *  `true` if sent as a card; `false` degrades cleanly to plain `onSend`. */
+  readonly onSendWorkflowAlert?: (
+    chatId: string,
+    text: string,
+    idempotencyKey: string,
+  ) => Promise<boolean>;
   readonly onRebind?: (oldConversationId: string, newConversationId: string) => void;
   readonly sendTextOnly?: (chatId: string, text: string, conversationId?: string) => Promise<void>;
   /** A produced artifact (#65 output direction), carried to the chat by the
@@ -63,6 +70,34 @@ export interface AhpDeliveryDeps {
   /** The state itself, for whatever else watches this conversation. The run card reads its own
    *  run out of it (ADR 0040 decision 4), so it is fed the same snapshot the delivery is. */
   readonly onChatState?: (state: ChatState, target: AhpDeliveryTarget) => void | Promise<void>;
+}
+
+const WORKFLOW_ALERT_PREFIXES = [
+  "【Workflow 等待人工确认】",
+  "【Workflow 完成 · 需要你裁决】",
+  "【Workflow 失败】",
+  "【Workflow 定时熔断】",
+] as const;
+
+/** Extract an actionable workflow lifecycle notice posted by the backend as a
+ *  system ledger-only row (`authorAgentId === "system"`, empty `responseParts`).
+ *  These bypass `quiet` mode so human approval gates & failures never get missed
+ *  when a workflow was started from Web / API / Cron rather than Lark. */
+function extractActionableSystemAlert(
+  turn: ChatState["turns"][number],
+): { readonly messageId: string; readonly text: string } | null {
+  if (turn.responseParts.length > 0) return null;
+  const msg: unknown = turn.message;
+  if (typeof msg !== "object" || msg === null) return null;
+  const text = "text" in msg && typeof msg.text === "string" ? msg.text.trim() : "";
+  if (text === "" || !WORKFLOW_ALERT_PREFIXES.some((p) => text.startsWith(p))) return null;
+  if (!("_meta" in msg) || typeof msg._meta !== "object" || msg._meta === null) return null;
+  const meta = msg._meta;
+  const author =
+    "authorAgentId" in meta && typeof meta.authorAgentId === "string" ? meta.authorAgentId : "";
+  const messageId = "messageId" in meta && typeof meta.messageId === "string" ? meta.messageId : "";
+  if (author !== "system" || messageId === "") return null;
+  return { messageId, text };
 }
 
 /** Mark every already-settled turn in `state.turns` as delivered for `target`
@@ -75,8 +110,29 @@ export function markSettledTurnsDelivered(
   db: Database,
 ): number {
   let marked = 0;
+  const now = Date.now();
   for (const turn of state.turns) {
     marked += markPartsDeliveredSilently(turn.responseParts, target, db);
+    const alert = extractActionableSystemAlert(turn);
+    if (alert) {
+      const existing = getMessageDelivery(
+        db,
+        target.conversationId,
+        alert.messageId,
+        target.larkChatId,
+      );
+      if (!existing || !isSucceededMessageState(MessageStateSchema.parse(existing.lastState))) {
+        upsertMessageDelivery(db, {
+          conversationId: target.conversationId,
+          messageId: alert.messageId,
+          larkChatId: target.larkChatId,
+          lastState: "done",
+          lastSeq: 0,
+          updatedAt: now,
+        });
+        marked++;
+      }
+    }
   }
   return marked;
 }
@@ -122,6 +178,38 @@ export async function deliverChatState(
 ): Promise<void> {
   const notifyMode = deps.getNotifyMode?.() ?? deps.notifyMode ?? "mirror";
   for (const turn of state.turns) {
+    // High-priority workflow lifecycle alerts (human gates, adjudication, failures)
+    // arrive as system ledger-only turns with empty responseParts — always deliver
+    // them once (bypassing quiet mode) so Web/Cron workflows never go unnoticed.
+    const systemAlert = extractActionableSystemAlert(turn);
+    if (systemAlert) {
+      if (isDelivered(deps.db, target, systemAlert.messageId)) continue;
+      const key = larkIdempotencyKey(target.larkChatId, systemAlert.messageId, 0);
+      if (deps.onSendWorkflowAlert) {
+        const sentAsCard = await deps
+          .onSendWorkflowAlert(target.larkChatId, systemAlert.text, key)
+          .catch(() => false);
+        if (sentAsCard) {
+          upsertMessageDelivery(deps.db, {
+            conversationId: target.conversationId,
+            messageId: systemAlert.messageId,
+            larkChatId: target.larkChatId,
+            lastState: "done",
+            lastSeq: 0,
+            updatedAt: Date.now(),
+          });
+          continue;
+        }
+      }
+      await sendOneText(
+        systemAlert.messageId,
+        systemAlert.text,
+        [systemAlert.messageId],
+        target,
+        deps,
+      );
+      continue;
+    }
     const originatedInLark = getRunCard(deps.db, turn.id) !== null;
     const deliverable = shouldDeliverSettledTurn({
       turn,

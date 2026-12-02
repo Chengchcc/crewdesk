@@ -15,7 +15,7 @@ import {
   rememberLesson,
   resolveDispatchProject,
 } from "./wiring-product-tools.js";
-import { hasPendingHumanDecision } from "./wiring-workflows.js";
+import { extractWaitingHumanContext, hasPendingHumanDecision } from "./wiring-workflows.js";
 
 function seedAgent(db: ReturnType<typeof openDb>, id: string, config: unknown): void {
   const now = Date.now();
@@ -406,6 +406,38 @@ describe("observeCommittedTurn", () => {
     expect(hasPendingHumanDecision("发现两页说法不一致，待裁决：concepts/a.md")).toBe(true);
     expect(hasPendingHumanDecision("检查了 8 页，改了 2 处，0 处留给人类裁决。")).toBe(false);
     expect(hasPendingHumanDecision("检查了 8 页，无待裁决项。")).toBe(false);
+  });
+
+  test("extractWaitingHumanContext summarizes verdict, rework rounds, file paths, and notes", () => {
+    const text = extractWaitingHumanContext([
+      { nodeId: "start", status: "completed", output: {} },
+      { nodeId: "draft_chapter", status: "superseded", output: { draftPath: "drafts/v1.md" } },
+      { nodeId: "continuity_audit", status: "superseded", output: { verdict: "REVISE" } },
+      {
+        nodeId: "draft_chapter",
+        status: "completed",
+        output: { draftPath: "drafts/vol3-ch10.md", summary: "Fixed W1-W8" },
+      },
+      {
+        nodeId: "continuity_audit",
+        status: "completed",
+        output: {
+          verdict: "PASS",
+          reportPath: "reports/vol3-ch10-audit.md",
+          reason: "All rework items resolved cleanly.",
+          revisionNotes: "Optional polish on line 15.",
+        },
+      },
+    ]);
+    expect(text).toContain("结论：PASS");
+    expect(text).toContain("已自动返工 1 轮");
+    expect(text).toContain("reports/vol3-ch10-audit.md");
+    expect(text).toContain("drafts/vol3-ch10.md");
+    expect(text).toContain("All rework items resolved cleanly.");
+    expect(text).toContain("Optional polish on line 15.");
+    expect(extractWaitingHumanContext([{ nodeId: "start", status: "completed", output: {} }])).toBe(
+      "",
+    );
   });
 
   test("skips front-desk-only observations for worker role", async () => {

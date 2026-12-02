@@ -288,4 +288,119 @@ describe("AHP delivery of produced images (#65 output direction)", () => {
     expect(sentText).toEqual(["live reply"]);
     expect(sentImg).toEqual([]);
   });
+
+  test("delivers actionable system workflow alerts once even in quiet mode, and markSettledTurnsDelivered suppresses historical ones", async () => {
+    const sent: string[] = [];
+    const alertState: ChatState = {
+      resource: "ahp-chat:/c1",
+      title: "t",
+      status: 1 as never,
+      modifiedAt: new Date(0).toISOString(),
+      turns: [
+        {
+          id: "sys-1",
+          startedAt: new Date(0).toISOString(),
+          message: {
+            text: "【Workflow 等待人工确认】novel-chapter-pipeline（执行 ex1，节点 author_review）",
+            origin: { kind: "user" as never },
+            _meta: { messageId: "msg:c1:system:wf1", authorAgentId: "system" },
+          } as never,
+          responseParts: [],
+        },
+        {
+          id: "sys-2",
+          startedAt: new Date(0).toISOString(),
+          message: {
+            text: "【Workflow 完成】novel-chapter-pipeline（执行 ex0）已结束",
+            origin: { kind: "user" as never },
+            _meta: { messageId: "msg:c1:system:wf0", authorAgentId: "system" },
+          } as never,
+          responseParts: [],
+        },
+      ],
+    };
+
+    const deps = {
+      db,
+      notifyMode: "quiet" as const,
+      onSend: async (_chat: string, text: string) => {
+        sent.push(text);
+      },
+    };
+    await deliverChatState(alertState, target, deps);
+    // Second pass is idempotent — never double-sends.
+    await deliverChatState(alertState, target, deps);
+    expect(sent).toEqual([
+      "【Workflow 等待人工确认】novel-chapter-pipeline（执行 ex1，节点 author_review）",
+    ]);
+
+    // Binding an existing conversation marks historical workflow alerts as delivered without sending.
+    const target2 = { conversationId: "c1", larkChatId: "chat-2" };
+    const marked = markSettledTurnsDelivered(alertState, target2, db);
+    expect(marked).toBe(1);
+    const sent2: string[] = [];
+    await deliverChatState(alertState, target2, {
+      db,
+      notifyMode: "quiet",
+      onSend: async (_chat, text) => {
+        sent2.push(text);
+      },
+    });
+    expect(sent2).toEqual([]);
+  });
+
+  test("prefers onSendWorkflowAlert card delivery and falls back to plain text if card fails", async () => {
+    const cardTarget = { conversationId: "c1", larkChatId: "chat-card" };
+    const alertState: ChatState = {
+      resource: "ahp-chat:/c1",
+      title: "t",
+      status: 1 as never,
+      modifiedAt: new Date(0).toISOString(),
+      turns: [
+        {
+          id: "sys-card-1",
+          startedAt: new Date(0).toISOString(),
+          message: {
+            text: "【Workflow 等待人工确认】novel-chapter-pipeline（执行 ex99，节点 author_review）",
+            origin: { kind: "user" as never },
+            _meta: { messageId: "msg:c1:system:card1", authorAgentId: "system" },
+          } as never,
+          responseParts: [],
+        },
+        {
+          id: "sys-card-2",
+          startedAt: new Date(0).toISOString(),
+          message: {
+            text: "【Workflow 失败】novel-continuity-check（执行 ex100）失败：boom",
+            origin: { kind: "user" as never },
+            _meta: { messageId: "msg:c1:system:card2", authorAgentId: "system" },
+          } as never,
+          responseParts: [],
+        },
+      ],
+    };
+
+    const cards: string[] = [];
+    const texts: string[] = [];
+    const deps = {
+      db,
+      notifyMode: "quiet" as const,
+      onSendWorkflowAlert: async (_chat: string, text: string) => {
+        if (text.includes("ex99")) {
+          cards.push(text);
+          return true;
+        }
+        return false; // simulate card failure -> must degrade to plain text
+      },
+      onSend: async (_chat: string, text: string) => {
+        texts.push(text);
+      },
+    };
+    await deliverChatState(alertState, cardTarget, deps);
+    await deliverChatState(alertState, cardTarget, deps); // idempotent replay
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain("ex99");
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("ex100");
+  });
 });

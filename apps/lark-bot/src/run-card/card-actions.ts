@@ -122,7 +122,14 @@ export type RunCardAction =
   | { action: "feedback_down"; runId: string }
   | { action: "feedback_tag"; runId: string; tag: RunFeedbackTag }
   | { action: "undo_req_close"; runId: string; requirementId: string }
-  | { action: "workflow_human"; executionId: string; nodeId: string; approved: boolean }
+  | {
+      action: "workflow_human";
+      executionId: string;
+      nodeId: string;
+      approved: boolean;
+      answer?: Record<string, unknown>;
+      label?: string;
+    }
   | { action: "proposal_decision"; proposalId: string; decision: "adopted" | "discarded" }
   /** ADR 0037: drop a message that is still waiting. Cancels THAT input — the
    *  turn already running is untouched. */
@@ -183,15 +190,28 @@ export function decodeActionValue(raw: string): RunCardAction | null {
   const runIdValid = typeof runId === "string" && runId.length > 0;
   const callIdValid = typeof callId === "string" && callId.length > 0;
   const approved = "approved" in parsed ? parsed.approved : undefined;
+  const wfAnswer = "answer" in parsed ? parsed.answer : undefined;
+  const wfLabel = "label" in parsed ? parsed.label : undefined;
   if (
     action === "workflow_human" &&
     typeof executionId === "string" &&
     executionId.length > 0 &&
     typeof wfNodeId === "string" &&
-    wfNodeId.length > 0 &&
-    typeof approved === "boolean"
+    wfNodeId.length > 0
   ) {
-    return { action: "workflow_human", executionId, nodeId: wfNodeId, approved };
+    if (typeof approved === "boolean") {
+      return { action: "workflow_human", executionId, nodeId: wfNodeId, approved };
+    }
+    if (typeof wfAnswer === "object" && wfAnswer !== null && !Array.isArray(wfAnswer)) {
+      return {
+        action: "workflow_human",
+        executionId,
+        nodeId: wfNodeId,
+        approved: true,
+        answer: Object.fromEntries(Object.entries(wfAnswer)),
+        ...(typeof wfLabel === "string" && wfLabel.trim() !== "" ? { label: wfLabel.trim() } : {}),
+      };
+    }
   }
   if (action === "stop" && runIdValid) return { action: "stop", runId };
   if (action === "feedback_up" && runIdValid) return { action: "feedback_up", runId };
@@ -277,6 +297,7 @@ export interface CardActionDeps {
     executionId: string,
     nodeId: string,
     approved: boolean,
+    opts?: { answer?: Record<string, unknown>; label?: string; messageId?: string },
   ) => Promise<{ error?: unknown }>;
   /** Adopt or discard a conversation proposal from its Lark card. */
   resolveProposal?: (
@@ -355,12 +376,17 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       return "rejected";
     }
     deps.log(
-      `card workflow-human: operator=${event.operatorId} exec=${action.executionId} node=${action.nodeId} approved=${action.approved}`,
+      `card workflow-human: operator=${event.operatorId} exec=${action.executionId} node=${action.nodeId} approved=${action.approved}${action.label ? ` label=${action.label}` : ""}`,
     );
     const { error } = await deps.resolveWorkflowHuman(
       action.executionId,
       action.nodeId,
       action.approved,
+      {
+        ...(action.answer ? { answer: action.answer } : {}),
+        ...(action.label ? { label: action.label } : {}),
+        messageId: event.messageId,
+      },
     );
     if (error) {
       releaseEventId(event.eventId);

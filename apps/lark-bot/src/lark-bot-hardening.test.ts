@@ -133,6 +133,42 @@ describe("card-actions security & invariants", () => {
       "workflow-human-resolved",
     );
     expect(resolved).toBe(1);
+
+    // Structured answer payload (e.g. select enum from workflow notice card) forwards answer+label+messageId.
+    let receivedAnswer: Record<string, unknown> | undefined;
+    let receivedLabel: string | undefined;
+    let receivedMsgId: string | undefined;
+    const structuredDeps: CardActionDeps = {
+      ...baseDeps,
+      resolveWorkflowHuman: async (_execId, _nodeId, _approved, opts) => {
+        receivedAnswer = opts?.answer;
+        receivedLabel = opts?.label;
+        receivedMsgId = opts?.messageId;
+        return {};
+      },
+    };
+    const structuredLine = JSON.stringify({
+      event_id: "e-structured",
+      operator_id: "ou_owner",
+      chat_id: "oc_wf",
+      message_id: "om_wf",
+      action_tag: "button",
+      action_value: JSON.stringify({
+        action: "workflow_human",
+        executionId: "exec-1",
+        nodeId: "author_review",
+        answer: { answers: [{ id: "decision", selectedValues: ["approve"] }] },
+        label: "approve",
+      }),
+    });
+    expect(await handleCardActionLine(structuredLine, structuredDeps)).toBe(
+      "workflow-human-resolved",
+    );
+    expect(receivedAnswer).toEqual({
+      answers: [{ id: "decision", selectedValues: ["approve"] }],
+    });
+    expect(receivedLabel).toBe("approve");
+    expect(receivedMsgId).toBe("om_wf");
   });
 
   test("proposal_decision rejects forged cards without a matching proposal_card row and enforces operator auth", async () => {

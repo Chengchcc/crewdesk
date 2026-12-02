@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HumanGateContextPanel } from "@/components/workflow/HumanGateContextPanel";
 import { useGateTrace, useResolveGate } from "@/features/runs/hooks";
 import { budgetGateOf, type GateDecision, type GateLike, gateAnswer } from "@/features/today/zones";
 import { t } from "@/lib/i18n";
@@ -152,6 +153,14 @@ export function GateScopeDialog({
   } else {
     body = (
       <div className="space-y-2">
+        {trace.data && (
+          <HumanGateContextPanel
+            definition={trace.data.execution.definition}
+            nodeRuns={trace.data.nodeRuns}
+            humanNodeId={pending.nodeId}
+            compact
+          />
+        )}
         <p className="text-xs/relaxed text-(--mute)">
           {t(
             "This gate asks questions. They are answered with its form on the execution page; this view does not collect them.",

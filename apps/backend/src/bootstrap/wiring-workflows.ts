@@ -82,13 +82,103 @@ function extractWorkflowSummary(
     }
     if (typeof nr.output === "object" && !Array.isArray(nr.output)) {
       const obj = nr.output as Record<string, unknown>;
-      for (const key of ["summary", "conclusion", "report", "message", "text"]) {
+      for (const key of ["summary", "conclusion", "reason", "report", "message", "text"]) {
         const val = obj[key];
         if (typeof val === "string" && val.trim() !== "") return val.trim();
       }
     }
   }
   return "";
+}
+
+/** Build concise review-context lines from completed upstream node runs so a
+ *  waiting_human notification in chat/Lark tells the user what was produced,
+ *  whether auto-rework already ran, and why it reached the gate. */
+export function extractWaitingHumanContext(
+  nodeRuns: ReadonlyArray<{ nodeId?: string; status: string; output?: unknown }>,
+): string {
+  const supersededByNode = new Map<string, number>();
+  const latestCompleted: Array<{ nodeId: string; output: Record<string, unknown> }> = [];
+  for (const nr of nodeRuns) {
+    const id = nr.nodeId ?? "";
+    if (id === "start") continue;
+    if (nr.status === "superseded") {
+      supersededByNode.set(id, (supersededByNode.get(id) ?? 0) + 1);
+      continue;
+    }
+    if (
+      nr.status === "completed" &&
+      nr.output !== null &&
+      nr.output !== undefined &&
+      typeof nr.output === "object" &&
+      !Array.isArray(nr.output)
+    ) {
+      const existing = latestCompleted.findIndex((item) => item.nodeId === id);
+      const entry = { nodeId: id, output: nr.output as Record<string, unknown> };
+      if (existing >= 0) latestCompleted[existing] = entry;
+      else latestCompleted.push(entry);
+    }
+  }
+  if (latestCompleted.length === 0) return "";
+  let reworkRounds = 0;
+  for (const count of supersededByNode.values()) {
+    if (count > reworkRounds) reworkRounds = count;
+  }
+
+  const paths: string[] = [];
+  let verdict = "";
+  let headline = "";
+  let notes = "";
+  for (let i = latestCompleted.length - 1; i >= 0; i--) {
+    const out = latestCompleted[i]!.output;
+    for (const key of ["draftPath", "reportPath", "outputPath"]) {
+      const val = out[key];
+      if (typeof val === "string" && val.trim() !== "" && !paths.includes(val.trim())) {
+        paths.push(val.trim());
+      }
+    }
+    if (!verdict) {
+      for (const key of ["verdict", "decision"]) {
+        const val = out[key];
+        if (typeof val === "string" && val.trim() !== "" && val.trim().length <= 40) {
+          verdict = val.trim();
+          break;
+        }
+      }
+    }
+    if (!headline) {
+      for (const key of ["reason", "summary", "feedback", "conclusion", "message"]) {
+        const val = out[key];
+        if (typeof val === "string" && val.trim() !== "") {
+          headline = val.trim();
+          break;
+        }
+      }
+    }
+    if (!notes) {
+      for (const key of ["revisionNotes", "humanQuestions", "fixTasks"]) {
+        const val = out[key];
+        if (typeof val === "string" && val.trim() !== "" && val.trim() !== headline) {
+          notes = val.trim();
+          break;
+        }
+      }
+    }
+  }
+
+  const lines: string[] = [];
+  const metaParts: string[] = [];
+  if (verdict) metaParts.push(`结论：${verdict}`);
+  if (reworkRounds > 0) metaParts.push(`已自动返工 ${reworkRounds} 轮`);
+  if (paths.length > 0) metaParts.push(`文件：${paths.join("、")}`);
+  if (metaParts.length > 0) lines.push(metaParts.join("｜"));
+  if (headline) {
+    lines.push(`摘要：${headline.length > 260 ? `${headline.slice(0, 260)}…` : headline}`);
+  }
+  if (notes) {
+    lines.push(`补充：${notes.length > 180 ? `${notes.slice(0, 180)}…` : notes}`);
+  }
+  return lines.join("\n");
 }
 
 /** Wire Agentic Workflow storage (git-backed store), node runners, execution
@@ -155,11 +245,18 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
   const onExecutionStateChange = async (event: WorkflowLifecycleNotification): Promise<void> => {
     const targetRoom = resolveNotificationRoom(event.conversationId);
     if (!targetRoom) return;
+    const execUrlPath = `/workflows/${encodeURIComponent(event.workflowId)}/executions/${encodeURIComponent(event.executionId)}`;
     let content: string;
     let trigger: boolean;
     if (event.kind === "waiting_human") {
       const q = event.question ? `：${event.question.slice(0, 200)}` : "";
-      content = `【Workflow 等待人工确认】${event.workflowId}（执行 ${event.executionId}，节点 ${event.nodeId ?? "?"}）${q}\n请在收件箱 / Workflow 页面或卡片中处理。`;
+      const nodeRuns = await workflowPort.listNodeRuns(event.executionId).catch(() => []);
+      const ctxLines = extractWaitingHumanContext(nodeRuns);
+      content = [
+        `【Workflow 等待人工确认】${event.workflowId}（执行 ${event.executionId}，节点 ${event.nodeId ?? "?"}）${q}`,
+        ...(ctxLines !== "" ? [ctxLines] : []),
+        `请在收件箱 / Workflow 页面处理：${execUrlPath}`,
+      ].join("\n");
       trigger = false;
     } else if (event.kind === "completed") {
       const nodeRuns = await workflowPort.listNodeRuns(event.executionId).catch(() => []);

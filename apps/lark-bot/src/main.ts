@@ -106,7 +106,14 @@ import {
 } from "./run-card/queued-card.js";
 import type { RunCardWatcherHandle } from "./run-card/run-card-watcher.js";
 import { watchRunCard } from "./run-card/run-card-watcher.js";
-import { renderWorkflowCard } from "./run-card/workflow-card.js";
+import {
+  extractWorkflowNoticeGateActions,
+  parseWorkflowNotice,
+  renderWorkflowCard,
+  renderWorkflowNoticeCard,
+  type WorkflowCardNode,
+  type WorkflowNoticeCardInput,
+} from "./run-card/workflow-card.js";
 import { safeAgentId } from "./safe-agent-id.js";
 import { sendTextOnly } from "./send-text-only.js";
 import { sendMessage } from "./sender.js";
@@ -481,6 +488,124 @@ const proposalItemCache = new Map<string, LarkProposalItem>();
 const proposalSyncInFlight = new Set<string>();
 const proposalSyncLastAt = new Map<string, number>();
 
+const workflowNoticeCache = new Map<
+  string,
+  { cardKitId: string; sequence: number; input: WorkflowNoticeCardInput }
+>();
+
+const WorkflowTracePreviewSchema = z.object({
+  nodeRuns: z
+    .array(
+      z.object({
+        nodeId: z.string(),
+        status: z.string(),
+      }),
+    )
+    .optional(),
+  pendingHuman: z
+    .object({
+      nodeId: z.string(),
+      status: z.string().optional(),
+      form: z.unknown().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+async function sendWorkflowNoticeCard(
+  conversationId: string,
+  larkChatId: string,
+  text: string,
+): Promise<boolean> {
+  if (isCommentChatId(larkChatId)) return false;
+  const notice = parseWorkflowNotice(text);
+  if (!notice) return false;
+
+  let nodes: WorkflowCardNode[] | undefined;
+  let actions: WorkflowNoticeCardInput["actions"];
+  if (notice.executionId) {
+    try {
+      const res = await fetch(
+        `${args.backendUrl}/api/workflow-executions/${encodeURIComponent(notice.executionId)}/trace`,
+        {
+          headers: { "x-auth-token": args.backendAuthToken ?? "" },
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+      if (res.ok) {
+        const parsed = WorkflowTracePreviewSchema.safeParse(await res.json().catch(() => null));
+        if (parsed.success) {
+          const latestByNode = new Map<string, string>();
+          for (const nr of parsed.data.nodeRuns ?? []) {
+            if (nr.nodeId === "start" || nr.status === "superseded") continue;
+            latestByNode.set(nr.nodeId, nr.status);
+          }
+          if (latestByNode.size > 0) {
+            nodes = [...latestByNode.entries()].map(([nodeId, status]) => ({ nodeId, status }));
+          }
+          if (
+            notice.kind === "waiting_human" &&
+            parsed.data.pendingHuman &&
+            parsed.data.pendingHuman.status !== "resolved"
+          ) {
+            const gateNodeId = parsed.data.pendingHuman.nodeId || notice.nodeId;
+            if (gateNodeId) {
+              actions = extractWorkflowNoticeGateActions(
+                notice.executionId,
+                gateNodeId,
+                parsed.data.pendingHuman.form,
+              );
+            }
+          }
+        }
+      }
+    } catch {
+      // Best-effort trace enrichment: fall back to text-parsed card without trace details.
+    }
+  }
+
+  const cardInput: WorkflowNoticeCardInput = {
+    notice,
+    ...(nodes ? { nodes } : {}),
+    ...(actions && actions.length > 0 ? { actions } : {}),
+    webUrl: cardHost,
+  };
+  const created = await cardClient
+    .createCard(renderWorkflowNoticeCard(cardInput))
+    .catch(() => null);
+  if (!created?.ok) return false;
+
+  const binding = getConversationBinding(state.db, conversationId);
+  const replyMode = await freshReplyModeForChat(larkChatId);
+  const replyInThread = binding ? replyInThreadFor(binding.chatMode, replyMode) : false;
+  const replyTo = replyInThread ? (binding?.topicRootMessageId ?? undefined) : undefined;
+  const sent = await cardClient
+    .sendCard(larkChatId, created.cardId, {
+      ...(replyTo ? { replyTo, replyInThread } : {}),
+    })
+    .catch(() => null);
+  if (!sent?.ok) return false;
+
+  if (notice.executionId) {
+    putWorkflowCard(state.db, {
+      larkMessageId: sent.messageId,
+      larkChatId,
+      executionId: notice.executionId,
+      cardKitId: created.cardId,
+    });
+    workflowNoticeCache.set(sent.messageId, {
+      cardKitId: created.cardId,
+      sequence: 1,
+      input: cardInput,
+    });
+    if (workflowNoticeCache.size > 200) {
+      const oldest = workflowNoticeCache.keys().next().value;
+      if (oldest !== undefined) workflowNoticeCache.delete(oldest);
+    }
+  }
+  return true;
+}
+
 const ProposalListSchema = z.object({
   proposals: z.array(
     z.object({
@@ -593,6 +718,8 @@ function ensureWatcher(
     backendUrl: args.backendUrl,
     backendAuthToken: args.backendAuthToken,
     skipInitialHistory: opts?.skipInitialHistory,
+    onSendWorkflowAlert: async (chatId, text) =>
+      sendWorkflowNoticeCard(conversationId, chatId, text),
     onSend: async (chatId, text, idempotencyKey) => {
       // A comment lane answers into its own thread (ADR 0044): the synthetic
       // chat id is where that identity travels.
@@ -1459,8 +1586,9 @@ const cardActionDeps: CardActionDeps = {
     }
     return { error: error ?? undefined };
   },
-  resolveWorkflowHuman: async (executionId, nodeId, approved) => {
+  resolveWorkflowHuman: async (executionId, nodeId, approved, opts) => {
     try {
+      const answer = opts?.answer ?? { approved };
       const res = await fetch(
         `${args.backendUrl}/api/workflow-executions/human-tasks/batch-resolve`,
         {
@@ -1469,11 +1597,27 @@ const cardActionDeps: CardActionDeps = {
             "content-type": "application/json",
             "x-auth-token": args.backendAuthToken ?? "",
           },
-          body: JSON.stringify({ decisions: [{ executionId, nodeId, answer: { approved } }] }),
+          body: JSON.stringify({ decisions: [{ executionId, nodeId, answer }] }),
           signal: AbortSignal.timeout(15_000),
         },
       );
       if (!res.ok) return { error: { status: res.status } };
+      if (opts?.messageId) {
+        const cached = workflowNoticeCache.get(opts.messageId);
+        if (cached) {
+          const nextSeq = cached.sequence + 1;
+          const resolvedLabel = opts.label ?? (approved ? "已批准" : "已拒绝");
+          await cardClient
+            .updateCard(
+              cached.cardKitId,
+              renderWorkflowNoticeCard({ ...cached.input, resolvedLabel }),
+              nextSeq,
+            )
+            .catch(() => null);
+          cached.sequence = nextSeq;
+          workflowNoticeCache.delete(opts.messageId);
+        }
+      }
       return {};
     } catch (err) {
       return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
