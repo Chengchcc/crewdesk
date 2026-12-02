@@ -129,7 +129,7 @@ export function UsagePanel({
         <UsageRow label={t("Team total (incl. workers)")} totals={data.conversationWithChildren} />
       )}
       {agentId && <UsageRow label={t("This agent")} totals={data?.agent ?? EMPTY} />}
-      <UsageRow label={t("Today")} totals={data?.today ?? EMPTY} />
+      <UsageRow label={t("Today total")} totals={data?.today ?? EMPTY} />
     </div>
   );
 }

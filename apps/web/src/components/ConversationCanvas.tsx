@@ -951,7 +951,7 @@ export function ConversationCanvas({
                 <>
                   <span className="hidden text-(--faint) xl:inline">|</span>
                   <span className="hidden text-(--mute) xl:inline">
-                    {t("Team")} {fmtTokens(totalUsageTokens(teamUsage))}
+                    {t("Team total")} {fmtTokens(totalUsageTokens(teamUsage))}
                     {(() => {
                       const teamHit = cacheHitRatePct(teamUsage);
                       return teamHit !== null ? ` (${teamHit.toFixed(0)}%)` : "";
