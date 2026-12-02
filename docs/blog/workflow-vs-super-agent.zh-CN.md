@@ -1,25 +1,30 @@
 ---
-title: Workflow 还是 Super Agent？为什么 CrewDesk 把「手动驾驶」与「L3 自动驾驶」装在同一棵会话树上
-description: 几乎所有 AI Agent 框架都在逼人二选一：要么是死板的 Workflow DAG，要么是容易跑偏的自由 Super Agent。这篇结合 CrewDesk 最新 ADR 0086，拆解我们如何用「单一父子会话树 + 0-Token 合成脚本工具调用 + L3 自动驾驶与手动接管」彻底统一两种范式。
+title: Workflow 还是 Super Agent？Loop Engineering 的两种形态，装在同一棵会话树上
+description: Workflow 和 Super Agent 不是对立阵营，而是 Loop Engineering 的两种形态——前者面向收敛的固定流程（修 Bug / 巡检），后者面向发散的探索流程（调研 / 架构权衡），两者边界随时会在同一任务中途切换。这篇结合 CrewDesk ADR 0086 拆解如何把它们统一到同一棵父子会话树上。
 date: 2026-12-02
-tags: 架构设计, Workflow, Super Agent, ADR 0086, CrewDesk
+tags: 架构设计, Workflow, Super Agent, Loop Engineering, ADR 0086, CrewDesk
 image: screenshots/workflow-vs-super-agent-zh.svg
 ---
 
-# Workflow 还是 Super Agent？为什么 CrewDesk 把「手动驾驶」与「L3 自动驾驶」装在同一棵会话树上
+# Workflow 还是 Super Agent？Loop Engineering 的两种形态，装在同一棵会话树上
 
 做 AI Agent 工程化的团队，几乎都会撞上同一个争论：
 
 > **「到底该用确定性的 Workflow DAG（Dify / n8n / 静态 LangGraph）来编排，还是交给一个自主规划、动态派单的 Super Agent？」**
 
-真在生产环境里跑过就会发现，两边各有绕不开的死穴：
+把它们当成二选一的对立面，其实看歪了本质。**Workflow 和 Super Agent 根本不是两个物种，而是同一件事——Loop Engineering（循环工程）——的两种形态：**
 
-- **纯 Workflow 引擎**在第 50 次重复执行时很爽——确定性路由、0 Token 胶水脚本、硬返工上限、定时触发——**但只要第 51 次停在人工审批门前，人突然想偏离剧本**（比如「先别发第 10 章，回头把第 3 章的伏笔改一下」），静态下拉表单（`approve / revise / hold`）瞬间变成一堵死墙。
-- **纯 Super Agent** 在第 1 次探索时很灵——能聊清模糊需求、能临场绕开奇怪报错——**但只要同一套六步团队流程要每晚重复跑**，你就会看到前台模型反复花 Token 重新思考显而易见的下一步、偶尔忘掉必做的独立验收，或者根本没法在凌晨三点稳定按时醒来。
+- **Workflow 是「收敛型循环」**：针对路径固定、验收明确的流程，比如修 Bug、夜间 CI 巡检、PR 写审闭环、小说章节流水线。你需要的是 0 Token 确定性路由、硬返工预算和定时熔断。
+- **Super Agent 是「发散型循环」**：针对开放、探索、边干边改方向的流程，比如技术调研、疑难排障、架构权衡。下一步该派谁、该深挖哪条线索，取决于上一步刚刚发现了什么，必须由前台控制面动态拍板并替人挡住噪音。
 
-市面上绝大多数产品的做法，是在**对话控制台**旁边硬焊一个**工作流画布**：两套历史记录、两套工作区、两个审批收件箱，跑进工作流就断了对话上下文，退回对话又丢了确定性轨道。
+更重要的是，**两者的边界从来不是完全隔离的——它会在同一个任务中途自然切换：**
 
-早期的 [CrewDesk](https://github.com/Chengchcc/crewdesk) 同样踩过这个分裂的坑，直到 [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) 把两者彻底收束到**同一棵父子会话树**上。
+- 一个**发散型调研循环**（Super Agent）帮团队查清了线上 Bug 的根因，后半段立刻变成一条标准的**收敛型修复验收流程**（Workflow）；
+- 反过来，一条**收敛型工作流**停在人工审批门前，人突然决定偏离剧本（比如「先别发第 10 章，回头改一下第 3 章的伏笔」），流程立刻需要切回**发散型探索**（Super Agent），调顺后再回到固定轨道。
+
+但市面上绝大多数产品的做法，是在**对话控制台**旁边硬焊一个**工作流画布**：两套历史记录、两套工作区、两个审批收件箱，一旦跨越边界就只能人工搬运上下文。
+
+早期的 [CrewDesk](https://github.com/Chengchcc/crewdesk) 同样踩过这个分裂的坑，直到 [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) 把 Loop Engineering 的这两种形态彻底收束到**同一棵父子会话树**上。
 
 ![CrewDesk ADR 0086：手动驾驶（前台 PA 自主派发）与 L3 自动驾驶（Workflow DAG）共用同一宿主会话、同一 Requirement 与同一份 Git Worktree](../screenshots/workflow-vs-super-agent-zh.svg)
 

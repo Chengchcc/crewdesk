@@ -210,7 +210,7 @@ Notice what happens at 3:00 AM without you writing a single line of bash glue:
 
 ## 6. Choosing the Right Level of Control (on One Conversation Tree)
 
-A workflow engine is not a hammer for every nail. CrewDesk keeps **three levels of control** — and per [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md), the top two are no longer separate silos: **PA autonomous `dispatch` (manual drive) and Workflow DAGs (L3 autopilot) execute on the exact same host conversation tree and shared Git worktree.**
+A workflow engine is not a hammer for every nail. In fact, **Workflow and Super Agent are simply two forms of Loop Engineering** — a *convergent* loop for fixed, repeatable paths (bug fixes, CI sweeps, SOPs) and a *divergent* loop for open-ended exploration (research, root-cause triage, architectural trade-offs). Because real tasks cross that boundary mid-flight, [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) puts both on the **exact same host conversation tree and shared Git worktree** (manual drive vs. L3 autopilot):
 
 | Situation | Right CrewDesk Layer | Why |
 |---|---|---|

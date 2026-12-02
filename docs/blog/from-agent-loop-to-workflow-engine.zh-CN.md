@@ -208,7 +208,7 @@ CrewDesk 没有给工作流 DSL 放开任意成环，也没有另起炉灶维护
 
 ## 六、什么时候该用哪一层？（同一棵会话树上的三档控制）
 
-工作流不是银弹，把所有事都塞进 DAG 反而会把自己绑死。CrewDesk 保留**三个控制层级**——并且按 [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md)，上面两层已经不再是割裂的两套系统：**PA 自主 `dispatch`（手动驾驶）与 Workflow DAG（L3 自动驾驶）运行在同一棵宿主会话树和同一份共享 Worktree 上。**
+工作流不是银弹，把所有事都塞进 DAG 反而会把自己绑死。本质上，**Workflow 和 Super Agent 是 Loop Engineering 的两种形态**——前者面向收敛的固定流程（修 Bug / 巡检 / SOP），后者面向发散的探索流程（调研 / 排障 / 方案权衡）；因为真实任务中途经常跨越这条边界，[ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) 把两者放进了**同一棵宿主会话树与同一份共享 Worktree**（手动驾驶 ↔ L3 自动驾驶）：
 
 | 场景 | 该用 CrewDesk 哪一层 | 原因 |
 |---|---|---|

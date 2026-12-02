@@ -1,25 +1,30 @@
 ---
-title: "Workflow vs. Super Agent: Why CrewDesk Put Manual Drive and L3 Autopilot on the Same Conversation Tree"
-description: Almost every AI agent stack forces an artificial choice between rigid Workflow DAGs and free-form Super Agents. Here is how CrewDesk's ADR 0086 collapses both onto one Host PA Conversation tree — with 0-token synthetic script tool calls, isomorphic child sessions, and seamless takeover when reality goes off-script.
+title: "Workflow vs. Super Agent: Two Forms of Loop Engineering on the Same Conversation Tree"
+description: Workflow and Super Agent are not competing camps — they are two forms of Loop Engineering (convergent fixed-path loops vs. divergent exploratory loops) whose boundary constantly shifts mid-task. Here is how CrewDesk's ADR 0086 puts both on one Host PA Conversation tree with 0-token script tool calls and seamless takeover.
 date: 2026-12-02
-tags: Architecture, Workflow, Super Agent, ADR 0086, CrewDesk
+tags: Architecture, Workflow, Super Agent, Loop Engineering, ADR 0086, CrewDesk
 image: screenshots/workflow-vs-super-agent.svg
 ---
 
-# Workflow vs. Super Agent: Why CrewDesk Put Manual Drive and L3 Autopilot on the Same Conversation Tree
+# Workflow vs. Super Agent: Two Forms of Loop Engineering on the Same Conversation Tree
 
 Every team building on coding and automation agents eventually lands in the same argument:
 
 > **"Should we orchestrate this with a deterministic Workflow DAG (like Dify, n8n, or static LangGraph graphs), or hand it to an autonomous Super Agent that plans and dispatches sub-agents on the fly?"**
 
-In practice, both camps keep hitting each other's failure mode:
+Framed as an either/or choice, the debate misses the deeper truth: **Workflow and Super Agent are not opposing paradigms — they are two forms of the same discipline: Loop Engineering.**
 
-- **Pure Workflow engines** shine on run #50 — deterministic edges, zero-token glue scripts, hard retry caps, cron triggers — **until run #51 hits a human approval gate and the human wants to go off-script** (*"Wait, before you publish Chapter 10, jump back and tweak Chapter 3's foreshadowing"*). A static enum form (`approve / revise / hold`) turns into a brick wall.
-- **Pure Super Agents** shine on run #1 — clarifying vague intent, adapting to surprise errors, brainstorming trade-offs — **until you run the same six-step team process every night** and watch the front-desk model burn tokens re-deciding the obvious next hop, skipping a mandatory verification step, or failing to wake up on a 3:00 AM cron schedule.
+- **Workflow is the *convergent* loop**: built for fixed, repeatable paths where the next hop and acceptance gate are known upfront — bug-fix pipelines, nightly CI sweeps, PR maker/checker verification, or chapter production. You want 0-token deterministic routing, hard attempt budgets, and cron schedules.
+- **Super Agent is the *divergent* loop**: built for open-ended, exploratory work where the next step depends on what the previous step just uncovered — codebase research, root-cause investigation, architectural trade-offs, or ambiguous product specs. You need an always-on front desk that clarifies intent, pivots dynamically, and protects human attention.
 
-Most tools respond by bolting a **Workflow Studio** *beside* a **Chat Console** as two disconnected products — separate histories, separate worktrees, separate approval inboxes, and no way to cross from one into the other mid-flight.
+And crucially, **the boundary between convergent and divergent loops is porous — it shifts *inside the same task***:
 
-[CrewDesk](https://github.com/Chengchcc/crewdesk) fell into a milder version of that exact trap before [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) forced us to unify both onto **one conversation tree**.
+- A **divergent research loop** (Super Agent) tracks down the root cause of a flaky bug → suddenly the second half is a **convergent fix-and-verify loop** (Workflow).
+- Conversely, a **convergent workflow** pauses at a human approval gate and the reviewer wants to go off-script (*"Wait, before publishing Chapter 10, jump back and rewrite Chapter 3's foreshadowing"*) → suddenly you must drop out into a **divergent loop** (Super Agent) before returning to the track.
+
+Yet almost every tool bolts a **Workflow Studio** *beside* a **Chat Console** as two disconnected products — separate histories, separate worktrees, separate approval inboxes, and zero way to cross the boundary mid-flight.
+
+[CrewDesk](https://github.com/Chengchcc/crewdesk) fell into a milder version of that exact trap before [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) forced us to unify both forms of Loop Engineering onto **one conversation tree**.
 
 ![CrewDesk ADR 0086: Manual Drive (PA Autonomous Dispatch) and L3 Autopilot (Workflow DAG) sharing one Host PA Conversation, Requirement, and Git Worktree](../screenshots/workflow-vs-super-agent.svg)
 
