@@ -22,6 +22,24 @@ const OUT = join(ROOT, "_site");
 const REPO_BLOB = "https://github.com/Chengchcc/crewdesk/blob/master";
 const SITE_ORIGIN = "https://chengchcc.github.io/crewdesk";
 
+function wrapTables(html: string): string {
+  return html.replace(
+    /<table\b[^>]*>[\s\S]*?<\/table>/gi,
+    (m) => `<div class="prose-table-wrap">${m}</div>`,
+  );
+}
+
+function renderSearchButton(isZh: boolean): string {
+  return `<button type="button" class="site-search-trigger" data-search-open aria-label="${isZh ? "全站搜索" : "Search site"}">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" />
+              <path d="M10.8 10.8 14 14" />
+            </svg>
+            <span>${isZh ? "搜索" : "Search"}</span>
+            <kbd class="site-search-kbd">⌘K</kbd>
+          </button>`;
+}
+
 interface DocSpec {
   /** Repo-relative path to the source Markdown file (e.g. `docs/guides/quickstart.md`). */
   readonly source: string;
@@ -626,7 +644,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
       tasklists: true,
     }),
   );
-  const htmlBody = rewriteRelativeLinks(renderedRaw, doc, rootPrefix);
+  const htmlBody = wrapTables(rewriteRelativeLinks(renderedRaw, doc, rootPrefix));
   const toc = extractToc(htmlBody);
   const isZh = doc.lang === "zh";
   const homeHref = isZh ? `${rootPrefix}?lang=zh` : rootPrefix;
@@ -658,6 +676,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
     <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
+    <link rel="stylesheet" href="${rootPrefix}search.css" />
   </head>
   <body>
     <div class="top-accent" aria-hidden="true"></div>
@@ -691,6 +710,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
         </nav>
 
         <div class="header-actions">
+          ${renderSearchButton(isZh)}
           <div class="lang-toggle" role="group" aria-label="Language">
             <a href="${enHref}" aria-current="${!isZh ? "true" : "false"}">EN</a>
             <a href="${zhHref}" aria-current="${isZh ? "true" : "false"}">中文</a>
@@ -709,7 +729,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
 
       <main class="docs-main">
         <div class="docs-crumb">${escapeHtml(doc.group)} <span aria-hidden="true">/</span> ${escapeHtml(doc.navLabel)}</div>
-        <article class="docs-prose">
+        <article class="docs-prose" data-pagefind-body data-pagefind-meta="section:${isZh ? "文档" : "Docs"}">
           ${htmlBody}
         </article>
         ${renderPager(doc, rootPrefix)}
@@ -898,6 +918,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
         }
       })();
     </script>
+    <script src="${rootPrefix}search.js" data-root-prefix="${rootPrefix}" defer></script>
   </body>
 </html>
 `;
@@ -1073,6 +1094,7 @@ function renderBlogHeader(opts: {
         </nav>
 
         <div class="header-actions">
+          ${renderSearchButton(isZh)}
           <div class="lang-toggle" role="group" aria-label="Language">
             <a href="${enHref}" aria-current="${!isZh ? "true" : "false"}">EN</a>
             <a href="${zhHref}" aria-current="${isZh ? "true" : "false"}">中文</a>
@@ -1166,6 +1188,7 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
     <link rel="stylesheet" href="${rootPrefix}blog.css" />
+    <link rel="stylesheet" href="${rootPrefix}search.css" />
   </head>
   <body>
     <div class="top-accent" aria-hidden="true"></div>
@@ -1193,6 +1216,7 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
     </main>
 
     ${renderBlogFooter(rootPrefix, isZh)}
+    <script src="${rootPrefix}search.js" data-root-prefix="${rootPrefix}" defer></script>
   </body>
 </html>
 `;
@@ -1210,7 +1234,7 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
       tasklists: true,
     }),
   );
-  const htmlBody = rewriteBlogLinks(renderedRaw, post, allPosts, rootPrefix);
+  const htmlBody = wrapTables(rewriteBlogLinks(renderedRaw, post, allPosts, rootPrefix));
   const toc = extractToc(htmlBody);
 
   const enHref =
@@ -1285,6 +1309,7 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
     <link rel="stylesheet" href="${rootPrefix}blog.css" />
+    <link rel="stylesheet" href="${rootPrefix}search.css" />
   </head>
   <body>
     <div class="top-accent" aria-hidden="true"></div>
@@ -1302,7 +1327,7 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
           ${tagsHtml ? `<div class="blog-tags">${tagsHtml}</div>` : ""}
         </div>
 
-        <article class="docs-prose">
+        <article class="docs-prose" data-pagefind-body data-pagefind-meta="section:${isZh ? "博客" : "Blog"}">
           ${htmlBody}
         </article>
 
@@ -1388,6 +1413,7 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
         }
       })();
     </script>
+    <script src="${rootPrefix}search.js" data-root-prefix="${rootPrefix}" defer></script>
   </body>
 </html>
 `;
@@ -1469,8 +1495,21 @@ function build() {
     writeFileSync(join(OUT, "blog/zh/rss.xml"), renderBlogRss(blogPosts, "zh"), "utf8");
   }
 
+  const localPagefind = join(ROOT, "node_modules/.bin/pagefind");
+  const pfCmd = existsSync(localPagefind)
+    ? [localPagefind, "--site", OUT]
+    : ["bunx", "pagefind@1.6.0", "--site", OUT];
+  const pfProc = Bun.spawnSync(pfCmd, {
+    cwd: ROOT,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (pfProc.exitCode !== 0) {
+    throw new Error(`pagefind indexing failed (exit ${pfProc.exitCode})`);
+  }
+
   console.log(
-    `Built static site into _site/ (${DOCS.length} Markdown docs + ${blogPosts.length} blog posts + 2 search indexes compiled via Bun.markdown.html)`,
+    `Built static site into _site/ (${DOCS.length} Markdown docs + ${blogPosts.length} blog posts + Pagefind full-site search index)`,
   );
 }
 

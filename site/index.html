@@ -23,6 +23,7 @@
     <meta name="theme-color" content="#101214" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./search.css" />
   </head>
   <body>
     <div class="top-accent" aria-hidden="true"></div>
@@ -47,6 +48,19 @@
         </nav>
 
         <div class="header-actions">
+          <button
+            type="button"
+            class="site-search-trigger"
+            data-search-open
+            aria-label="Search site"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" />
+              <path d="M10.8 10.8 14 14" />
+            </svg>
+            <span data-i18n="nav.search">Search</span>
+            <kbd class="site-search-kbd">⌘K</kbd>
+          </button>
           <div class="lang-toggle" role="group" aria-label="Language">
             <button type="button" data-lang-btn="en" aria-pressed="true">EN</button>
             <button type="button" data-lang-btn="zh" aria-pressed="false">中文</button>
@@ -68,7 +82,7 @@
       </div>
     </header>
 
-    <main id="top">
+    <main id="top" data-pagefind-body data-pagefind-meta="section:Home">
       <!-- ── Hero ── -->
       <section class="hero">
         <div class="hero-grid" aria-hidden="true"></div>
@@ -648,5 +662,6 @@ bun run dev</code></pre>
     </div>
 
     <script src="./app.js" defer></script>
+    <script src="./search.js" data-root-prefix="./" defer></script>
   </body>
 </html>
