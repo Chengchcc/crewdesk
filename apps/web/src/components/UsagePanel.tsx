@@ -1,8 +1,9 @@
 "use client";
 
 import { useUsageSummary } from "@/features/ops/hooks";
+import { t } from "@/lib/i18n";
 
-type Totals = {
+export type UsageTotals = {
   runs: number;
   inputTokens: number;
   outputTokens: number;
@@ -11,7 +12,7 @@ type Totals = {
   costUsd: number;
 };
 
-const EMPTY: Totals = {
+const EMPTY: UsageTotals = {
   runs: 0,
   inputTokens: 0,
   outputTokens: 0,
@@ -20,38 +21,86 @@ const EMPTY: Totals = {
   costUsd: 0,
 };
 
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(n);
+/** Total tokens billed across all legs (uncached input + cache read + cache write + output). */
+export function totalUsageTokens(totals: UsageTotals): number {
+  return (
+    totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens + totals.outputTokens
+  );
 }
 
-function UsageRow({ label, t }: { label: string; t: Totals }) {
+/** Prompt KV-cache hit rate as a percentage [0, 100], or null when no input tokens exist. */
+export function cacheHitRatePct(totals: UsageTotals): number | null {
+  const totalInput = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
+  if (totalInput <= 0) return null;
+  return (totals.cacheReadTokens / totalInput) * 100;
+}
+
+/** Semantic color class for cache hit rate: >=80% ok, 50-79% warn, <50% err. */
+export function cacheHitToneClass(pct: number | null): string {
+  if (pct === null) return "text-(--mute)";
+  if (pct >= 80) return "text-(--ok)";
+  if (pct >= 50) return "text-amber-400";
+  return "text-(--err)";
+}
+
+export function fmtTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(Math.round(n));
+}
+
+function UsageRow({ label, totals }: { label: string; totals: UsageTotals }) {
+  const total = totalUsageTokens(totals);
+  const hitPct = cacheHitRatePct(totals);
+  const hitTone = cacheHitToneClass(hitPct);
+  const barTone =
+    hitPct === null
+      ? "bg-(--mute)"
+      : hitPct >= 80
+        ? "bg-(--ok)"
+        : hitPct >= 50
+          ? "bg-amber-400"
+          : "bg-(--err)";
+
   return (
     <div className="rounded-lg border border-(--hairline) bg-(--panel) p-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-[9px] font-semibold uppercase tracking-kicker text-(--mute)">
           {label}
         </span>
-        <span className="font-mono text-[9px] text-(--ok) tabular-nums">
-          ≈${t.costUsd.toFixed(2)}
-        </span>
+        <div className="flex items-center gap-2 font-mono text-[9px] tabular-nums">
+          {hitPct !== null && (
+            <span className={hitTone}>
+              {t("Cache")} {hitPct.toFixed(1)}%
+            </span>
+          )}
+          <span className="text-(--ok)">≈${totals.costUsd.toFixed(2)}</span>
+        </div>
       </div>
       <p className="mt-0.5 font-display text-xl font-semibold tracking-tight text-(--ink-strong) tabular-nums">
-        {fmtTokens(t.inputTokens + t.outputTokens)}
+        {fmtTokens(total)}
         <span className="ml-1 font-mono text-[9px] font-normal text-(--mute)">tok</span>
       </p>
-      <p className="mt-0.5 font-mono text-[9px] text-(--mute) tabular-nums">
-        in {fmtTokens(t.inputTokens)} · out {fmtTokens(t.outputTokens)}
-        {t.cacheReadTokens + t.cacheWriteTokens > 0 &&
-          ` · cache ${fmtTokens(t.cacheReadTokens + t.cacheWriteTokens)}`}
-        {` · ${t.runs} run${t.runs !== 1 ? "s" : ""}`}
+      {hitPct !== null && (
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-(--panel2)">
+          <div
+            className={`h-full rounded-full ${barTone}`}
+            style={{ width: `${Math.min(100, Math.max(0, hitPct))}%` }}
+          />
+        </div>
+      )}
+      <p className="mt-1 font-mono text-[9px] text-(--mute) tabular-nums">
+        {t("uncached")} {fmtTokens(totals.inputTokens)} · {t("cache read")}{" "}
+        {fmtTokens(totals.cacheReadTokens)}
+        {totals.cacheWriteTokens > 0 && ` · cache wr ${fmtTokens(totals.cacheWriteTokens)}`}
+        {` · out ${fmtTokens(totals.outputTokens)}`}
+        {` · ${totals.runs} run${totals.runs !== 1 ? "s" : ""}`}
       </p>
     </div>
   );
 }
 
-/** Token spend for a scope (chat session or agent) plus today's fleet total. */
+/** Token spend and KV-cache hit rate for a scope (chat session or agent) plus today's fleet total. */
 export function UsagePanel({
   conversationId,
   agentId,
@@ -62,10 +111,13 @@ export function UsagePanel({
   const { data } = useUsageSummary({ conversationId, agentId });
 
   return (
-    <div className="mt-4 space-y-2">
-      {conversationId && <UsageRow label="This chat" t={data?.conversation ?? EMPTY} />}
-      {agentId && <UsageRow label="This agent" t={data?.agent ?? EMPTY} />}
-      <UsageRow label="Today" t={data?.today ?? EMPTY} />
+    <div className="space-y-2">
+      {conversationId && <UsageRow label={t("This chat")} totals={data?.conversation ?? EMPTY} />}
+      {conversationId && data?.conversationWithChildren && (
+        <UsageRow label={t("Team total (incl. workers)")} totals={data.conversationWithChildren} />
+      )}
+      {agentId && <UsageRow label={t("This agent")} totals={data?.agent ?? EMPTY} />}
+      <UsageRow label={t("Today")} totals={data?.today ?? EMPTY} />
     </div>
   );
 }

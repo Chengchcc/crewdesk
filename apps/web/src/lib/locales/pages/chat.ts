@@ -241,4 +241,14 @@ export const chatZh: Record<string, string> = {
     "已绑定飞书群「{name}」（{id}）— 点击前往渠道页管理",
   "Bound to Lark DM ({id}) — click to manage in Channels":
     "已绑定飞书私聊（{id}）— 点击前往渠道页管理",
+  "Token & Cache Usage": "Token 与缓存用量",
+  "This chat": "本会话",
+  "Team total (incl. workers)": "含子会话总计",
+  "This agent": "本成员",
+  Today: "今日全局",
+  Cache: "缓存",
+  Team: "总计",
+  uncached: "未缓存",
+  "cache read": "缓存读",
+  "Click to open usage & diagnostics panel": "点击打开右侧用量明细面板",
 };

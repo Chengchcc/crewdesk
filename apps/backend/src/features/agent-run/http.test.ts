@@ -237,15 +237,44 @@ describe("agent-run routes over seeded runs", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       conversation: { runs: number; inputTokens: number; costUsd: number } | null;
+      conversationWithChildren: {
+        runs: number;
+        inputTokens: number;
+        cacheReadTokens: number;
+        costUsd: number;
+      } | null;
       today: { runs: number; inputTokens: number; costUsd: number };
     };
     expect(body.conversation!.runs).toBe(1);
     expect(body.conversation!.inputTokens).toBe(100);
     expect(body.conversation!.costUsd).toBeCloseTo(0.5);
+    expect(body.conversationWithChildren).toBeNull();
     // pass + fail are terminal with usage; failed has a terminal_result with no usage.
     expect(body.today.runs).toBe(3);
     expect(body.today.inputTokens).toBe(200);
     expect(body.today.costUsd).toBeCloseTo(0.75);
+
+    // Link a child conversation under runPass.conversationId and verify
+    // conversationWithChildren aggregates parent + child rooms together.
+    db.query("UPDATE conversation SET parent_conversation_id = ? WHERE conversation_id = ?").run(
+      runPass.conversationId,
+      runFail.conversationId,
+    );
+    const resWithChildren = await api(
+      harness,
+      "GET",
+      `/api/usage/summary?conversationId=${runPass.conversationId}`,
+    );
+    expect(resWithChildren.status).toBe(200);
+    const bodyWithChildren = (await resWithChildren.json()) as typeof body;
+    expect(bodyWithChildren.conversation!.runs).toBe(1);
+    expect(bodyWithChildren.conversationWithChildren!.runs).toBe(2);
+    expect(bodyWithChildren.conversationWithChildren!.inputTokens).toBe(200);
+    expect(bodyWithChildren.conversationWithChildren!.costUsd).toBeCloseTo(0.75);
+    // Clean up parent link so subsequent tests see original fixture state.
+    db.query("UPDATE conversation SET parent_conversation_id = NULL WHERE conversation_id = ?").run(
+      runFail.conversationId,
+    );
   });
 
   test("ADR 0061 attention: the three debts, and seen only advances read marks", async () => {

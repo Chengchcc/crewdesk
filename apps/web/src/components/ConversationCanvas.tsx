@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -9,6 +9,7 @@ import {
   FileText,
   FlaskConical,
   FolderOpen,
+  Gauge,
   GitFork,
   Link2,
   MessageSquare,
@@ -57,6 +58,7 @@ import {
   sliceReplayItemForStreaming,
 } from "@/features/conversations/replay-steps";
 import { conversationLarkChatMap } from "@/features/lark/queries";
+import { opsKeys, useUsageSummary } from "@/features/ops/hooks";
 import { surfacesQuery } from "@/features/ops/queries";
 import { useProjectList } from "@/features/projects/hooks";
 import { pendingProposalsQuery } from "@/features/proposals/queries";
@@ -73,7 +75,13 @@ import type { SkillCommand } from "@/lib/slash-commands";
 import { executionStatus } from "@/lib/status";
 import { RunDiagnostics } from "./RunDiagnostics";
 import { SessionReplayBar } from "./SessionReplayBar";
-import { UsagePanel } from "./UsagePanel";
+import {
+  cacheHitRatePct,
+  cacheHitToneClass,
+  fmtTokens,
+  totalUsageTokens,
+  UsagePanel,
+} from "./UsagePanel";
 
 interface ConversationCanvasProps {
   conversationId: string;
@@ -204,10 +212,43 @@ export function ConversationCanvas({
   const workflowsQuery = useQuery(filteredWorkflowExecutionsQuery({ conversationId }));
   const proposalsQuery = useQuery(pendingProposalsQuery());
   const surfacesRes = useQuery(surfacesQuery());
+  const queryClient = useQueryClient();
+  const { data: usageSummary } = useUsageSummary({ conversationId });
+  const prevBusyRef = useRef(busy);
+  useEffect(() => {
+    if (prevBusyRef.current && !busy) {
+      void queryClient.invalidateQueries({ queryKey: opsKeys.usageSummary({ conversationId }) });
+    }
+    prevBusyRef.current = busy;
+  }, [busy, conversationId, queryClient]);
   const boundLarkChat = useMemo(
     () => conversationLarkChatMap(surfacesRes.data).get(conversationId) ?? null,
     [surfacesRes.data, conversationId],
   );
+  const convUsage = usageSummary?.conversation ?? null;
+  const teamUsage = usageSummary?.conversationWithChildren ?? null;
+  const headerTotalTokens = convUsage ? totalUsageTokens(convUsage) : 0;
+  const headerCacheHitPct = convUsage ? cacheHitRatePct(convUsage) : null;
+  const headerUsageTitle = useMemo(() => {
+    if (!convUsage || headerTotalTokens <= 0) return "";
+    const fmtLine = (label: string, u: typeof convUsage) => {
+      const tot = totalUsageTokens(u);
+      const hit = cacheHitRatePct(u);
+      return [
+        `${label}: ${fmtTokens(tot)} tok`,
+        hit !== null ? `${t("Cache")} ${hit.toFixed(1)}%` : null,
+        `(${t("uncached")} ${fmtTokens(u.inputTokens)} · ${t("cache read")} ${fmtTokens(u.cacheReadTokens)} · out ${fmtTokens(u.outputTokens)} · ≈$${u.costUsd.toFixed(2)} · ${u.runs} runs)`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    };
+    const lines = [fmtLine(t("This chat"), convUsage)];
+    if (teamUsage && totalUsageTokens(teamUsage) > 0) {
+      lines.push(fmtLine(t("Team total (incl. workers)"), teamUsage));
+    }
+    lines.push(t("Click to open usage & diagnostics panel"));
+    return lines.join("\n");
+  }, [convUsage, teamUsage, headerTotalTokens]);
 
   const sessionRequirements = reqsQuery.data?.requirements ?? [];
   const sessionArtifacts = artifactsQuery.data?.artifacts ?? [];
@@ -651,6 +692,20 @@ export function ConversationCanvas({
         </section>
       )}
 
+      <section className="rounded-[15px] border border-white/6 bg-(--panel) p-4">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h2 className="text-xs font-[550] text-(--ink-strong)">{t("Token & Cache Usage")}</h2>
+          {headerCacheHitPct !== null && (
+            <span
+              className={`font-mono text-[10px] font-medium tabular-nums ${cacheHitToneClass(headerCacheHitPct)}`}
+            >
+              {t("Cache")} {headerCacheHitPct.toFixed(1)}%
+            </span>
+          )}
+        </div>
+        <UsagePanel conversationId={conversationId} />
+      </section>
+
       <details className="rounded-[15px] border border-white/6 bg-(--panel) p-4 text-xs">
         <summary className="cursor-pointer font-[550] text-(--mute) hover:text-(--ink)">
           {t("Session details & diagnostics")}
@@ -662,7 +717,6 @@ export function ConversationCanvas({
             <p className="mt-1 break-all font-mono text-[10px] text-(--faint)">{conversationId}</p>
           </div>
           <RunDiagnostics conversationId={conversationId} agentId={primaryAgentId} />
-          <UsagePanel conversationId={conversationId} />
         </div>
       </details>
     </div>
@@ -851,6 +905,46 @@ export function ConversationCanvas({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {headerTotalTokens > 0 && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                setInspectorTarget(null);
+                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                  setMobileDrawerOpen(true);
+                } else {
+                  setAsideVisible(true);
+                }
+              }}
+              title={headerUsageTitle}
+              aria-label={t("Token & Cache Usage")}
+              className="mr-1 hidden gap-1.5 font-mono text-[11px] tabular-nums sm:inline-flex"
+            >
+              <Gauge className="size-3 shrink-0 text-(--mute)" />
+              <span className="text-(--ink)">{fmtTokens(headerTotalTokens)}</span>
+              {headerCacheHitPct !== null && (
+                <>
+                  <span className="text-(--faint)">·</span>
+                  <span className={cacheHitToneClass(headerCacheHitPct)}>
+                    {t("Cache")} {headerCacheHitPct.toFixed(1)}%
+                  </span>
+                </>
+              )}
+              {teamUsage && totalUsageTokens(teamUsage) > headerTotalTokens && (
+                <>
+                  <span className="hidden text-(--faint) xl:inline">|</span>
+                  <span className="hidden text-(--mute) xl:inline">
+                    {t("Team")} {fmtTokens(totalUsageTokens(teamUsage))}
+                    {(() => {
+                      const teamHit = cacheHitRatePct(teamUsage);
+                      return teamHit !== null ? ` (${teamHit.toFixed(0)}%)` : "";
+                    })()}
+                  </span>
+                </>
+              )}
+            </Button>
+          )}
           {label && (
             <span className="mr-1 inline-flex items-center gap-1.5 rounded-full border border-(--primary)/25 bg-(--primary)/8 px-2.5 py-0.5 text-[11px] font-medium text-(--primary)">
               <span

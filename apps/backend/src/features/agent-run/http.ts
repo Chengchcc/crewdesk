@@ -589,10 +589,25 @@ export function agentRunRoutes(input: {
         async ({ query }) => {
           const startOfDay = new Date();
           startOfDay.setHours(0, 0, 0, 0);
+          let conversationWithChildren: UsageTotals | null = null;
+          if (query.conversationId) {
+            const childRows = db
+              .query("SELECT conversation_id FROM conversation WHERE parent_conversation_id = ?")
+              .all(query.conversationId) as Array<{ conversation_id: string }>;
+            if (childRows.length > 0) {
+              const ids = [query.conversationId, ...childRows.map((r) => r.conversation_id)];
+              const placeholders = ids.map(() => "?").join(", ");
+              conversationWithChildren = await usageTotals(
+                `AND ar.conversation_id IN (${placeholders})`,
+                ids,
+              );
+            }
+          }
           return {
             conversation: query.conversationId
               ? await usageTotals("AND ar.conversation_id = ?", [query.conversationId])
               : null,
+            conversationWithChildren,
             agent: query.agentId ? await usageTotals("AND ar.agent_id = ?", [query.agentId]) : null,
             today: await usageTotals("AND ar.created_at >= ?", [startOfDay.getTime()]),
             // The brake, in the open: capUsd null means no cap is configured.
