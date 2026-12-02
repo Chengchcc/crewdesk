@@ -89,6 +89,7 @@ bun test                       # Run tests at root
 bun run audit                  # contracts + workspace + docs + ui gates (fast)
 bun run audit:coverage         # focused coverage floors for the oma runtime (~60s)
 bun run quality:mutate         # mutation probe: does the suite FAIL when behaviour breaks?
+bash scripts/deploy-graceful.sh # build + drain backend + atomic web swap + restart services
 
 # Scoped commands:
 cd apps/oh-my-agent && bun test --test-name-pattern="agent-loop"
@@ -177,7 +178,7 @@ Whenever `apps/backend/src/infra/db/schema.ts` or `apps/lark-bot/src/db/schema.t
 In `apps/web`, reach for `@/components/ui/*` before a raw HTML element:
 - Buttons → `Button` (`@/components/ui/button`); icon-only actions get a
   `Tooltip`/`title` and `variant="ghost" size="icon"`.
-- Selects → `Select` (`@/components/ui/select`), never a native `<select>`.
+- Selects → `Select` (`@/components/ui/select`), never a native `<select>`. When displaying a custom label for a raw/sentinel value, pass `render={() => label}` on `SelectValue` (Base UI ignores JSX children on `SelectValue`).
 - Inputs → `Input` / `Textarea`; dialogs → `Dialog` / `AlertDialog`;
   destructive confirmations → `useConfirm()` + `variant="destructive"`
   (never `window.confirm`).
@@ -225,6 +226,9 @@ sessions actually running inside that app.
 - **Runtime:** Bun only (do not suggest Node.js-specific APIs)
 - **Next runtime:** `next`'s bin carries a `#!/usr/bin/env node` shebang, so `bun run <script>` executes Next under **Node**. To run it on Bun, invoke the file explicitly (`bun node_modules/next/dist/bin/next start`); verified working for SSR, middleware redirects, route handlers, and Server Components that read the backend with the privileged token.
 - **Heavy builds:** `next build` (and `turbo run build`) still exceed this dev box (2 cores): it hangs for over an hour at "Creating an optimized production build" with near-zero CPU and drives RAM to 99%. Run it under `bash scripts/memguard.sh --limit <free>G -- <cmd>`, or in CI — which is where release artifacts get built anyway. The box has 8GB of RAM, but a running stack (backend + lark-bot + web dev) idles around 4–5GB, so SIZE THE CAP TO WHAT `free -m` REPORTS RIGHT NOW: memguard's OOM-kill is the intended failure mode (fast fail instead of swap thrash), while a cap above the free memory just lets the kernel pick its own victim — usually the backend.
+- **Graceful deploy & restart:** NEVER run a bare `systemctl restart my-agent-team-backend` (kills in-flight `running` ACP child turns) or an in-place `next build` against the served `.next` (causes live `ChunkLoadError`). Always deploy/restart through `bash scripts/deploy-graceful.sh [--only backend|web|lark-bot] [--skip-build] [--timeout 300]`:
+  - Builds `backend` / `lark-bot` / `web` (staging into `.next-stage` under `memguard`) before touching live units, then atomically swaps `.next` with automatic `.next-prev` rollback.
+  - Enters backend drain mode (`POST /api/ops/drain`), which keeps accepting new Web/Lark inputs durably into SQLite, pauses new dispatches & cron triggers, waits until `runningRuns === 0 && runningWorkflows === 0` (HITL `waiting` / `waiting_human` survive restart via `recover()`), and auto-cancels drain (`DELETE /api/ops/drain`) on abort/timeout.
 - **Package manager:** `bun install` (bun.lock)
 - **Formatting:** Biome (space/2/100, single quotes)
 - **Linting:** Biome (recommended rules) + ESLint (TS-specific: `consistent-type-imports`, `no-unused-vars`)
@@ -248,10 +252,17 @@ sessions actually running inside that app.
   handling), not plumbing
 - **Test helpers:** `@chengchenccc/test-helpers` exports `echoModel()` with `EchoScript` type for deterministic model responses
 
-## 中文写作规范（博客、文档与 Wiki）
+## 中文写作与技术博客规范（博客、文档与 Wiki）
 
-写中文博客（`docs/blog/*.zh-CN.md`）、指南或项目 Wiki 时，遵守以下规范：
+写技术博客（`docs/blog/*`）、指南或项目 Wiki 时，遵守以下规范：
 
+### 技术博客结构与内容（拒绝产品说明书体）
+- **读者与问题优先（Problem-first）**：以通用工程问题和思考为主线，不写成「内部 ADR 汇总」或「产品特性清单」；CrewDesk 的实现只作为验证思路的一手案例与代码佐证，读者不用 CrewDesk 也能带走可复用的设计或代码。
+- **Show, don't tell**：少用「六大特性 / 四项机制」加粗清单体；用真实排障现场、关键 15–30 行源码、真实文件样例或前后对照把一个机制讲透。
+- **总—分—总与坦诚边界**：每篇聚焦一条清晰主线（5–10 分钟读完），有起承转合；正面写出当前做法的局限与尚未解决的分歧，不强行吹捧成终极方案。
+- **排版细节**：中英文与数字之间保留空格，代码块注明语言，图文服务于机制解释。
+
+### 中文行文与除弊
 - **第一人称用「我」或「笔者」，不用「我们」**：技术笔记与实践复盘用作者真实视角，能省略主语时直接省掉。
 - **拒绝欧化汉语（翻译腔）**：遵循欧化中文除弊原则（`https://www.cxumol.com/westernized-cn/`）与本仓 `humanizer-zh` 技能。短句为主、长短交错；拆掉多层「的」字长定语；少用「进行、作出、实施、作为、关于、存在、具有、……性」等万金油动词与伪术语；省去多余代词（「它」「这些」）和生硬的「被」字句。
 - **不用生造比喻与非母语语法**：不写「硬生生钉住」「钉死」「连根拔起」「活体设定集」「银弹」「站队」这类生硬比喻、直译词或网络梗，平实说清事实与机制。

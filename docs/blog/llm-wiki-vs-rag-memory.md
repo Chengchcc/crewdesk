@@ -1,165 +1,180 @@
 ---
-title: "RAG vs. Agent Memory vs. LLM Wiki: Why CrewDesk Deleted Vector Knowledge Packs and Compiled Truth into Git"
-description: RAG, Agent Memory, and LLM Wiki solve different layers of the same problem — where reasoning happens. Here is why CrewDesk deleted its vector Knowledge Packs (ADR 0078), converged personal memory onto a Git-backed LLM Wiki with CAS and wiki_lint, and kept hybrid BM25 + vector recall strictly as an index layer.
+title: "LLM Wiki and Agent Knowledge Management: Preserving Context, Meaning in Use, and the Recall vs. Maintenance Boundary"
+description: Starting from a deep discussion on building knowledge bases for review agents, this post examines what really makes an LLM Wiki work — context-preserving atomic statements, testing knowledge in real tasks (meaning in use), links and multi-task indexes over rigid folders, and the unresolved boundary between retrieving primary sources and maintaining compiled knowledge.
 date: 2026-12-02
-tags: LLM Wiki, RAG, Agent Memory, Unified Recall, ADR 0078, CrewDesk
+tags: LLM Wiki, RAG, Knowledge Management, Agent Memory, Context Engineering
 image: screenshots/llm-wiki-vs-rag-memory.svg
 ---
 
-# RAG vs. Agent Memory vs. LLM Wiki: Why CrewDesk Deleted Vector Knowledge Packs and Compiled Truth into Git
+# LLM Wiki and Agent Knowledge Management: Preserving Context, Meaning in Use, and the Recall vs. Maintenance Boundary
 
-Almost every team building an AI agent hits the exact same progression within a month:
+I first learned about the **LLM Wiki** pattern systematically during a technical talk on how to make a review agent's knowledge base improve through actual use.
 
-1. You ship a **RAG** pipeline. Retrieval metrics look healthy, yet answers read like a stranger skimming 512-token photocopies — technically grounded, structurally fragmented, and blind to yesterday's decision.
-2. You bolt on **Agent Memory** (vectorized fact extraction). Now the agent remembers that you prefer Bun over Node, yet it still cannot synthesize an architectural decision across five incidents or keep a 10-chapter novel consistent.
-3. You read [Andrej Karpathy's LLM Wiki idea file](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) — or a clear three-way breakdown like [Vishal Mysore's *RAG vs. Agent Memory vs. LLM Wiki*](https://dev.to/vishalmysore/rag-vs-agent-memory-vs-llm-wiki-a-practical-comparison-1oo6) — and realize you are suddenly staring at **three separate storage systems** competing for maintenance budget.
+Before that, in my own multi-agent project [CrewDesk](https://github.com/Chengchcc/crewdesk), I had built what almost everyone reaches for first: vector-indexed "knowledge packs" plus a local SQLite vector memory store. In practice, it felt off. Nobody maintained the knowledge packs (only 2 built-in entries ever sat in the database), while every real architectural decision and postmortem I cared about ended up as plain Markdown committed to Git.
 
-At [CrewDesk](https://github.com/Chengchcc/crewdesk), we did not debate this in the abstract. We built **all three** in production — vector-indexed Knowledge Packs ([ADR 0022](../adr/0022-mcp-catalog-and-knowledge-packs.md)), SQLite hybrid vector + FTS agent memory (`packages/embedding`, [ADR 0064](../adr/0064-memory-cross-process.md)), and a Git-backed LLM Wiki ([ADR 0074](../adr/0074-super-assistant-model.md)) — watched where each one quietly broke on real tasks, and then **deleted one of them completely** ([ADR 0078](../adr/0078-one-knowledge-surface.md)).
+The first half of that talk covered how to add a knowledge feedback loop to a review agent. The second half pushed much deeper into knowledge management itself: **the real question is not "Markdown vs. vector DB," but how much applicability context survives after compilation, how real usage feeds corrections back into the wiki, and where the boundary sits between maintaining compiled knowledge and optimizing retrieval of primary sources.**
 
-![LLM Wiki vs. RAG Memory in CrewDesk: pure RAG query-time guesswork vs. write-time Git Wiki compilation, unified with cue-gated Recall and hybrid indexing](../screenshots/llm-wiki-vs-rag-memory.svg)
+This post follows the spine of that discussion, paired with concrete code and tradeoffs from implementing a Git-backed Wiki and hybrid recall layer myself.
 
-## 1. The First-Principles Question: Where Does Reasoning Happen?
+![LLM Wiki & Agent Knowledge Management: immutable primary sources, context-preserving atomic wiki, meaning-in-use correction loop, and the recall vs. maintenance boundary](../screenshots/llm-wiki-vs-rag-memory.svg)
 
-Most debates treat "LLM Wiki vs. RAG Memory" as a tool war (Markdown vs. Pinecone, Obsidian vs. Mem0). That misses the architectural fault line. The real question is: **when does the system pay the reasoning cost to synthesize raw facts into coherent truth?**
+## 1. Breaking a False Binary: Wiki and RAG Do Not Compete on the Same Layer
+
+Debates around agent knowledge often pit LLM Wiki against RAG as if choosing one kills the other. In reality, a wiki is simply another way for a model to consult external knowledge. The real fault line is **when the system pays the reasoning cost to synthesize raw material**:
 
 | Dimension | Pure RAG | Agent Memory | LLM Wiki |
 |---|---|---|---|
-| **Question answered** | *"What does this doc say?"* | *"What has this user told me?"* | *"What do we know about this topic?"* |
-| **Where reasoning happens** | **Query time** (re-synthesized from scratch every call) | **Split** (fact extraction on write, lookup on read) | **Ingest / write time** (compiled once, reused repeatedly) |
-| **Default statefulness** | Stateless (must be engineered in) | Stateful per user | Stateful, compounding domain truth |
-| **Primary blind spot** | Chunking shreds structure; silent contradiction drift | Knows the user, blind to domain docs | **Error amplification** & continuous maintenance |
-| **Scale sweet spot** | 10,000 to millions of raw docs | Per-user preferences & history | ~10 to ~1,000 curated topic pages |
+| **Question answered** | What does the source document say? | What has this user told me? | What do we currently know about this topic? |
+| **When reasoning happens** | Query time (re-synthesized each call) | Split (extract on write, fetch on read) | Ingest and maintenance time (compiled once, reused) |
+| **Statefulness** | Stateless by default | Persistent per user | Compounding domain knowledge |
+| **Primary blind spot** | Chunking strips context; old chunks beat new fixes | Knows the user, blind to domain rules | Bad writes amplify; depends on ongoing maintenance |
 
-Put bluntly: **Pure RAG is a retrieval index masquerading as a knowledge architecture.**
+*(Compare [Andrej Karpathy's LLM Wiki gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) and [Vishal Mysore's three-way comparison](https://dev.to/vishalmysore/rag-vs-agent-memory-vs-llm-wiki-a-practical-comparison-1oo6).)*
 
-When a team's knowledge evolves — an auth policy gets revised, a bug root cause supersedes last week's hypothesis, or a character's alibi shifts in Chapter 7 of a novel — dumping uncurated chunks into a vector store fails in four predictable ways:
+The first half of the talk laid out a pragmatic baseline that adds a feedback loop without rewriting an existing review agent from scratch:
 
-1. **Silent contradiction drift.** An outdated chunk scoring `0.84` cosine similarity outranks the revised decision scoring `0.81`. Neither the model nor the human sees that one superseded the other.
-2. **Lost provenance.** Raw chunks rarely carry structured `sources[]`, `supersedes[]` chains, or `git blame`. You cannot tell whether a retrieved line came from an incident postmortem, a brainstorm, or an LLM hallucination.
-3. **Opaque, uneditable black box.** Humans cannot open `git diff` on a floating-point embedding table to inspect what their team's agent currently believes — let alone fix one wrong sentence in two seconds.
-4. **Indirect prompt-injection persistence.** In real-device testing of [ADR 0064](../adr/0064-memory-cross-process.md) and [ADR 0065](../adr/0065-memory-producer.md), we hit a sharp security boundary: automatically backfilling agent-writable workspace files (`.oma/memory/learned.md`) into product-level recall turns any untrusted repo file or worker note into a silent persistent control over future front-desk routing.
+1. **Keep primary sources read-only as ground truth.** The knowledge base stores citations and links back to originals and never mutates them.
+2. **Maintain a readable, editable, versioned Markdown wiki on top.** Compile atomic knowledge, summaries, and cross-links so the agent does not re-derive everything from scratch on every prompt.
+3. **Close the loop with logs, Q&A capture, and correction write-backs.** Confirmed insights from real reviews get filed back; errors trigger edits to the knowledge page.
+4. **Run hygiene sweeps for staleness, contradictions, and missing links.** Let AI draft repairs, then have humans inspect them.
 
-## 2. Why We Deleted Vector Knowledge Packs (ADR 0078)
+Immediately after that baseline came the sharpest pushback in the room: **does finely extracting knowledge and building structured pages actually beat retrieving the right primary documents and letting the model read them fresh?** Answering that led straight into the deeper principles below.
 
-Before November 2026, CrewDesk shipped two parallel "knowledge" systems side by side:
+## 2. What Compilation Usually Loses: Applicability Context and Real "Atomicity"
 
-- **Knowledge Packs (ADR 0022):** An installation pipeline (`source_url`, `version_ref`, symlinks into `<workspace>/knowledge/`), per-agent mounting, and vector embedding search.
-- **Git-backed Wiki (ADR 0074 S3):** A shared Markdown repository maintained by the Personal Assistant (PA) with `raw/` citations and `wiki_*` tools.
+A better question than "should we build a wiki?" is: **after we process raw sources into structured knowledge, how much usable context is still left?**
 
-In practice, Knowledge Packs rotted immediately: only **2 built-in packs** ever existed, nobody maintained them, and per-agent mounting made *"can this agent use this knowledge?"* depend on wiring config rather than on the knowledge itself.
+Many extraction pipelines break documents down into bare `entity – attribute – relation` triples or fixed 512-token chunks. That routinely strips away **applicability context**. The same concept can mean different things — and trigger different rules — across business regions, compliance regimes, or runtime modes. Knowing a textbook definition does not tell a review agent which interpretation governs the task in front of it.
 
-In [ADR 0078 (*One Knowledge Surface*)](../adr/0078-one-knowledge-surface.md), we dropped the entire `knowledge_pack` table (migration `0068`), its routes, its MCP server, and its `/team/knowledge` UI. **Wiki became the single knowledge surface.** Importing external material no longer creates a second resource type — it writes a cited Wiki page.
+That points to a concrete rule for what makes an "atomic" unit of knowledge truly atomic: **it is not an entity name, and it is not necessarily short. It is the smallest self-contained statement that preserves its full applicability conditions.**
 
-Crucially, we did **not** throw away our embedding engine (`@chengchenccc/embedding` and `features/embedding-client.ts`). ADR 0078 recorded the exact engineering rule:
+The litmus test is simple — remove any qualifying clause and check whether the meaning changes:
 
-> *At our current scale, lexical search over `index.md` and compiled Markdown is enough. When Wiki scale genuinely demands semantic search, add vectors **on top of** the Wiki — never revive a second knowledge system.*
+- Take a structural compliance statement such as *"Commercial data is partially exempt under US data-sovereignty scenarios"*:
+  - Drop **"US"** and the geographic scope breaks.
+  - Drop **"data-sovereignty scenarios"** and the triggering condition vanishes.
+  - Drop **"partially"** and the degree of the conclusion becomes false.
+- The exact same thing happened in my own codebase. In CrewDesk, standalone CLI mode safely auto-backfills `.oma/memory/learned.md` into a local SQLite store, whereas multi-agent server mode **must forbid** auto-backfilling workspace files — otherwise untrusted repo text or sub-agent notes become persistent prompt injections into front-desk routing. Writing *"never backfill `learned.md`"* without its runtime scope makes the rule false for CLI development.
 
-## 3. Hardening LLM Wiki for Multi-Agent Production
+In Markdown on disk, I encode scope, provenance (`sources`), and explicit replacement chains (`supersedes`) directly into each page:
 
-As [Vishal Mysore's comparison](https://dev.to/vishalmysore/rag-vs-agent-memory-vs-llm-wiki-a-practical-comparison-1oo6) rightly warns, Karpathy's original LLM Wiki gist is an *idea*, not a production specification. Left naive, an LLM Wiki suffers from two genuine weaknesses:
+```markdown
+---
+title: Long-Term Memory Write Boundary
+maintainedBy: pa
+status: confirmed
+updated: 2026-11-23T08:12:00.000Z
+sources:
+  - conversation:conv_01J...:140-168
+  - file:raw/files/security-review.md
+supersedes:
+  - decisions/auto-backfill-learned-md.md
+---
 
-1. **Error amplification & schema drift:** If an ingest pass misreads a source, that mistake is baked into compiled pages and propagated across future answers.
-2. **The missing librarian:** A static wiki knows the domain, not who is asking or why they walked into the library.
+Scope: Multi-agent server dispatch path only (standalone CLI keeps local backfill).
 
-Here is how CrewDesk's actual implementation (`apps/backend/src/features/wiki/`) closes both gaps in code rather than prompt wishes:
-
-### A. Three layers in one Git repo (`<dataDir>/wiki`)
-
-```text
-wiki/
-  schema.md               # Living conventions — humans & agents read the same rules
-  index.md                # Auto-rebuilt on every write (never hand-edited)
-  log.md                  # Append-only audit trail: ## [timestamp] op | path — author
-  raw/
-    conversations/        # Ledger seq pointers ONLY (never duplicates chat transcripts)
-    files/                # Verbatim human-supplied material
-  personal/<agentId>/     # Owner-only writes (incl. memories.md from `remember`)
-  projects/               # Shared project architecture & quirks
-  decisions/              # Accepted choices + supersedes[] chains
-  concepts/               # Domain definitions & invariants
-  lessons/                # Incident root causes & hard-won fixes
+The server never auto-syncs workspace `.oma/memory/learned.md`.
+Product-level memories may only be written via `remember` during runs where
+`authorization === "user"`, appended to `personal/<agentId>/memories.md`.
+See [[PA Permission Model]].
 ```
 
-Notice two non-obvious choices in `wiki/service.ts`:
-- `raw/conversations/` stores **ledger sequence ranges by reference** (`conversation: <id>`, `range: <from>-<to>`). Copying chat transcripts into the Wiki would immediately drift from the canonical conversation ledger.
-- Every page carries strict YAML frontmatter: `title`, `maintainedBy`, `status` (`draft | confirmed | superseded`), `updated`, `sources[]`, and `supersedes[]`. Replacing an old decision leaves an explicit chain instead of silent deletion or contradictory chunks.
+Under `raw/conversations/`, I store only ledger sequence pointers (`conversation: <id>`, `range: 140-168`) rather than duplicating chat transcripts that would drift. When a decision changes, the old page flips to `status: superseded` and the new page lists it in `supersedes` — keeping context, evidence, and evolution in one diffable file.
 
-### B. CAS concurrency + Git safety (never clobber human edits)
+## 3. Meaning in Use: Why Traditional Wikis Rot and Why Humans Stay in the Loop
 
-Every page's revision token is `sha256(fileText).slice(0, 16)`. Every write goes through an in-process per-page promise queue, atomic `.tmp-<pid>` + `renameSync`, and a Git commit attributed to the calling author (`GIT_AUTHOR_NAME`).
+Why do company wikis almost always rot within six months?
 
-When an agent calls `wiki_patch`, it must supply `expected_revision`. If a human edited the page via Git — or another PA run patched it first — the backend refuses the stale write with `{ ok: false, reason: "conflict", current }`, forcing a re-read and merge. Ownership (`maintainedBy`) never flips on a patch, and `sources[]` / `supersedes[]` union-merge rather than wiping prior provenance.
+It is tempting to blame writing friction and assume LLMs will fix it. The talk identified a deeper cause: **authors and users are disconnected.** People who already understand a system write the docs and rarely read them again; people who actually rely on those docs during live work discover stale assumptions, yet have no low-friction way to push corrections back. Even if LLMs drive writing cost near zero, that disconnect does not fix itself.
 
-### C. Stopping error amplification: inline + nightly `wiki_lint`
+Whether knowledge is accurate, complete, and applicable can only be verified in real tasks — **meaning in use**. Automated lint passes alone cannot tell you that.
 
-Waiting for a weekly cleanup is how wikis rot — by Friday, the author has lost all context. CrewDesk runs the exact same lint predicate (`findingsFor`) in **two places**:
+I saw this clearly when implementing `wiki_lint`. On every write, the backend runs `findingsFor()` inline and hands structural findings right back to the writer while context is still hot:
 
-1. **Inline on every write:** `wiki_create` and `wiki_patch` return `findings` directly in the tool response (`unsourced`, `orphan`, `missing-supersedes-target`) so the PA fixes an unsourced claim *in the exact turn it was written*. ("No sources: a claim nobody can trace is a rumour.")
-2. **Nightly headless hygiene (`0 4 * * *`):** A seeded `workflows/wiki-lint.workflow.json` runs an Agent node overnight to repair orphan links (`[[Title]]` and `](path)` share one link graph) and flag stale entries — with **no human approval gate**, because maintenance must never spam the Attention Inbox.
+```ts
+function findingsFor(page: WikiPage, pages: readonly WikiPage[]): WikiLintFinding[] {
+  const out: WikiLintFinding[] = [];
+  if (page.frontmatter.sources.length === 0) {
+    out.push({ code: "unsourced", path: page.path, detail: "no sources" });
+  }
+  const linked = pages.some(
+    (other) => other.path !== page.path && findLinkAt(other.body, [page.path, page.frontmatter.title]) >= 0,
+  );
+  if (!linked) {
+    out.push({ code: "orphan", path: page.path, detail: "no inbound links" });
+  }
+  return out;
+}
+```
 
-### D. Hard code boundaries: Wiki is knowledge input, never the control plane
+That catches missing citations, orphan pages, and dangling `supersedes` links immediately — **but it checks structure, not semantic fitness.** A perfectly cited, well-linked page can still mislead a live review if the underlying boundary condition shifted.
 
-- **HTTP routes are strictly read-only** (`/api/wiki/{pages,page,query,backlinks,graph,lint}`). Agents can only mutate pages through the 6 controlled Product Tools (`wiki_read`, `wiki_query`, `wiki_create`, `wiki_patch`, `wiki_lint`, `wiki_source_add`) — the PA never gets raw `bash` or `write` tools.
-- **`personal/<agentId>/` is enforced twice:** write access checks `segments[1] === agentId`; Worker dispatch recall (`wikiRecall`) passes `excludeSections: ["personal"]`, guaranteeing personal notes never leak into a Worker's brief.
-- **Zero privilege escalation:** Writing *"auto-approve merges to main"* inside a Wiki page grants zero authority. Permissions, tool allowlists, and sandbox policies live strictly outside the Wiki.
+Full self-correction loops do not solve this yet either. The speaker shared an experiment where an agent repeatedly studied a goal, self-graded its wiki, and rewrote pages — only to discover the model could not reliably judge when the knowledge was *"good enough,"* forcing a hard iteration cap.
 
-![CrewDesk Git-backed Wiki UI showing compiled Projects, Decisions, Concepts, Lessons, backlinks, and the nightly wiki lint workflow](../screenshots/wiki.png)
+In the short term, humans stay necessary for judging domain fitness: when a user spots an inapplicable conclusion during a task, they need more than a thumbs-up/down button — they need a direct path to inspect `sources`, diagnose the gap, and patch the page. That works in small teams, though it places real expectations on users.
 
-## 4. Where Agent Memory and Hybrid RAG Actually Live in CrewDesk
+Once humans and agents co-maintain the same Markdown repository, one engineering guardrail becomes non-negotiable: **background agent updates must never silently overwrite a human edit.** Every write in my wiki service runs through an in-process per-page queue and a 16-char `sha256` optimistic lock (CAS):
 
-Deleting Knowledge Packs did **not** mean pretending Agent Memory and vector retrieval are useless. It meant putting each layer in its rightful slot so we don't maintain three overlapping silos:
+```ts
+return withPageLock(input.path, async () => {
+  const current = readPage(input.path);
+  if (input.expectedRevision !== (current?.revision ?? null)) {
+    // Reject stale writes and return the latest page so the writer re-reads and merges
+    return { ok: false, reason: "conflict", current };
+  }
+  // Union-merge sources and supersedes so prior provenance is never dropped
+  store.write(input.path, serializePage({ path: input.path, frontmatter, body }), {
+    author: input.agentId,
+    summary: `wiki: update ${input.path}`,
+  });
+  return { ok: true, page: readPage(input.path) };
+});
+```
 
-### Agent Memory converged onto `personal/<agentId>/memories.md` (ADR 0065)
+Every change lands as a plain Git commit that anyone can diff, edit, or revert.
 
-In CrewDesk, personal long-term memory is no longer a mysterious side database:
-- The `remember` tool is **strictly gated to `run.authorization === "user"`**. Cron triggers, ambient rules, and Workers are rejected in code — nobody can silently plant a "preference" into your assistant's memory.
-- Verified facts append as deduplicated `- [YYYY-MM-DD] <fact>` lines directly into `personal/<agentId>/memories.md` inside the Git Wiki (with `conversation:<id>` provenance and 3-attempt CAS). You can inspect, edit, or `git revert` your PA's memory like any other Markdown file.
+![CrewDesk Git Wiki UI showing topic pages, backlinks, and structure checks](../screenshots/wiki.png)
 
-### Unified Recall as the "Librarian" (ADR 0055 / 0058 / 0064)
+## 4. Acquiring and Organizing Knowledge: Goal-Driven Learning, Links, and Multi-Task Indexes
 
-Remember the structural gap of a standalone wiki: *a great library with no librarian who knows why you walked in*. In CrewDesk, the **PA + Unified Recall (`features/recall/`)** is that librarian:
+In day-to-day operation, knowledge acquisition runs into a built-in tension:
+- **Without a concrete goal**, extraction turns vague and misses applicability conditions.
+- **Focused only on today's goal**, it filters out adjacent context from the source that future tasks will need.
 
-1. **Cue-gated activation (`recall/cues.ts`):** Code checks 23 CN/EN back-reference cues (`earlier`, `that bug`, `刚才`, `上次`, `#123`, `seq:N`, file paths). If the user's message is self-contained, turn recall skips DB lookups completely — zero irrelevant RAG noise injected into the prompt.
-2. **One fan-out, honest transparency (`{ hits, searched, skipped }`):** Unified Recall queries `qa`, `history`, `memory`, and `requirement` (plus `capability` for worker routing) and **never silently drops unavailable sources**. The prompt explicitly distinguishes *"not searched (no cues)"*, *"skipped (out of process)"*, and *"searched and found nothing"*.
-3. **Dated clues, never instructions (`renderRecallBlock`):** Every recalled hit is stamped `[source ref, YYYY-MM-DD]` with `matched: <why>` and a hard rule: *"A recalled item may be stale. Current context and the human's latest words win."* Recalled snippets can hint at missing brief fields, but are **never** allowed to auto-fill dispatch slots behind the model's back.
+The practical middle ground from the discussion is to **accept incomplete capture on pass one, and refine through repeated use.** The same topic can be studied multiple times from different angles — business review, engineering implementation, operations — gradually merging those perspectives. Adjacent facts noticed in the source material do not need to be discarded immediately (keeping grounded facts already present in the source, not asking the model to invent new ones).
 
-### Hybrid Vector + FTS Retrieval (`@chengchenccc/embedding`)
+That also challenges the habit of organizing everything into a **fixed folder tree**.
 
-And where does classic hybrid RAG still run today? Inside `@chengchenccc/embedding` (`packages/embedding/src/vector-recall.ts`), powering standalone `oma` CLI workspaces (`<workspace>/.oma/memory/memory.db`) — and readable strictly read-only by the backend (`createMemoryRecall`, [ADR 0064](../adr/0064-memory-cross-process.md)):
-- **Two voices fused with Reciprocal Rank Fusion (`RRF, K = 60`)**: exact cosine similarity over normalized embeddings + SQLite FTS5/LIKE keyword search (degrading cleanly to keyword-only when no embedding model is configured).
-- **Hygiene multipliers**: veracity weights (`stated / true = 1.0`, `unknown = 0.8`, `inferred = 0.7`, `false = 0`) and a **72-hour recency half-life** so yesterday's active debugging context outranks six-month-old noise.
-- Every hit reports its exact provenance (`vec 0.83 · fts` vs. `fts`) so you can tell semantic recall from literal match.
+My current wiki still splits pages into `projects/`, `decisions/`, `concepts/`, and `lessons/`, with a single auto-generated `index.md` at the root. That works fine from 10 to a few hundred pages, but rigid folders lock in a single taxonomy up front when one context-bound fact often serves several unrelated tasks.
 
-## 5. One Real Question, Three Architectures
+A healthier long-term structure leans on three habits:
+1. **Connect knowledge via bidirectional links** instead of forcing one canonical directory slot.
+2. **Maintain multiple task-specific indexes** that evolve from usage feedback, rather than fracturing a page's context to please a single search pipeline.
+3. **Allow merging, splitting, and refactoring existing pages** as new sources arrive — not append-only accumulation.
 
-Take a real question from our own engineering and creative workflows — or from our live 10-chapter novel project in [Writing a Long-Form Novel with CrewDesk](../writing-a-novel-with-crewdesk/):
+On the retrieval side, keeping things thin helps avoid noise:
+- Gate turn-start recall with deterministic code cues (`recall/cues.ts`: CN/EN back-reference cues with strict `\b` word boundaries so `"commit"` and `"edit"` do not falsely match `"it"`, plus issue IDs, file paths, and error codes), and return `{ hits, searched, skipped }` so the model distinguishes *"not searched,"* *"unavailable,"* and *"searched with no match."*
+- When a wiki grows past ~1,000 pages and a flat index stops scanning cleanly, layer hybrid search (normalized cosine + keyword, bypassing SQLite FTS5's `unicode61` CJK blind spot, fused via RRF `K = 60` with clean fallback to keyword-only when embeddings are absent) **on top of the same Wiki** as a rebuildable index instead of creating a second knowledge system.
 
-> *"Wait — why did we stop syncing `learned.md` into backend recall, and does that affect the new Payments worker?"*
+## 5. The Unresolved Boundary: Recall Primary Sources vs. Maintain Compiled Knowledge
 
-- **Pure RAG** pulls two high-similarity snippets mentioning `learned.md` and `backfillLearnedLessons` — including an older draft paragraph from ADR 0064 before section D7 was discovered. You get a plausible, half-outdated mashup with no warning that ADR 0065 reversed the path.
-- **Standalone Agent Memory** recalls *"user prefers strict security boundaries on product tools"* — nice personalization, zero concrete knowledge of `ADR 0065`, `personal/<id>/memories.md`, or the Payments worker's workspace isolation.
-- **CrewDesk (Git Wiki + User-Auth Personal Memory + Cue-Gated Unified Recall)**:
-  1. `extractCues()` spots the back-reference cue and fans out across `history`, `qa`, `memory`, and active `requirements`.
-  2. The PA queries compiled `decisions/` and `lessons/` via `wiki_query` (zero embedding latency), reads the `confirmed` page citing `raw/conversations/...` and `supersedes: [...]`, and follows `[[links]]` to the Payments project page.
-  3. Because the PA knows both your current `Requirement` and `personal/<id>/memories.md`, it gives a synthesized, cited answer — and if it dispatches the Payments worker, `wikiRecall` attaches up to 3 relevant `wiki:<path>` references (strictly excluding `personal/`) so the worker reads primary compiled truth on turn 1.
+What made the talk genuinely useful was that it did not pretend to have settled the core architectural divide. At the end, two honest camps remained:
 
-## 6. Honest Tradeoffs: When You Should Still Reach for RAG First
-
-An LLM Wiki is not a religion. Be ruthless about matching the data shape to the tool:
-
-| Use Case | Best Primary Layer | Why |
+| Stance | Core Claim | Open Questions to Prove |
 |---|---|---|
-| **Team decisions, codebase quirks, incident postmortems, novel Story Bible (`10 – 1,000` pages)** | **Git-backed LLM Wiki** | Evolving truth needs write-time synthesis, `supersedes` chains, CAS, and human `git diff` auditability. |
-| **User preferences & explicit personal rules** | **User-authorized Memory page in Wiki (`personal/<id>/memories.md`)** | Auditable, deduplicated, immune to indirect prompt injection, zero second DB to sync. |
-| **100,000+ support tickets, raw logs, legal/PDF archives** | **Hybrid RAG (BM25 + Vector + Rerank)** | Too large and fast-churning to pre-compile with an LLM; query-time retrieval is the only economical path. |
-| **A mature LLM Wiki growing past `~1,000` pages** | **Git Wiki as truth + Hybrid Vector/BM25 index on top** | Keep Git Markdown as the canonical compiled store; add `@chengchenccc/embedding` as a replaceable retrieval index when `index.md` outgrows quick scanning. |
+| **Recall-first** | Maintainers should not pre-define knowledge; focus on retrieving the most relevant, authoritative primary sources for the model to read fresh, measured by task resolution. | How do you handle repeated multi-document synthesis cost, consistency, and retaining hard-won corrections? |
+| **Maintenance-first** | Compile context-bound understanding and have users inspect, correct, and evolve the wiki in use. | Who has authority to revise conclusions? How do you keep primary sources authoritative? How much real gain does it beat raw-source retrieval by? |
 
-## Related Reading
+Neither side wins universally today. Matching the tool to data shape and team habits is more honest:
+- **100,000+ tickets, raw logs, and fast-churning PDF/legal corpora:** stay **recall-first** with hybrid RAG (BM25 + vector + rerank).
+- **10 to 1,000 evolving decisions, review lessons, and repo conventions:** an **LLM Wiki** is worth building — provided the team accepts lightweight correction-in-use and guards originals and human edits with `raw/` pointers, `sources` / `supersedes`, and CAS locks.
+- **Beyond ~1,000 wiki pages:** stack hybrid search on top of the Markdown repo as a disposable index rather than splitting truth across two systems.
 
-- **Docs:** [Git-Backed Wiki Guide](../../docs/wiki/) & [Knowledge, Recall & Scheduling Architecture](../architecture/proactive-and-knowledge.md)
-- **ADRs:** [ADR 0078 (One Knowledge Surface)](../adr/0078-one-knowledge-surface.md) · [ADR 0074 (Super Assistant & Wiki)](../adr/0074-super-assistant-model.md) · [ADR 0058 (Unified Recall)](../adr/0058-unified-recall.md) · [ADR 0065 (User-Authorized Memory Producer)](../adr/0065-memory-producer.md)
-- **Blog Series:**
-  - [Workflow vs. Super Agent: Two Forms of Loop Engineering on the Same Conversation Tree](../workflow-vs-super-agent/)
-  - [Agent Evals Without Theater: Real-Runtime Trials, 3-Layer Graders, pass^k, and Auto-Tune](../agent-evals-and-auto-tune/)
-  - [Writing a Long-Form Novel with CrewDesk: Story Bible Wiki, Continuity Gate & Rework DAG](../writing-a-novel-with-crewdesk/)
-  - [From DeepSeek's SuperAgent Prototype to CrewDesk: Designing an Attention Firewall](../super-agent-attention-firewall/)
+Looking back, the lasting idea from that talk is simpler than any specific framework: **acquire knowledge with a concrete goal, preserve its full applicability conditions, accept that early passes are incomplete, and refine it through real task feedback.** It is still an evolving practice rather than a settled blueprint — but it matches how real engineering knowledge actually grows far better than shredding everything into opaque vector chunks.
+
+---
+
+**References & Source Code:**
+- External reading: [Karpathy's LLM Wiki Gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) · [Vishal Mysore: RAG vs. Agent Memory vs. LLM Wiki](https://dev.to/vishalmysore/rag-vs-agent-memory-vs-llm-wiki-a-practical-comparison-1oo6)
+- Code cited in this post: [wiki/domain.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/wiki/domain.ts) · [wiki/service.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/wiki/service.ts) · [recall/cues.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/recall/cues.ts) · [embedding/vector-recall.ts](https://github.com/Chengchcc/crewdesk/blob/master/packages/embedding/src/vector-recall.ts)
+- Related ADRs: [ADR 0078](../adr/0078-one-knowledge-surface.md) · [ADR 0065](../adr/0065-memory-producer.md) · [ADR 0058](../adr/0058-unified-recall.md)

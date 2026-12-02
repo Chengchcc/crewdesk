@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="LLM Wiki vs RAG Memory Architecture Comparison in CrewDesk">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="LLM Wiki Knowledge Management Loop: Context-Preserving Atomic Pages, Meaning in Use, and Recall vs Maintenance Boundary">
   <defs>
-    <linearGradient id="wkBg" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="wkBg2" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#111517" />
       <stop offset="100%" stop-color="#0d1012" />
     </linearGradient>
-    <marker id="wArrowCoral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#e89a9a" />
-    </marker>
-    <marker id="wArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="arrMint2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
     </marker>
-    <marker id="wArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="arrViolet2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="arrAmber2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
     </marker>
   </defs>
 
@@ -23,124 +23,74 @@
     .sub { font-size: 11px; fill: #a4b0ab; }
     .item { font-size: 11px; fill: #d7e0dc; }
     .badge { font-size: 10px; font-weight: 600; }
-    .nodeTitle { font-size: 10.5px; font-weight: 700; fill: #f2f6f4; }
-    .nodeSub { font-size: 9.5px; fill: #9aa6a1; }
   </style>
 
   <!-- Canvas -->
-  <rect width="960" height="520" rx="16" fill="url(#wkBg)" stroke="#252c2f" stroke-width="1.5" />
+  <rect width="960" height="520" rx="16" fill="url(#wkBg2)" stroke="#252c2f" stroke-width="1.5" />
 
   <!-- Header -->
-  <text x="34" y="36" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0058 / 0065 / 0074 / 0078 · KNOWLEDGE &amp; MEMORY ARCHITECTURE</text>
-  <text x="34" y="60" class="sans" style="font-size:19px; font-weight:700; fill:#f4f7f5">LLM Wiki vs. RAG Memory: Compile Truth First, Index Second</text>
+  <text x="34" y="36" class="mono kicker" fill="#b4f1d1">LLM WIKI &amp; AGENT KNOWLEDGE MANAGEMENT</text>
+  <text x="34" y="60" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">Context-Preserving Knowledge, Meaning in Use, and the Recall vs. Maintenance Boundary</text>
 
-  <!-- LEFT PANEL: Pure RAG Memory -->
-  <rect x="34" y="78" width="424" height="266" rx="12" fill="#1a1416" stroke="#6b4245" stroke-width="1.4" />
-  <text x="50" y="100" class="mono kicker" fill="#e89a9a">PURE RAG / VECTOR MEMORY · QUERY-TIME GUESSWORK</text>
-  <text x="50" y="121" class="sans title">Chunk-and-Pray Over Uncompiled Blobs</text>
+  <!-- Top Return Feedback Loop: Task Correction -> Atomic Wiki -->
+  <path d="M 790 128 L 790 88 L 480 88 L 480 124" fill="none" stroke="#edc48c" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrAmber2)" />
+  <rect x="498" y="76" width="276" height="22" rx="11" fill="#241e15" stroke="#6e5738" />
+  <text x="636" y="91" text-anchor="middle" class="mono badge" fill="#edc48c">Meaning in use · verify &amp; correct via CAS</text>
 
-  <!-- Left mini pipeline -->
-  <rect x="50" y="134" width="112" height="40" rx="7" fill="#23191c" stroke="#5e3b3e" />
-  <text x="106" y="151" text-anchor="middle" class="sans nodeTitle">Chats &amp; Docs</text>
-  <text x="106" y="165" text-anchor="middle" class="mono nodeSub">raw, uncurated</text>
+  <!-- Stage 1: Immutable Primary Sources -->
+  <rect x="34" y="128" width="254" height="196" rx="12" fill="#151822" stroke="#4c5478" stroke-width="1.4" />
+  <text x="50" y="150" class="mono kicker" fill="#8ad8f0">1 · PRIMARY SOURCES (READ-ONLY)</text>
+  <text x="50" y="172" class="sans title">Authoritative Evidence</text>
+  <text x="50" y="196" class="sans item">• Immutable raw/files/ &amp; docs</text>
+  <text x="50" y="216" class="sans item">• Conversation seq pointers only</text>
+  <text x="50" y="236" class="sans item">• Never overwritten by summaries</text>
+  <text x="50" y="256" class="sans item">• Keep adjacent context from source</text>
+  <rect x="50" y="280" width="222" height="28" rx="6" fill="#131f27" stroke="#365c6e" />
+  <text x="161" y="298" text-anchor="middle" class="mono badge" fill="#8ad8f0">sources: [conv:id:140-168]</text>
 
-  <line x1="162" y1="154" x2="184" y2="154" stroke="#e89a9a" stroke-width="1.4" marker-end="url(#wArrowCoral)" />
+  <line x1="288" y1="226" x2="314" y2="226" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#arrMint2)" />
 
-  <rect x="188" y="134" width="114" height="40" rx="7" fill="#23191c" stroke="#5e3b3e" />
-  <text x="245" y="151" text-anchor="middle" class="sans nodeTitle">Chunk + Embed</text>
-  <text x="245" y="165" text-anchor="middle" class="mono nodeSub">fixed slices</text>
+  <!-- Stage 2: Context-Preserving Atomic Wiki -->
+  <rect x="318" y="128" width="324" height="196" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
+  <text x="334" y="150" class="mono kicker" fill="#b4f1d1">2 · CONTEXT-PRESERVING ATOMIC WIKI</text>
+  <text x="334" y="172" class="sans title">Smallest Statement Keeping Full Scope</text>
+  <text x="334" y="196" class="sans item">• Not bare triples: keep region/mode bounds</text>
+  <text x="334" y="216" class="sans item">• Explicit supersedes[] chain for old facts</text>
+  <text x="334" y="236" class="sans item">• Links + multi-task indexes &gt; rigid folders</text>
+  <text x="334" y="256" class="sans item">• Merge, split &amp; refactor as tasks evolve</text>
+  <rect x="334" y="280" width="292" height="28" rx="6" fill="#10241c" stroke="#396654" />
+  <text x="480" y="298" text-anchor="middle" class="mono badge" fill="#b4f1d1">sha256 CAS lock · never clobber human edits</text>
 
-  <line x1="302" y1="154" x2="324" y2="154" stroke="#e89a9a" stroke-width="1.4" marker-end="url(#wArrowCoral)" />
+  <line x1="642" y1="226" x2="668" y2="226" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#arrViolet2)" />
 
-  <rect x="328" y="134" width="114" height="40" rx="7" fill="#23191c" stroke="#5e3b3e" />
-  <text x="385" y="151" text-anchor="middle" class="sans nodeTitle">Vector Top-K</text>
-  <text x="385" y="165" text-anchor="middle" class="mono nodeSub">opaque float[]</text>
+  <!-- Stage 3: Real Tasks & Human-in-the-Loop -->
+  <rect x="672" y="128" width="254" height="196" rx="12" fill="#1c1914" stroke="#6e5738" stroke-width="1.4" />
+  <text x="688" y="150" class="mono kicker" fill="#edc48c">3 · REAL TASKS &amp; CORRECTION</text>
+  <text x="688" y="172" class="sans title">Tested in Use, Not in Vacuum</text>
+  <text x="688" y="196" class="sans item">• wiki_lint checks structure only</text>
+  <text x="688" y="216" class="sans item">• Real tasks expose stale conditions</text>
+  <text x="688" y="236" class="sans item">• Models cannot self-judge "enough"</text>
+  <text x="688" y="256" class="sans item">• Users trace sources &amp; patch truth</text>
+  <rect x="688" y="280" width="222" height="28" rx="6" fill="#261f15" stroke="#6e5738" />
+  <text x="799" y="298" text-anchor="middle" class="mono badge" fill="#edc48c">Fixes author/user disconnect</text>
 
-  <!-- Left failure bullets -->
-  <text x="52" y="198" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="198" class="sans item"><tspan font-weight="700" fill="#f5f8f6">Silent contradiction drift:</tspan> old chunk (0.84) beats new fix (0.81)</text>
+  <!-- Bottom Panel: The Open Architectural Boundary -->
+  <rect x="34" y="346" width="892" height="156" rx="12" fill="#151520" stroke="#4f4478" stroke-width="1.4" />
+  <text x="50" y="368" class="mono kicker" fill="#b8a5ed">THE OPEN BOUNDARY · RECALL PRIMARY SOURCES VS. MAINTAIN COMPILED KNOWLEDGE</text>
 
-  <text x="52" y="221" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="221" class="sans item"><tspan font-weight="700" fill="#f5f8f6">Lost provenance:</tspan> no sources[], supersedes chain, or git blame</text>
+  <!-- Left Bottom Card: Recall-First -->
+  <rect x="50" y="382" width="420" height="104" rx="8" fill="#181726" stroke="#53467d" />
+  <text x="66" y="402" class="mono" style="font-size:10.5px; font-weight:700; fill:#b8a5ed">RECALL-FIRST (RETRIEVE AUTHORITATIVE ORIGINALS)</text>
+  <text x="66" y="422" class="sans item">• Do not pre-interpret; fetch the right source text on demand</text>
+  <text x="66" y="440" class="sans sub">• Cue-gated lookup { hits, searched, skipped } + Hybrid RRF (K=60)</text>
+  <text x="66" y="458" class="sans sub">• Best for: 100k+ fast-churning logs, tickets, legal/PDF corpora</text>
+  <text x="66" y="476" class="mono" style="font-size:9.5px; fill:#b8a5ed">Risk: pays synthesis cost every query; hard to retain corrections</text>
 
-  <text x="52" y="244" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="244" class="sans item"><tspan font-weight="700" fill="#f5f8f6">Uneditable black box:</tspan> humans cannot diff, review, or patch vectors</text>
-
-  <text x="52" y="267" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="267" class="sans item"><tspan font-weight="700" fill="#f5f8f6">Prompt-injection trap:</tspan> auto-ingesting agent files poisons routing</text>
-
-  <!-- Left bottom pill -->
-  <rect x="50" y="294" width="392" height="34" rx="8" fill="#26191c" stroke="#6b4245" />
-  <text x="246" y="315" text-anchor="middle" class="mono badge" fill="#f0b4b4">Failure mode: RAG is a retrieval index — not a knowledge store</text>
-
-  <!-- RIGHT PANEL: CrewDesk LLM Wiki -->
-  <rect x="476" y="78" width="450" height="266" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
-  <text x="492" y="100" class="mono kicker" fill="#b4f1d1">CREWDESK GIT-BACKED LLM WIKI · WRITE-TIME COMPILATION</text>
-  <text x="492" y="121" class="sans title">One Governed Markdown Knowledge Surface (ADR 0078)</text>
-
-  <!-- Right mini pipeline -->
-  <rect x="492" y="134" width="122" height="40" rx="7" fill="#101815" stroke="#2f5446" />
-  <text x="553" y="151" text-anchor="middle" class="sans nodeTitle">raw/ Sources</text>
-  <text x="553" y="165" text-anchor="middle" class="mono nodeSub">seq refs + files</text>
-
-  <line x1="614" y1="154" x2="636" y2="154" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#wArrowMint)" />
-
-  <rect x="640" y="134" width="122" height="40" rx="7" fill="#101815" stroke="#2f5446" />
-  <text x="701" y="151" text-anchor="middle" class="sans nodeTitle">PA Compiles</text>
-  <text x="701" y="165" text-anchor="middle" class="mono nodeSub">CAS wiki_patch</text>
-
-  <line x1="762" y1="154" x2="784" y2="154" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#wArrowMint)" />
-
-  <rect x="788" y="134" width="122" height="40" rx="7" fill="#101815" stroke="#2f5446" />
-  <text x="849" y="151" text-anchor="middle" class="sans nodeTitle">Git Wiki Tree</text>
-  <text x="849" y="165" text-anchor="middle" class="mono nodeSub">index + [[links]]</text>
-
-  <!-- Right strength bullets -->
-  <text x="494" y="198" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="198" class="sans item"><tspan font-weight="700" fill="#f5f8f6">5 spaces + schema.md:</tspan> personal · projects · decisions · concepts · lessons</text>
-
-  <text x="494" y="221" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="221" class="sans item"><tspan font-weight="700" fill="#f5f8f6">CAS + Git safety:</tspan> sha256 revision lock — never clobbers human edits</text>
-
-  <text x="494" y="244" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="244" class="sans item"><tspan font-weight="700" fill="#f5f8f6">Inline + 04:00 wiki_lint:</tspan> flags unsourced, orphan &amp; broken supersedes</text>
-
-  <text x="494" y="267" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="267" class="sans item"><tspan font-weight="700" fill="#f5f8f6">Hard code guards:</tspan> read-only HTTP · personal/ blocked from briefs</text>
-
-  <!-- Right bottom pill -->
-  <rect x="492" y="294" width="418" height="34" rx="8" fill="#162922" stroke="#396654" />
-  <text x="701" y="315" text-anchor="middle" class="mono badge" fill="#b4f1d1">Compounding asset: humans &amp; agents audit and evolve one truth</text>
-
-  <!-- BOTTOM SYNTHESIS PANEL: How CrewDesk Composes Wiki + Unified Recall + Hybrid Index -->
-  <rect x="34" y="360" width="892" height="142" rx="12" fill="#151520" stroke="#4f4478" stroke-width="1.4" />
-  <text x="50" y="382" class="mono kicker" fill="#b8a5ed">CREWDESK SYNTHESIS · SEPARATING TRUTH COMPILATION FROM RETRIEVAL INDEXING</text>
-
-  <!-- Card 1 -->
-  <rect x="50" y="394" width="276" height="94" rx="8" fill="#121c18" stroke="#345c4c" />
-  <text x="64" y="413" class="mono" style="font-size:10px; font-weight:700; fill:#b4f1d1">1 · CANONICAL TRUTH (WIKI)</text>
-  <text x="64" y="431" class="sans item">Git Markdown + index.md + backlinks</text>
-  <text x="64" y="448" class="sans sub">remember -&gt; personal/&lt;id&gt;/memories.md</text>
-  <text x="64" y="465" class="sans sub">User-auth only (ADR 0065) · 0 embed cost</text>
-  <text x="64" y="480" class="mono" style="font-size:9.5px; fill:#b4f1d1">Sweet spot: 10 to ~1,000 curated pages</text>
-
-  <line x1="326" y1="441" x2="348" y2="441" stroke="#b8a5ed" stroke-width="1.5" marker-end="url(#wArrowViolet)" />
-
-  <!-- Card 2 -->
-  <rect x="352" y="394" width="276" height="94" rx="8" fill="#181626" stroke="#53467d" />
-  <text x="366" y="413" class="mono" style="font-size:10px; font-weight:700; fill:#b8a5ed">2 · UNIFIED RECALL (ADR 0058)</text>
-  <text x="366" y="431" class="sans item">Cue-gated fan-out (23 CN/EN cues)</text>
-  <text x="366" y="448" class="sans sub">Sources: qa · history · memory · req</text>
-  <text x="366" y="465" class="sans sub">Explicit { hits, searched, skipped }</text>
-  <text x="366" y="480" class="mono" style="font-size:9.5px; fill:#b8a5ed">Dated clues only — never instructions</text>
-
-  <line x1="628" y1="441" x2="650" y2="441" stroke="#b8a5ed" stroke-width="1.5" marker-end="url(#wArrowViolet)" />
-
-  <!-- Card 3 -->
-  <rect x="654" y="394" width="256" height="94" rx="8" fill="#1e1a14" stroke="#6e5738" />
-  <text x="668" y="413" class="mono" style="font-size:10px; font-weight:700; fill:#edc48c">3 · HYBRID INDEX (WHEN SCALE NEEDS IT)</text>
-  <text x="668" y="431" class="sans item">Cosine Vec + FTS5 + RRF (K=60)</text>
-  <text x="668" y="448" class="sans sub">Veracity weight + 72h recency decay</text>
-  <text x="668" y="465" class="sans sub">Active in standalone oma memory.db</text>
-  <text x="668" y="480" class="mono" style="font-size:9.5px; fill:#edc48c">Layer ON TOP of Wiki at &gt;1k pages</text>
+  <!-- Right Bottom Card: Maintenance-First -->
+  <rect x="490" y="382" width="420" height="104" rx="8" fill="#121d18" stroke="#345c4c" />
+  <text x="506" y="402" class="mono" style="font-size:10.5px; font-weight:700; fill:#b4f1d1">MAINTENANCE-FIRST (CONTEXT-BOUND LLM WIKI)</text>
+  <text x="506" y="422" class="sans item">• Compile applicability conditions once; evolve via task feedback</text>
+  <text x="506" y="440" class="sans sub">• Best for: 10–1,000 evolving decisions, reviews &amp; conventions</text>
+  <text x="506" y="458" class="sans sub">• Scale past 1k pages: stack hybrid index ON TOP of the same Wiki</text>
+  <text x="506" y="476" class="mono" style="font-size:9.5px; fill:#b4f1d1">Must prove: who edits, how originals stay authoritative &amp; real ROI</text>
 </svg>

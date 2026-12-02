@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="CrewDesk LLM Wiki 与 RAG 记忆架构对比图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="LLM Wiki 与 Agent 知识管理架构图：原始证据、带适用语境的原子 Wiki、使用中纠错与召回/维护边界">
   <defs>
-    <linearGradient id="wkBgZh" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="wkBgZh2" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#111517" />
       <stop offset="100%" stop-color="#0d1012" />
     </linearGradient>
-    <marker id="wArrowCoralZh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#e89a9a" />
-    </marker>
-    <marker id="wArrowMintZh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="arrMintZh2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
     </marker>
-    <marker id="wArrowVioletZh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="arrVioletZh2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="arrAmberZh2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
     </marker>
   </defs>
 
@@ -23,124 +23,74 @@
     .sub { font-size: 11px; fill: #a4b0ab; }
     .item { font-size: 11px; fill: #d7e0dc; }
     .badge { font-size: 10.5px; font-weight: 600; }
-    .nodeTitle { font-size: 11px; font-weight: 700; fill: #f2f6f4; }
-    .nodeSub { font-size: 9.5px; fill: #9aa6a1; }
   </style>
 
   <!-- Canvas -->
-  <rect width="960" height="520" rx="16" fill="url(#wkBgZh)" stroke="#252c2f" stroke-width="1.5" />
+  <rect width="960" height="520" rx="16" fill="url(#wkBgZh2)" stroke="#252c2f" stroke-width="1.5" />
 
   <!-- Header -->
-  <text x="34" y="36" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0058 / 0065 / 0074 / 0078 · 知识与记忆架构</text>
-  <text x="34" y="60" class="sans" style="font-size:19px; font-weight:700; fill:#f4f7f5">LLM Wiki vs. RAG 记忆：先编译事实，再做检索索引</text>
+  <text x="34" y="36" class="mono kicker" fill="#b4f1d1">LLM WIKI &amp; AGENT 知识管理</text>
+  <text x="34" y="60" class="sans" style="font-size:19px; font-weight:700; fill:#f4f7f5">保留适用语境、使用中检验纠错，以及召回与维护的职责边界</text>
 
-  <!-- LEFT PANEL: Pure RAG Memory -->
-  <rect x="34" y="78" width="424" height="266" rx="12" fill="#1a1416" stroke="#6b4245" stroke-width="1.4" />
-  <text x="50" y="100" class="mono kicker" fill="#e89a9a">纯 RAG / 向量记忆 · 查询时临时猜答案</text>
-  <text x="50" y="121" class="sans title">把未整理的碎片直接切块塞进向量库</text>
+  <!-- Top Return Feedback Loop -->
+  <path d="M 790 128 L 790 88 L 480 88 L 480 124" fill="none" stroke="#edc48c" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrAmberZh2)" />
+  <rect x="498" y="76" width="276" height="22" rx="11" fill="#241e15" stroke="#6e5738" />
+  <text x="636" y="91" text-anchor="middle" class="sans badge" fill="#edc48c">Meaning in use · 在真实任务中验证并经 CAS 修正</text>
 
-  <!-- Left mini pipeline -->
-  <rect x="50" y="134" width="112" height="40" rx="7" fill="#23191c" stroke="#5e3b3e" />
-  <text x="106" y="151" text-anchor="middle" class="sans nodeTitle">原始对话与文档</text>
-  <text x="106" y="165" text-anchor="middle" class="mono nodeSub">未提炼 / 含噪音</text>
+  <!-- Stage 1: Immutable Primary Sources -->
+  <rect x="34" y="128" width="254" height="196" rx="12" fill="#151822" stroke="#4c5478" stroke-width="1.4" />
+  <text x="50" y="150" class="mono kicker" fill="#8ad8f0">1 · 原始资料（只读事实源）</text>
+  <text x="50" y="172" class="sans title">不改写原文，只留可溯源引用</text>
+  <text x="50" y="196" class="sans item">• raw/files/ 原样保存外部材料</text>
+  <text x="50" y="216" class="sans item">• 对话只存账本 seq 区间指针</text>
+  <text x="50" y="236" class="sans item">• 保留原文里暂时用不到的关联信息</text>
+  <text x="50" y="256" class="sans item">• 防止编译摘要反客为主覆盖原文</text>
+  <rect x="50" y="280" width="222" height="28" rx="6" fill="#131f27" stroke="#365c6e" />
+  <text x="161" y="298" text-anchor="middle" class="mono badge" fill="#8ad8f0">sources: [conv:id:140-168]</text>
 
-  <line x1="162" y1="154" x2="184" y2="154" stroke="#e89a9a" stroke-width="1.4" marker-end="url(#wArrowCoralZh)" />
+  <line x1="288" y1="226" x2="314" y2="226" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#arrMintZh2)" />
 
-  <rect x="188" y="134" width="114" height="40" rx="7" fill="#23191c" stroke="#5e3b3e" />
-  <text x="245" y="151" text-anchor="middle" class="sans nodeTitle">切块 + 向量化</text>
-  <text x="245" y="165" text-anchor="middle" class="mono nodeSub">丢失跨页结构</text>
+  <!-- Stage 2: Context-Preserving Atomic Wiki -->
+  <rect x="318" y="128" width="324" height="196" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
+  <text x="334" y="150" class="mono kicker" fill="#b4f1d1">2 · 保留适用语境的原子 Wiki</text>
+  <text x="334" y="172" class="sans title">删掉任一限定条件就变意的最小陈述</text>
+  <text x="334" y="196" class="sans item">• 不拆成丢语境的干瘪三元组或死板切片</text>
+  <text x="334" y="216" class="sans item">• 用 supersedes[] 显式记录新旧替代链</text>
+  <text x="334" y="236" class="sans item">• 靠双向链接 + 多套任务索引，不锁死目录树</text>
+  <text x="334" y="256" class="sans item">• 随新任务持续合并、拆分与重构旧页</text>
+  <rect x="334" y="280" width="292" height="28" rx="6" fill="#10241c" stroke="#396654" />
+  <text x="480" y="298" text-anchor="middle" class="sans badge" fill="#b4f1d1">sha256 CAS 乐观锁 · 不静默覆盖人工修改</text>
 
-  <line x1="302" y1="154" x2="324" y2="154" stroke="#e89a9a" stroke-width="1.4" marker-end="url(#wArrowCoralZh)" />
+  <line x1="642" y1="226" x2="668" y2="226" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#arrVioletZh2)" />
 
-  <rect x="328" y="134" width="114" height="40" rx="7" fill="#23191c" stroke="#5e3b3e" />
-  <text x="385" y="151" text-anchor="middle" class="sans nodeTitle">向量 Top-K</text>
-  <text x="385" y="165" text-anchor="middle" class="mono nodeSub">黑盒浮点数组</text>
+  <!-- Stage 3: Real Tasks & Human Correction -->
+  <rect x="672" y="128" width="254" height="196" rx="12" fill="#1c1914" stroke="#6e5738" stroke-width="1.4" />
+  <text x="688" y="150" class="mono kicker" fill="#edc48c">3 · 使用中检验与人机纠错</text>
+  <text x="688" y="172" class="sans title">补齐创作者与使用者之间的反馈</text>
+  <text x="688" y="196" class="sans item">• wiki_lint 只查结构，判不了语义</text>
+  <text x="688" y="216" class="sans item">• 真实任务暴露过时条件与语境偏差</text>
+  <text x="688" y="236" class="sans item">• 模型自循环难判断「已经足够好」</text>
+  <text x="688" y="256" class="sans item">• 短期仍需使用者溯源核查并参与修正</text>
+  <rect x="688" y="280" width="222" height="28" rx="6" fill="#261f15" stroke="#6e5738" />
+  <text x="799" y="298" text-anchor="middle" class="sans badge" fill="#edc48c">不止点赞点踩，而是让问题回流维护</text>
 
-  <!-- Left failure bullets -->
-  <text x="52" y="198" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="198" class="sans item"><tspan font-weight="700" fill="#f5f8f6">静默矛盾漂移：</tspan>旧切片 (0.84) 相似度压过新结论 (0.81)</text>
+  <!-- Bottom Panel: Open Boundary -->
+  <rect x="34" y="346" width="892" height="156" rx="12" fill="#151520" stroke="#4f4478" stroke-width="1.4" />
+  <text x="50" y="368" class="mono kicker" fill="#b8a5ed">尚未解决的职责分歧 · 侧重「召回原文」还是侧重「维护知识」</text>
 
-  <text x="52" y="221" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="221" class="sans item"><tspan font-weight="700" fill="#f5f8f6">出处断裂：</tspan>没有 sources[]、supersedes 替代链与 git 历史</text>
+  <!-- Left Bottom Card: Recall-First -->
+  <rect x="50" y="382" width="420" height="104" rx="8" fill="#181726" stroke="#53467d" />
+  <text x="66" y="402" class="sans" style="font-size:11px; font-weight:700; fill:#b8a5ed">侧重召回原文（把权威材料捞给模型现读）</text>
+  <text x="66" y="422" class="sans item">• 维护者不替模型下结论，效果直接看任务是否解决</text>
+  <text x="66" y="440" class="sans sub">• 线索门控 { hits, searched, skipped } + 混合 RRF (K=60)</text>
+  <text x="66" y="458" class="sans sub">• 适合十万级工单、原始日志、变动快的海量文档</text>
+  <text x="66" y="476" class="sans" style="font-size:10px; fill:#b8a5ed">待解：跨多文档综合评审的重复推理开销与纠错沉淀</text>
 
-  <text x="52" y="244" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="244" class="sans item"><tspan font-weight="700" fill="#f5f8f6">黑盒不可编辑：</tspan>人无法 diff、审查或顺手修正错误向量</text>
-
-  <text x="52" y="267" class="mono" style="font-size:11px; font-weight:700; fill:#e89a9a">x</text>
-  <text x="66" y="267" class="sans item"><tspan font-weight="700" fill="#f5f8f6">间接注入面：</tspan>自动回灌工作区文件会污染后续派单决策</text>
-
-  <!-- Left bottom pill -->
-  <rect x="50" y="294" width="392" height="34" rx="8" fill="#26191c" stroke="#6b4245" />
-  <text x="246" y="315" text-anchor="middle" class="sans badge" fill="#f0b4b4">根本错位：RAG 只是检索索引算法，不是知识存储架构</text>
-
-  <!-- RIGHT PANEL: CrewDesk LLM Wiki -->
-  <rect x="476" y="78" width="450" height="266" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
-  <text x="492" y="100" class="mono kicker" fill="#b4f1d1">CREWDESK GIT 驱动 LLM WIKI · 写入时持续编译</text>
-  <text x="492" y="121" class="sans title">单一受控 Markdown 知识面（ADR 0078）</text>
-
-  <!-- Right mini pipeline -->
-  <rect x="492" y="134" width="122" height="40" rx="7" fill="#101815" stroke="#2f5446" />
-  <text x="553" y="151" text-anchor="middle" class="sans nodeTitle">raw/ 原始证据</text>
-  <text x="553" y="165" text-anchor="middle" class="mono nodeSub">账本引用 + 文件</text>
-
-  <line x1="614" y1="154" x2="636" y2="154" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#wArrowMintZh)" />
-
-  <rect x="640" y="134" width="122" height="40" rx="7" fill="#101815" stroke="#2f5446" />
-  <text x="701" y="151" text-anchor="middle" class="sans nodeTitle">PA 编译入库</text>
-  <text x="701" y="165" text-anchor="middle" class="mono nodeSub">CAS wiki_patch</text>
-
-  <line x1="762" y1="154" x2="784" y2="154" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#wArrowMintZh)" />
-
-  <rect x="788" y="134" width="122" height="40" rx="7" fill="#101815" stroke="#2f5446" />
-  <text x="849" y="151" text-anchor="middle" class="sans nodeTitle">Git Wiki 树</text>
-  <text x="849" y="165" text-anchor="middle" class="mono nodeSub">index + [[双链]]</text>
-
-  <!-- Right strength bullets -->
-  <text x="494" y="198" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="198" class="sans item"><tspan font-weight="700" fill="#f5f8f6">5 大分区 + schema.md：</tspan>personal / projects / decisions / concepts / lessons</text>
-
-  <text x="494" y="221" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="221" class="sans item"><tspan font-weight="700" fill="#f5f8f6">CAS + Git 并发保护：</tspan>sha256 版本校验，绝不覆盖人工手改</text>
-
-  <text x="494" y="244" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="244" class="sans item"><tspan font-weight="700" fill="#f5f8f6">写入即检 + 04:00 巡检：</tspan>wiki_lint 自动抓无来源、孤儿页、断链替代</text>
-
-  <text x="494" y="267" class="mono" style="font-size:11px; font-weight:700; fill:#b4f1d1">+</text>
-  <text x="508" y="267" class="sans item"><tspan font-weight="700" fill="#f5f8f6">代码级边界：</tspan>HTTP 只读 · personal/ 禁入派单 brief · 非控制平面</text>
-
-  <!-- Right bottom pill -->
-  <rect x="492" y="294" width="418" height="34" rx="8" fill="#162922" stroke="#396654" />
-  <text x="701" y="315" text-anchor="middle" class="sans badge" fill="#b4f1d1">复利资产：人与 Agent 围绕同一份可 diff 的事实持续演化</text>
-
-  <!-- BOTTOM SYNTHESIS PANEL -->
-  <rect x="34" y="360" width="892" height="142" rx="12" fill="#151520" stroke="#4f4478" stroke-width="1.4" />
-  <text x="50" y="382" class="mono kicker" fill="#b8a5ed">CREWDESK 融合分层 · 把「事实编译」与「检索索引」解耦</text>
-
-  <!-- Card 1 -->
-  <rect x="50" y="394" width="276" height="94" rx="8" fill="#121c18" stroke="#345c4c" />
-  <text x="64" y="413" class="mono" style="font-size:10px; font-weight:700; fill:#b4f1d1">1 · 权威事实层（Git Wiki）</text>
-  <text x="64" y="431" class="sans item">Markdown + index.md + 双向反链</text>
-  <text x="64" y="448" class="sans sub">remember -&gt; personal/&lt;id&gt;/memories.md</text>
-  <text x="64" y="465" class="sans sub">仅限人类授权写入（ADR 0065）· 0 向量费</text>
-  <text x="64" y="480" class="mono" style="font-size:9.5px; fill:#b4f1d1">甜点区间：10 ~ 1,000 页精选团队知识</text>
-
-  <line x1="326" y1="441" x2="348" y2="441" stroke="#b8a5ed" stroke-width="1.5" marker-end="url(#wArrowVioletZh)" />
-
-  <!-- Card 2 -->
-  <rect x="352" y="394" width="276" height="94" rx="8" fill="#181626" stroke="#53467d" />
-  <text x="366" y="413" class="mono" style="font-size:10px; font-weight:700; fill:#b8a5ed">2 · 统一召回层（ADR 0058）</text>
-  <text x="366" y="431" class="sans item">线索门控扇出（23 条中英文回指词）</text>
-  <text x="366" y="448" class="sans sub">多源：qa · history · memory · req</text>
-  <text x="366" y="465" class="sans sub">明确返回 { hits, searched, skipped }</text>
-  <text x="366" y="480" class="mono" style="font-size:9.5px; fill:#b8a5ed">带日期线索，永不越权当指令或自动填槽</text>
-
-  <line x1="628" y1="441" x2="650" y2="441" stroke="#b8a5ed" stroke-width="1.5" marker-end="url(#wArrowVioletZh)" />
-
-  <!-- Card 3 -->
-  <rect x="654" y="394" width="256" height="94" rx="8" fill="#1e1a14" stroke="#6e5738" />
-  <text x="668" y="413" class="mono" style="font-size:10px; font-weight:700; fill:#edc48c">3 · 混合索引层（规模需要时叠加）</text>
-  <text x="668" y="431" class="sans item">向量余弦 + FTS5 + RRF 融合 (K=60)</text>
-  <text x="668" y="448" class="sans sub">真实性权重 + 72h 时间衰减</text>
-  <text x="668" y="465" class="sans sub">已在独立 oma memory.db 运行</text>
-  <text x="668" y="480" class="mono" style="font-size:9.5px; fill:#edc48c">超千页后直接叠在 Wiki 上，不另立新库</text>
+  <!-- Right Bottom Card: Maintenance-First -->
+  <rect x="490" y="382" width="420" height="104" rx="8" fill="#121d18" stroke="#345c4c" />
+  <text x="506" y="402" class="sans" style="font-size:11px; font-weight:700; fill:#b4f1d1">侧重知识维护（沉淀带具体语境的 LLM Wiki）</text>
+  <text x="506" y="422" class="sans item">• 带目标获取并保留适用条件，靠真实使用逐步修准</text>
+  <text x="506" y="440" class="sans sub">• 适合 10–1,000 页演化中的架构决策、评审经验与约定</text>
+  <text x="506" y="458" class="sans sub">• 超过千页后：把混合索引叠在 Wiki 上，不另建新库</text>
+  <text x="506" y="476" class="sans" style="font-size:10px; fill:#b4f1d1">待解：谁有权改、如何守住权威原文、相对召回原文的实际收益</text>
 </svg>
