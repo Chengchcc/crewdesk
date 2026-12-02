@@ -5,6 +5,7 @@ on:
     branches: ["master"]
     paths:
       - "site/**"
+      - "docs/blog/**"
       - "docs/guides/**"
       - "docs/architecture/design-philosophy*.md"
       - "docs/screenshots/**"

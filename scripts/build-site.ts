@@ -6,12 +6,21 @@
  * and compiles the 6-group single-topic documentation tree from `docs/` into
  * `_site/docs/` (plus lightweight per-language JSON search indexes).
  */
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, posix } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const OUT = join(ROOT, "_site");
 const REPO_BLOB = "https://github.com/Chengchcc/crewdesk/blob/master";
+const SITE_ORIGIN = "https://chengchcc.github.io/crewdesk";
 
 interface DocSpec {
   /** Repo-relative path to the source Markdown file (e.g. `docs/guides/quickstart.md`). */
@@ -392,6 +401,9 @@ const DOCS: readonly DocSpec[] = [
 interface Frontmatter {
   title?: string;
   description?: string;
+  date?: string;
+  tags?: string[];
+  image?: string;
   body: string;
 }
 
@@ -411,9 +423,18 @@ function parseFrontmatter(raw: string): Frontmatter {
     const kv = line.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
     if (kv) meta[kv[1]!] = kv[2]!.trim().replace(/^["']|["']$/g, "");
   }
+  const tags = meta.tags
+    ? meta.tags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean)
+    : undefined;
   return {
     ...(meta.title ? { title: meta.title } : {}),
     ...(meta.description ? { description: meta.description } : {}),
+    ...(meta.date ? { date: meta.date } : {}),
+    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(meta.image ? { image: meta.image } : {}),
     body: m[2]!,
   };
 }
@@ -480,6 +501,18 @@ function rewriteRelativeLinks(html: string, doc: DocSpec, rootPrefix: string): s
   return html
     .replace(/href="([^"]+)"/g, (_, href: string) => `href="${resolveAttr(href, false)}"`)
     .replace(/src="([^"]+)"/g, (_, src: string) => `src="${resolveAttr(src, true)}"`);
+}
+
+function ensureHeadingIds(html: string): string {
+  let idx = 0;
+  return html.replace(
+    /<(h[2-4])\s+id="([^"]*)"([^>]*)>/g,
+    (match, tag: string, id: string, rest: string) => {
+      if (id && !/^-\d+$/.test(id)) return match;
+      idx += 1;
+      return `<${tag} id="section-${idx}"${rest}>`;
+    },
+  );
 }
 
 function extractToc(html: string): Array<{ id: string; text: string }> {
@@ -584,13 +617,15 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
       : "CrewDesk official documentation and user guide");
   const rootPrefix = rootPrefixOf(doc.route);
 
-  const renderedRaw = Bun.markdown.html(body, {
-    tables: true,
-    headings: { ids: true },
-    autolinks: true,
-    strikethrough: true,
-    tasklists: true,
-  });
+  const renderedRaw = ensureHeadingIds(
+    Bun.markdown.html(body, {
+      tables: true,
+      headings: { ids: true },
+      autolinks: true,
+      strikethrough: true,
+      tasklists: true,
+    }),
+  );
   const htmlBody = rewriteRelativeLinks(renderedRaw, doc, rootPrefix);
   const toc = extractToc(htmlBody);
   const isZh = doc.lang === "zh";
@@ -650,6 +685,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
         <nav class="nav-links" aria-label="Primary">
           <a href="${homeHref}">${isZh ? "首页" : "Home"}</a>
           <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}" class="nav-active">${isZh ? "文档" : "Docs"}</a>
+          <a href="${rootPrefix}${isZh ? "blog/zh/" : "blog/"}">${isZh ? "博客" : "Blog"}</a>
           <a href="${rootPrefix}${isZh ? "docs/zh/quickstart/" : "docs/quickstart/"}">${isZh ? "快速开始" : "Quickstart"}</a>
           <a href="${rootPrefix}${isZh ? "docs/zh/cli/" : "docs/cli/"}">CLI</a>
         </nav>
@@ -696,6 +732,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
         </div>
         <div class="footer-links">
           <a href="${homeHref}">${isZh ? "官网首页" : "Website"}</a>
+          <a href="${rootPrefix}${isZh ? "blog/zh/" : "blog/"}">${isZh ? "博客" : "Blog"}</a>
           <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
           <a href="${REPO_BLOB}/docs/README.md" target="_blank" rel="noreferrer">${isZh ? "项目 Wiki" : "Project Wiki"}</a>
         </div>
@@ -877,6 +914,505 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
   };
 }
 
+// ── Engineering Blog (auto-discovered from docs/blog/*.md) ──
+
+interface BlogPost {
+  readonly slug: string;
+  readonly source: string;
+  readonly route: string;
+  readonly lang: "en" | "zh";
+  readonly title: string;
+  readonly description: string;
+  readonly date: string;
+  readonly tags: readonly string[];
+  readonly image: string;
+  readonly readingMinutes: number;
+  readonly body: string;
+  counterpart?: string;
+}
+
+function estimateReadingMinutes(markdown: string, lang: "en" | "zh"): number {
+  const plain = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#*_`[\]()>!|-]/g, " ")
+    .trim();
+  if (lang === "zh") {
+    const cjkCount = (plain.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    const latinWords = plain
+      .replace(/[\u4e00-\u9fff]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean).length;
+    return Math.max(1, Math.round(cjkCount / 380 + latinWords / 220));
+  }
+  const words = plain.split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 220));
+}
+
+function discoverBlogPosts(): BlogPost[] {
+  const blogDir = join(ROOT, "docs/blog");
+  if (!existsSync(blogDir)) return [];
+
+  const posts: BlogPost[] = [];
+  for (const name of readdirSync(blogDir).sort()) {
+    if (!name.endsWith(".md") || name.toLowerCase() === "readme.md") continue;
+    const isZh = name.endsWith(".zh-CN.md");
+    const slug = isZh ? name.slice(0, -".zh-CN.md".length) : name.slice(0, -".md".length);
+    const lang: "en" | "zh" = isZh ? "zh" : "en";
+    const source = `docs/blog/${name}`;
+    const route = isZh ? `blog/zh/${slug}/` : `blog/${slug}/`;
+    const raw = readFileSync(join(ROOT, source), "utf8");
+    const fm = parseFrontmatter(raw);
+    const h1Match = fm.body.match(/^#\s+(.+)$/m);
+    const title = fm.title ?? h1Match?.[1]?.trim() ?? slug;
+    const description =
+      fm.description ??
+      (isZh ? "CrewDesk 工程博客与架构实录" : "CrewDesk engineering notes and architecture");
+    posts.push({
+      slug,
+      source,
+      route,
+      lang,
+      title,
+      description,
+      date: fm.date ?? "2026-12-01",
+      tags: fm.tags ?? [],
+      image: fm.image ?? "screenshots/social-preview.png",
+      readingMinutes: estimateReadingMinutes(fm.body, lang),
+      body: fm.body,
+    });
+  }
+
+  for (const post of posts) {
+    const otherLang = post.lang === "en" ? "zh" : "en";
+    const match = posts.find((p) => p.slug === post.slug && p.lang === otherLang);
+    if (match) post.counterpart = match.route;
+  }
+
+  return posts.sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+}
+
+function rewriteBlogLinks(
+  html: string,
+  post: BlogPost,
+  allPosts: readonly BlogPost[],
+  rootPrefix: string,
+): string {
+  const sourceDir = posix.dirname(post.source);
+
+  const resolveAttr = (rawHref: string, isImg: boolean): string => {
+    if (
+      rawHref.startsWith("http://") ||
+      rawHref.startsWith("https://") ||
+      rawHref.startsWith("mailto:") ||
+      rawHref.startsWith("#") ||
+      rawHref.startsWith("data:")
+    ) {
+      return rawHref;
+    }
+    const [pathPart = "", hashPart] = rawHref.split("#");
+    const hash = hashPart ? `#${hashPart}` : "";
+
+    // Site-relative docs links written as `../../docs/...` work for both EN (depth 2) and ZH (depth 3).
+    const docsIdx = pathPart.indexOf("docs/");
+    if (!isImg && docsIdx !== -1 && pathPart.startsWith("..")) {
+      const subRoute = pathPart.slice(docsIdx);
+      return `${rootPrefix}${subRoute}${hash}`;
+    }
+
+    // Sibling blog post links like `../oma-coding-agent-runtime/`
+    const siblingMatch = pathPart.match(/^\.\.\/([a-z0-9-]+)\/?$/i);
+    if (!isImg && siblingMatch) {
+      const targetSlug = siblingMatch[1]!;
+      const targetPost =
+        allPosts.find((p) => p.slug === targetSlug && p.lang === post.lang) ??
+        allPosts.find((p) => p.slug === targetSlug);
+      if (targetPost) return `${rootPrefix}${targetPost.route}${hash}`;
+    }
+
+    const resolved = posix.normalize(posix.join(sourceDir, pathPart));
+    if (resolved.startsWith("docs/screenshots/")) {
+      return `${rootPrefix}${resolved.slice("docs/".length)}${hash}`;
+    }
+    if (!isImg) {
+      const targetRoute = compiledRouteFor(resolved, post.lang);
+      if (targetRoute) return `${rootPrefix}${targetRoute}${hash}`;
+      if (!resolved.startsWith("..")) return `${REPO_BLOB}/${resolved}${hash}`;
+    }
+    return rawHref;
+  };
+
+  return html
+    .replace(/href="([^"]+)"/g, (_, href: string) => `href="${resolveAttr(href, false)}"`)
+    .replace(/src="([^"]+)"/g, (_, src: string) => `src="${resolveAttr(src, true)}"`);
+}
+
+function renderBlogHeader(opts: {
+  rootPrefix: string;
+  isZh: boolean;
+  enHref: string;
+  zhHref: string;
+}): string {
+  const { rootPrefix, isZh, enHref, zhHref } = opts;
+  const homeHref = isZh ? `${rootPrefix}?lang=zh` : rootPrefix;
+  return `<header class="site-header">
+      <div class="container header-inner">
+        <div class="header-left">
+          <a class="brand" href="${homeHref}">
+            <img src="${rootPrefix}icon.svg" alt="" width="24" height="24" />
+            <span class="brand-name">CrewDesk</span>
+            <span class="brand-tag">BLOG</span>
+          </a>
+        </div>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="${homeHref}">${isZh ? "首页" : "Home"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}">${isZh ? "文档" : "Docs"}</a>
+          <a href="${rootPrefix}${isZh ? "blog/zh/" : "blog/"}" class="nav-active">${isZh ? "博客" : "Blog"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/quickstart/" : "docs/quickstart/"}">${isZh ? "快速开始" : "Quickstart"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/cli/" : "docs/cli/"}">CLI</a>
+        </nav>
+
+        <div class="header-actions">
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <a href="${enHref}" aria-current="${!isZh ? "true" : "false"}">EN</a>
+            <a href="${zhHref}" aria-current="${isZh ? "true" : "false"}">中文</a>
+          </div>
+          <a class="btn btn-ghost" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">
+            GitHub ↗
+          </a>
+        </div>
+      </div>
+    </header>`;
+}
+
+function renderBlogFooter(rootPrefix: string, isZh: boolean): string {
+  const homeHref = isZh ? `${rootPrefix}?lang=zh` : rootPrefix;
+  return `<footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="${rootPrefix}icon.svg" alt="" width="20" height="20" />
+          <span>CrewDesk</span>
+          <span class="footer-sep">·</span>
+          <span>${isZh ? "MIT 开源协议" : "MIT License"}</span>
+        </div>
+        <div class="footer-links">
+          <a href="${homeHref}">${isZh ? "官网首页" : "Website"}</a>
+          <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}">${isZh ? "文档" : "Docs"}</a>
+          <a href="${rootPrefix}blog/rss.xml">RSS</a>
+          <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </div>
+    </footer>`;
+}
+
+function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string {
+  const isZh = lang === "zh";
+  const route = isZh ? "blog/zh/" : "blog/";
+  const rootPrefix = rootPrefixOf(route);
+  const langPosts = posts.filter((p) => p.lang === lang);
+  const title = isZh ? "工程博客 — CrewDesk" : "Engineering Blog — CrewDesk";
+  const description = isZh
+    ? "关于 Super Agent 注意力防火墙架构、oma 独立 Coding Agent 运行时、单机 Bun + SQLite 设计取舍与实战复盘。"
+    : "Engineering notes on Super Agent attention firewalls, the standalone oma coding agent runtime, and single-box Bun + SQLite architecture.";
+  const ogUrl = `${SITE_ORIGIN}/${route}`;
+  const ogImage = `${SITE_ORIGIN}/screenshots/social-preview.png`;
+
+  const cardsHtml = langPosts
+    .map((p) => {
+      const readLabel = isZh ? `约 ${p.readingMinutes} 分钟阅读` : `${p.readingMinutes} min read`;
+      const tagsHtml = p.tags.map((t) => `<span class="blog-tag">${escapeHtml(t)}</span>`).join("");
+      return `<article class="blog-card">
+        <a class="blog-card-cover" href="${rootPrefix}${p.route}">
+          <img src="${rootPrefix}${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" loading="lazy" />
+        </a>
+        <div class="blog-card-body">
+          <div class="blog-meta">
+            <time datetime="${escapeHtml(p.date)}">${escapeHtml(p.date)}</time>
+            <span class="blog-meta-dot">·</span>
+            <span>${readLabel}</span>
+          </div>
+          <a href="${rootPrefix}${p.route}">
+            <h2 class="blog-card-title">${escapeHtml(p.title)}</h2>
+          </a>
+          <p class="blog-card-desc">${escapeHtml(p.description)}</p>
+          ${tagsHtml ? `<div class="blog-tags">${tagsHtml}</div>` : ""}
+        </div>
+      </article>`;
+    })
+    .join("\n");
+
+  return `<!doctype html>
+<html lang="${isZh ? "zh-CN" : "en"}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(title)}</title>
+    <meta name="description" content="${escapeHtml(description)}" />
+    <meta property="og:title" content="${escapeHtml(title)}" />
+    <meta property="og:description" content="${escapeHtml(description)}" />
+    <meta property="og:image" content="${ogImage}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${ogUrl}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#101214" />
+    <link rel="alternate" type="application/rss+xml" title="CrewDesk Engineering Blog" href="${rootPrefix}blog/rss.xml" />
+    <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="${rootPrefix}styles.css" />
+    <link rel="stylesheet" href="${rootPrefix}docs.css" />
+    <link rel="stylesheet" href="${rootPrefix}blog.css" />
+  </head>
+  <body>
+    <div class="top-accent" aria-hidden="true"></div>
+    ${renderBlogHeader({
+      rootPrefix,
+      isZh,
+      enHref: `${rootPrefix}blog/`,
+      zhHref: `${rootPrefix}blog/zh/`,
+    })}
+
+    <main class="container blog-index-main">
+      <section class="blog-hero">
+        <div class="blog-kicker">${isZh ? "CREWDESK · 工程博客" : "CREWDESK · ENGINEERING BLOG"}</div>
+        <h1>${isZh ? "工程笔记与架构实录" : "Engineering Notes & Architecture"}</h1>
+        <p>${escapeHtml(description)}</p>
+        <div class="blog-hero-actions">
+          <a class="btn btn-secondary" href="${rootPrefix}blog/rss.xml">RSS Feed</a>
+          <a class="btn btn-ghost" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">${isZh ? "查看 GitHub 仓库 ↗" : "View on GitHub ↗"}</a>
+        </div>
+      </section>
+
+      <section class="blog-grid" aria-label="${isZh ? "文章列表" : "Blog posts"}">
+        ${cardsHtml}
+      </section>
+    </main>
+
+    ${renderBlogFooter(rootPrefix, isZh)}
+  </body>
+</html>
+`;
+}
+
+function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string {
+  const isZh = post.lang === "zh";
+  const rootPrefix = rootPrefixOf(post.route);
+  const renderedRaw = ensureHeadingIds(
+    Bun.markdown.html(post.body, {
+      tables: true,
+      headings: { ids: true },
+      autolinks: true,
+      strikethrough: true,
+      tasklists: true,
+    }),
+  );
+  const htmlBody = rewriteBlogLinks(renderedRaw, post, allPosts, rootPrefix);
+  const toc = extractToc(htmlBody);
+
+  const enHref =
+    post.lang === "en"
+      ? `${rootPrefix}${post.route}`
+      : `${rootPrefix}${post.counterpart ?? "blog/"}`;
+  const zhHref =
+    post.lang === "zh"
+      ? `${rootPrefix}${post.route}`
+      : `${rootPrefix}${post.counterpart ?? "blog/zh/"}`;
+  const blogIndexHref = `${rootPrefix}${isZh ? "blog/zh/" : "blog/"}`;
+  const editUrl = `${REPO_BLOB}/${post.source}`;
+  const ogUrl = `${SITE_ORIGIN}/${post.route}`;
+  const ogImage = `${SITE_ORIGIN}/${post.image}`;
+  const readLabel = isZh ? `约 ${post.readingMinutes} 分钟阅读` : `${post.readingMinutes} min read`;
+
+  const siblings = allPosts.filter((p) => p.lang === post.lang);
+  const idx = siblings.findIndex((p) => p.route === post.route);
+  const prev = idx > 0 ? siblings[idx - 1] : undefined;
+  const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : undefined;
+  const pagerHtml =
+    prev || next
+      ? `<nav class="docs-pager" aria-label="${isZh ? "文章导航" : "Post navigation"}">
+          ${
+            prev
+              ? `<a class="docs-pager-card" href="${rootPrefix}${prev.route}">
+                  <span class="docs-pager-dir">← ${isZh ? "更新一篇" : "Newer"}</span>
+                  <span class="docs-pager-title">${escapeHtml(prev.title)}</span>
+                </a>`
+              : `<span class="docs-pager-spacer"></span>`
+          }
+          ${
+            next
+              ? `<a class="docs-pager-card docs-pager-next" href="${rootPrefix}${next.route}">
+                  <span class="docs-pager-dir">${isZh ? "更早一篇" : "Older"} →</span>
+                  <span class="docs-pager-title">${escapeHtml(next.title)}</span>
+                </a>`
+              : `<span class="docs-pager-spacer"></span>`
+          }
+        </nav>`
+      : "";
+
+  const tocHtml =
+    toc.length > 0
+      ? `<aside class="docs-toc" aria-label="${isZh ? "本页目录" : "On this page"}">
+          <div class="docs-toc-title">${isZh ? "本页目录" : "ON THIS PAGE"}</div>
+          <ul class="docs-toc-list">${toc.map((h) => `<li><a href="#${escapeHtml(h.id)}" data-toc-id="${escapeHtml(h.id)}">${escapeHtml(h.text)}</a></li>`).join("")}</ul>
+        </aside>`
+      : "";
+
+  const tagsHtml = post.tags.map((t) => `<span class="blog-tag">${escapeHtml(t)}</span>`).join("");
+
+  return `<!doctype html>
+<html lang="${isZh ? "zh-CN" : "en"}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(post.title)} — CrewDesk Blog</title>
+    <meta name="description" content="${escapeHtml(post.description)}" />
+    <meta property="og:title" content="${escapeHtml(post.title)}" />
+    <meta property="og:description" content="${escapeHtml(post.description)}" />
+    <meta property="og:image" content="${ogImage}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="${ogUrl}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#101214" />
+    <link rel="alternate" type="application/rss+xml" title="CrewDesk Engineering Blog" href="${rootPrefix}blog/rss.xml" />
+    <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="${rootPrefix}styles.css" />
+    <link rel="stylesheet" href="${rootPrefix}docs.css" />
+    <link rel="stylesheet" href="${rootPrefix}blog.css" />
+  </head>
+  <body>
+    <div class="top-accent" aria-hidden="true"></div>
+    ${renderBlogHeader({ rootPrefix, isZh, enHref, zhHref })}
+
+    <div class="container blog-post-shell">
+      <main class="blog-post-main">
+        <a class="blog-back-link" href="${blogIndexHref}">← ${isZh ? "返回全部文章" : "All posts"}</a>
+        <div class="blog-post-meta">
+          <div class="blog-meta">
+            <time datetime="${escapeHtml(post.date)}">${escapeHtml(post.date)}</time>
+            <span class="blog-meta-dot">·</span>
+            <span>${readLabel}</span>
+          </div>
+          ${tagsHtml ? `<div class="blog-tags">${tagsHtml}</div>` : ""}
+        </div>
+
+        <article class="docs-prose">
+          ${htmlBody}
+        </article>
+
+        <section class="blog-cta-box" aria-label="${isZh ? "体验 CrewDesk" : "Try CrewDesk"}">
+          <div class="blog-cta-copy">
+            <h3>${isZh ? "想在自己机器上试一试？" : "Want to try it on your own machine?"}</h3>
+            <p>${isZh ? "CrewDesk 与 oma 全部 MIT 开源，单机 Bun + SQLite 两行命令即可启动。" : "Both CrewDesk and oma are MIT open source — run locally on Bun + SQLite in two commands."}</p>
+          </div>
+          <div class="blog-cta-actions">
+            <a class="btn btn-primary" href="${rootPrefix}${isZh ? "docs/zh/quickstart/" : "docs/quickstart/"}">${isZh ? "快速开始" : "Quickstart"}</a>
+            <a class="btn btn-secondary" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub ↗</a>
+          </div>
+        </section>
+
+        ${pagerHtml}
+
+        <div class="docs-meta-footer">
+          <span>${isZh ? "源文件：" : "Source:"} <code>${escapeHtml(post.source)}</code></span>
+          <a href="${editUrl}" target="_blank" rel="noreferrer">${isZh ? "在 GitHub 查看 / 讨论 ↗" : "View on GitHub ↗"}</a>
+        </div>
+      </main>
+
+      ${tocHtml}
+    </div>
+
+    ${renderBlogFooter(rootPrefix, isZh)}
+
+    <script>
+      (() => {
+        const COPY_LABEL = ${JSON.stringify(isZh ? "复制" : "Copy")};
+        const COPIED_LABEL = ${JSON.stringify(isZh ? "已复制 ✓" : "Copied ✓")};
+        for (const pre of document.querySelectorAll(".docs-prose pre")) {
+          const code = pre.querySelector("code");
+          if (!code) continue;
+          const wrap = document.createElement("div");
+          wrap.className = "prose-code-block";
+          const bar = document.createElement("div");
+          bar.className = "prose-code-bar";
+          const langMatch = (code.className || "").match(/language-([a-z0-9_-]+)/i);
+          const label = document.createElement("span");
+          label.className = "prose-code-lang";
+          label.textContent = langMatch ? langMatch[1] : "text";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "copy-btn";
+          btn.textContent = COPY_LABEL;
+          btn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(code.textContent || "");
+              btn.classList.add("copied");
+              btn.textContent = COPIED_LABEL;
+              setTimeout(() => {
+                btn.classList.remove("copied");
+                btn.textContent = COPY_LABEL;
+              }, 1500);
+            } catch {}
+          });
+          bar.appendChild(label);
+          bar.appendChild(btn);
+          pre.parentNode?.insertBefore(wrap, pre);
+          wrap.appendChild(bar);
+          wrap.appendChild(pre);
+        }
+
+        const tocLinks = [...document.querySelectorAll("[data-toc-id]")];
+        if (tocLinks.length > 0 && "IntersectionObserver" in window) {
+          const byId = new Map(tocLinks.map((a) => [a.getAttribute("data-toc-id"), a]));
+          const observer = new IntersectionObserver(
+            (entries) => {
+              for (const entry of entries) {
+                if (entry.isIntersecting) {
+                  for (const a of tocLinks) a.classList.remove("active");
+                  byId.get(entry.target.id)?.classList.add("active");
+                }
+              }
+            },
+            { rootMargin: "-76px 0px -70% 0px" },
+          );
+          for (const id of byId.keys()) {
+            const el = id ? document.getElementById(id) : null;
+            if (el) observer.observe(el);
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>
+`;
+}
+
+function renderBlogRss(posts: readonly BlogPost[]): string {
+  const enPosts = posts.filter((p) => p.lang === "en");
+  const items = enPosts
+    .map((p) => {
+      const link = `${SITE_ORIGIN}/${p.route}`;
+      const pubDate = new Date(`${p.date}T00:00:00Z`).toUTCString();
+      return `    <item>
+      <title>${escapeHtml(p.title)}</title>
+      <link>${link}</link>
+      <guid isPermaLink="true">${link}</guid>
+      <pubDate>${pubDate}</pubDate>
+      <description>${escapeHtml(p.description)}</description>
+    </item>`;
+    })
+    .join("\n");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>CrewDesk Engineering Blog</title>
+    <link>${SITE_ORIGIN}/blog/</link>
+    <description>Engineering notes on Super Agent attention firewalls, oma coding agent runtime, and single-box Bun + SQLite architecture.</description>
+    <language>en</language>
+${items}
+  </channel>
+</rss>
+`;
+}
+
 function build() {
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(join(OUT, "screenshots"), { recursive: true });
@@ -902,8 +1438,23 @@ function build() {
     );
   }
 
+  const blogPosts = discoverBlogPosts();
+  if (blogPosts.length > 0) {
+    for (const lang of ["en", "zh"] as const) {
+      const indexFile = join(OUT, lang === "zh" ? "blog/zh/index.html" : "blog/index.html");
+      mkdirSync(dirname(indexFile), { recursive: true });
+      writeFileSync(indexFile, renderBlogIndex(blogPosts, lang), "utf8");
+    }
+    for (const post of blogPosts) {
+      const outFile = join(OUT, post.route, "index.html");
+      mkdirSync(dirname(outFile), { recursive: true });
+      writeFileSync(outFile, compileBlogPost(post, blogPosts), "utf8");
+    }
+    writeFileSync(join(OUT, "blog/rss.xml"), renderBlogRss(blogPosts), "utf8");
+  }
+
   console.log(
-    `Built static site into _site/ (${DOCS.length} Markdown docs + 2 search indexes compiled via Bun.markdown.html)`,
+    `Built static site into _site/ (${DOCS.length} Markdown docs + ${blogPosts.length} blog posts + 2 search indexes compiled via Bun.markdown.html)`,
   );
 }
 

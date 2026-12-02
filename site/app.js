@@ -12,6 +12,7 @@
       "nav.architecture": "Architecture",
       "nav.quickstart": "Quick Start",
       "nav.docs": "Docs",
+      "nav.blog": "Blog",
       "btn.copy": "Copy",
       "btn.copied": "Copied ✓",
       "btn.expand": "Expand ↗",
@@ -142,6 +143,7 @@
       "nav.architecture": "架构与安全",
       "nav.quickstart": "快速开始",
       "nav.docs": "使用文档",
+      "nav.blog": "博客",
       "btn.copy": "复制",
       "btn.copied": "已复制 ✓",
       "btn.expand": "放大查看 ↗",
@@ -627,6 +629,10 @@
 
     for (const link of document.querySelectorAll("[data-docs-link]")) {
       link.setAttribute("href", lang === "zh" ? "./docs/zh/" : "./docs/");
+    }
+
+    for (const link of document.querySelectorAll("[data-blog-link]")) {
+      link.setAttribute("href", lang === "zh" ? "./blog/zh/" : "./blog/");
     }
 
     renderPillars();
