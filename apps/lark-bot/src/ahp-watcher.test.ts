@@ -119,6 +119,21 @@ describe("watching a conversation over AHP", () => {
           origin: undefined,
         },
       } as never,
+      {
+        type: "action",
+        params: {
+          channel: uri,
+          // Run-scoped markdown parts are deferred until the turn settles so
+          // partial streaming chunks never leak as multiple text messages.
+          action: {
+            type: "chat/turnComplete",
+            turnId: "run-2",
+            duration: 10,
+          },
+          serverSeq: 3,
+          origin: undefined,
+        },
+      } as never,
     ];
     const handle = watchConversationOverAhp("c1", "chat-1", {
       db,
