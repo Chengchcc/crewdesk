@@ -1,15 +1,22 @@
-/* global window, document, URL, setTimeout, clearTimeout */
+/* global window, document, URL, setTimeout, clearTimeout, console */
 (() => {
-  const scriptEl = document.currentScript;
+  const scriptEl = document.currentScript || document.querySelector("script[data-root-prefix]");
   const ROOT_PREFIX = scriptEl?.getAttribute("data-root-prefix") ?? "./";
+  const SITE_ROOT_URL = scriptEl?.src
+    ? new URL("./", scriptEl.src).href
+    : new URL(ROOT_PREFIX, window.location.href).href;
+  const PAGEFIND_BASE = new URL("pagefind/", SITE_ROOT_URL).href;
   const isZhPage = () => (document.documentElement.lang || "").toLowerCase().startsWith("zh");
 
   let pagefindMod = null;
-  let pagefindLang = null;
+  let loadedLang = null;
+  let loadingLang = null;
+  let initPromise = null;
   let activeFilter = "all";
   let activeIndex = 0;
   let currentHits = [];
   let debounceTimer = null;
+  let searchSeq = 0;
 
   const SEARCH_ICON =
     '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8 14 14"/></svg>';
@@ -27,9 +34,14 @@
         : "Type to search full-text across Docs, Blog & Home",
       loading: zh ? "正在加载全站搜索索引…" : "Loading search index…",
       empty: zh ? "没有找到匹配内容，换个关键词试试" : "No matching results found",
-      unavailable: zh
-        ? "搜索索引未就绪（本地请通过 HTTP 服务预览 _site/）"
-        : "Search index unavailable (serve _site/ over HTTP to test locally)",
+      unavailable:
+        window.location.protocol === "file:"
+          ? zh
+            ? "当前为 file:// 本地打开，请通过 HTTP 服务预览 _site/ 以启用搜索"
+            : "Search requires HTTP (serve _site/ over HTTP instead of file://)"
+          : zh
+            ? "搜索索引加载失败，请刷新页面重试"
+            : "Failed to load search index — please refresh and retry",
       count: (n) => (zh ? `${n} 条结果` : `${n} result${n === 1 ? "" : "s"}`),
       hints: zh ? "↑↓ 切换 · Enter 打开 · Esc 关闭" : "↑↓ Navigate · Enter Open · Esc Close",
       powered: "Powered by Pagefind",
@@ -37,10 +49,10 @@
   }
 
   function resolveUrl(rawUrl) {
-    if (!rawUrl) return ROOT_PREFIX;
+    if (!rawUrl) return SITE_ROOT_URL;
     if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
-    const clean = rawUrl.replace(/^\/+/, "");
-    return ROOT_PREFIX + clean;
+    if (rawUrl.startsWith("/")) return rawUrl;
+    return new URL(rawUrl, SITE_ROOT_URL).href;
   }
 
   function inferSection(url, meta) {
@@ -65,22 +77,61 @@
       .replace(/"/g, "&quot;");
   }
 
-  async function loadPagefind() {
+  function loadPagefind() {
     const lang = (document.documentElement.lang || "en").toLowerCase();
-    if (!pagefindMod) {
-      const moduleUrl = new URL(`${ROOT_PREFIX}pagefind/pagefind.js`, window.location.href).href;
-      pagefindMod = await import(moduleUrl);
+    if (pagefindMod && loadedLang === lang && !initPromise) {
+      return Promise.resolve(pagefindMod);
     }
-    if (pagefindLang !== lang) {
-      if (pagefindLang && typeof pagefindMod.destroy === "function") {
+    if (initPromise && loadingLang === lang) {
+      return initPromise;
+    }
+
+    const prevInit = initPromise;
+    const task = (async () => {
+      if (prevInit) {
+        try {
+          await prevInit;
+        } catch {
+          // ignore previous failure before retrying
+        }
+      }
+      if (!pagefindMod) {
+        pagefindMod = await import(`${PAGEFIND_BASE}pagefind.js`);
+      }
+      if (loadedLang !== null && loadedLang !== lang && typeof pagefindMod.destroy === "function") {
         await pagefindMod.destroy();
+        loadedLang = null;
       }
-      if (typeof pagefindMod.init === "function") {
-        await pagefindMod.init();
+      if (loadedLang !== lang) {
+        if (typeof pagefindMod.options === "function") {
+          // Run WASM directly on the main thread (57-page index initializes in <300ms)
+          // to avoid Pagefind's 5s Web Worker init timeout on high-latency CDNs.
+          await pagefindMod.options({
+            basePath: PAGEFIND_BASE,
+            noWorker: true,
+          });
+        }
+        if (typeof pagefindMod.init === "function") {
+          await pagefindMod.init();
+        }
+        loadedLang = lang;
       }
-      pagefindLang = lang;
-    }
-    return pagefindMod;
+      return pagefindMod;
+    })()
+      .catch((err) => {
+        loadedLang = null;
+        throw err;
+      })
+      .finally(() => {
+        if (initPromise === task) {
+          initPromise = null;
+          loadingLang = null;
+        }
+      });
+
+    loadingLang = lang;
+    initPromise = task;
+    return task;
   }
 
   // Create modal DOM lazily once
@@ -189,6 +240,7 @@
   }
 
   async function runSearch(rawQuery) {
+    const seq = ++searchSeq;
     const q = rawQuery.trim();
     const c = copy();
     if (!q) {
@@ -198,10 +250,17 @@
       return;
     }
 
+    if (!pagefindMod || initPromise) {
+      resultsEl.innerHTML = `<div class="pf-state">${escapeHtml(c.loading)}</div>`;
+    }
+
     try {
       const pf = await loadPagefind();
+      if (seq !== searchSeq) return;
       const search = await pf.search(q);
+      if (seq !== searchSeq) return;
       const loaded = await Promise.all(search.results.slice(0, 20).map((r) => r.data()));
+      if (seq !== searchSeq) return;
 
       const items = loaded
         .map((data) => {
@@ -247,7 +306,9 @@
           </a>`,
         )
         .join("");
-    } catch {
+    } catch (err) {
+      if (seq !== searchSeq) return;
+      console.error("[crewdesk-search]", err);
       currentHits = [];
       countEl.textContent = "";
       resultsEl.innerHTML = `<div class="pf-state">${escapeHtml(c.unavailable)}</div>`;
