@@ -1,98 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Workflow vs Super Agent 同一会话树上的手动驾驶与 L3 自动驾驶架构图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Loop Engineering 架构图：Open Loop（Super Agent）与 Closed Loop（Workflow）、外部状态及预算审批护栏">
   <defs>
-    <linearGradient id="vsBgZh" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="lpBgZh" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#111517" />
       <stop offset="100%" stop-color="#0d1012" />
     </linearGradient>
-    <marker id="vzArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="lpMintZh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
     </marker>
-    <marker id="vzArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
-    </marker>
-    <marker id="vzArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="lpAmberZh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
     </marker>
   </defs>
 
   <style>
-    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Inter", sans-serif; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
-    .title { font-size: 14.5px; font-weight: 700; fill: #f5f8f6; }
-    .sub { font-size: 11px; fill: #9ba7a2; }
-    .badge { font-size: 10px; font-weight: 600; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; }
+    .title { font-size: 14px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11px; fill: #a4b0ab; }
+    .item { font-size: 11px; fill: #d7e0dc; }
+    .badge { font-size: 10.5px; font-weight: 600; }
+    .stepTitle { font-size: 11.5px; font-weight: 700; fill: #f4f7f5; }
+    .stepSub { font-size: 9.5px; fill: #9ba7a2; }
   </style>
 
   <!-- Canvas -->
-  <rect width="960" height="520" rx="16" fill="url(#vsBgZh)" stroke="#252c2f" stroke-width="1.5" />
+  <rect width="960" height="520" rx="16" fill="url(#lpBgZh)" stroke="#252c2f" stroke-width="1.5" />
 
   <!-- Header -->
-  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0086 · LOOP ENGINEERING 的两种形态</text>
-  <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">发散型循环（Super Agent 手动）与收敛型循环（Workflow L3 自动）装在同一棵树上</text>
+  <text x="34" y="36" class="mono kicker" fill="#b4f1d1">LOOP ENGINEERING · 从人反复盯梢到 Agent 围绕目标自主验证修正</text>
+  <text x="34" y="60" class="sans" style="font-size:19px; font-weight:700; fill:#f4f7f5">Open Loop（Super Agent）与 Closed Loop（Workflow）的职责边界</text>
 
-  <!-- Top Shared Host Conversation Node -->
-  <rect x="200" y="84" width="560" height="72" rx="12" fill="#1e1b2d" stroke="#6d5da3" stroke-width="1.5" />
-  <text x="220" y="106" class="mono kicker" fill="#b8a5ed">唯一宿主 PA 会话（hostConversationId）</text>
-  <text x="220" y="127" class="sans title">同一账本 · 同一 Requirement · 同一份 Git Worktree</text>
-  <text x="220" y="145" class="sans sub">Web /chat 父子会话树与飞书话题共享同一条时间线，彻底消灭平行编排系统</text>
+  <!-- Top Band: The Core Iteration Cycle -->
+  <rect x="34" y="76" width="892" height="106" rx="12" fill="#14191c" stroke="#2f3b40" stroke-width="1.3" />
+  <text x="50" y="96" class="mono kicker" fill="#8ad8f0">核心自驱动循环 · 复杂任务由 Orchestrator 负责拆分、验收与统一收口</text>
 
-  <!-- Branch Lines Down to Left & Right Modes -->
-  <path d="M 330 156 L 330 176 L 234 176 L 234 192" fill="none" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#vzArrowViolet)" />
-  <path d="M 630 156 L 630 176 L 726 176 L 726 192" fill="none" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#vzArrowMint)" />
+  <!-- 5 cycle nodes -->
+  <rect x="50" y="108" width="142" height="44" rx="7" fill="#182228" stroke="#3c5c6b" />
+  <text x="121" y="126" text-anchor="middle" class="sans stepTitle">1. 目标与边界</text>
+  <text x="121" y="141" text-anchor="middle" class="sans stepSub">由人设定验收与红线</text>
 
-  <!-- Left Mode: Manual Drive (PA Autonomous Dispatch) -->
-  <rect x="34" y="196" width="388" height="226" rx="13" fill="#171622" stroke="#53467d" stroke-width="1.4" />
-  <text x="52" y="220" class="mono kicker" fill="#b8a5ed">手动驾驶 · SUPER AGENT（前台 PA）</text>
-  <text x="52" y="242" class="sans title">自主派发，应对模糊与意外</text>
+  <line x1="192" y1="130" x2="218" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMintZh)" />
 
-  <rect x="52" y="256" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
-  <text x="66" y="275" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">澄清需求、临场变向、处理剧本外突发状况</text>
-  <text x="66" y="291" class="sans sub">前台物理零执行权限，注意力防火墙不破防</text>
+  <rect x="222" y="108" width="142" height="44" rx="7" fill="#182228" stroke="#3c5c6b" />
+  <text x="293" y="126" text-anchor="middle" class="sans stepTitle">2. Discovery / Plan</text>
+  <text x="293" y="141" text-anchor="middle" class="sans stepSub">读取外部持久化状态</text>
 
-  <rect x="52" y="310" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
-  <text x="66" y="329" class="mono" style="font-size:10.5px; fill:#b8a5ed">dispatch(reuse: false | true)</text>
-  <text x="66" y="345" class="sans sub">派发即开嵌套 Worker 子会话 + 宿主进展跳转卡</text>
+  <line x1="364" y1="130" x2="390" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMintZh)" />
 
-  <rect x="52" y="364" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
-  <text x="66" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">接管时天然拥有完整上下文</text>
-  <text x="66" y="399" class="sans sub">直接看见前序 Worker 产物与 0-Token 脚本结果</text>
+  <rect x="394" y="108" width="142" height="44" rx="7" fill="#182228" stroke="#3c5c6b" />
+  <text x="465" y="126" text-anchor="middle" class="sans stepTitle">3. Execute</text>
+  <text x="465" y="141" text-anchor="middle" class="sans stepSub">在隔离工作区执行</text>
 
-  <!-- Right Mode: L3 Autopilot (Workflow DAG) -->
-  <rect x="538" y="196" width="388" height="226" rx="13" fill="#131c1a" stroke="#396654" stroke-width="1.4" />
-  <text x="556" y="220" class="mono kicker" fill="#b4f1d1">L3 自动驾驶 · WORKFLOW DAG</text>
-  <text x="556" y="242" class="sans title">挂在同一棵树上的确定性剧本</text>
+  <line x1="536" y1="130" x2="562" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMintZh)" />
 
-  <rect x="556" y="256" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
-  <text x="570" y="275" class="mono" style="font-size:10.5px; fill:#8ad8f0">workflow_script:&lt;nodeId&gt; · 0 Token</text>
-  <text x="570" y="291" class="sans sub">向宿主账本写入合成 tool_use + tool_result（Phase 1）</text>
+  <rect x="566" y="108" width="146" height="44" rx="7" fill="#13221c" stroke="#396654" />
+  <text x="639" y="126" text-anchor="middle" class="sans stepTitle">4. Verify 验收</text>
+  <text x="639" y="141" text-anchor="middle" class="sans stepSub">单测 / 类型检查 / 审阅</text>
 
-  <rect x="556" y="310" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
-  <text x="570" y="329" class="mono" style="font-size:10.5px; fill:#b4f1d1">parentConversationId = hostConversationId</text>
-  <text x="570" y="345" class="sans sub">节点会话嵌套入 /chat · sessionMode 与 reuse 同构</text>
+  <line x1="712" y1="130" x2="738" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMintZh)" />
 
-  <rect x="556" y="364" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
-  <text x="570" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">有预算返工 + Cron 连续 3 次失败熔断</text>
-  <text x="570" y="399" class="sans sub">人工审批与 #budget 预算门统一进入 /api/attention</text>
+  <rect x="742" y="108" width="168" height="44" rx="7" fill="#241e15" stroke="#6e5738" />
+  <text x="826" y="126" text-anchor="middle" class="sans stepTitle">5. 交付或继续迭代</text>
+  <text x="826" y="141" text-anchor="middle" class="sans stepSub">达标即停 · 未过带错返工</text>
 
-  <!-- Center Gear-Shift Arrows -->
-  <line x1="422" y1="274" x2="532" y2="274" stroke="#b4f1d1" stroke-width="1.8" marker-end="url(#vzArrowMint)" />
-  <rect x="434" y="244" width="92" height="22" rx="11" fill="#162922" stroke="#396654" />
-  <text x="480" y="259" text-anchor="middle" class="mono badge" fill="#b4f1d1">workflow_run</text>
-  <text x="480" y="290" text-anchor="middle" class="sans sub" style="font-size:9.5px">切入自动驾驶</text>
+  <!-- Loop back arrow under cycle -->
+  <path d="M 826 152 L 826 168 L 293 168 L 293 155" fill="none" stroke="#edc48c" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#lpAmberZh)" />
+  <rect x="442" y="159" width="252" height="17" rx="8" fill="#241e15" stroke="#6e5738" />
+  <text x="568" y="171" text-anchor="middle" class="sans" style="font-size:9.5px; fill:#edc48c">具体报错 + 外部状态 + 预算上限 -&gt; 下一轮</text>
 
-  <line x1="538" y1="354" x2="428" y2="354" stroke="#edc48c" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#vzArrowAmber)" />
-  <rect x="430" y="324" width="100" height="22" rx="11" fill="#2c2318" stroke="#6e5736" />
-  <text x="480" y="339" text-anchor="middle" class="mono badge" fill="#edc48c">handoff_to_pa</text>
-  <text x="480" y="370" text-anchor="middle" class="sans sub" style="font-size:9.5px; fill:#d9ba8c">偏航交回手动接管</text>
-  <text x="480" y="383" text-anchor="middle" class="mono" style="font-size:8.5px; fill:#a69274">Phase 2 · startNodeId</text>
+  <!-- Middle Two Panels: Open Loop vs Closed Loop -->
+  <!-- Left: Open Loop -->
+  <rect x="34" y="198" width="432" height="186" rx="12" fill="#171624" stroke="#53467d" stroke-width="1.4" />
+  <text x="50" y="220" class="mono kicker" fill="#b8a5ed">OPEN LOOP · 偏 SUPER AGENT（开放探索）</text>
+  <text x="50" y="242" class="sans title">目标开放，下一步由 Agent 自主发现</text>
+  <text x="50" y="266" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">目标与方向：</tspan>开放，过程中继续寻找突破口</text>
+  <text x="50" y="286" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">停止与成本：</tspan>终点较模糊，依赖周期与预算上限</text>
+  <text x="50" y="306" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">典型场景：</tspan>技术调研、发现机会、长期周期增长</text>
+  <text x="50" y="326" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">人类角色：</tspan>不做甩手掌柜，保留排序裁决与外发审批</text>
+  <rect x="50" y="344" width="400" height="28" rx="6" fill="#221e33" stroke="#53467d" />
+  <text x="250" y="362" text-anchor="middle" class="sans badge" fill="#b8a5ed">CrewDesk 落点：前台 PA 自主 dispatch（手动驾驶）</text>
 
-  <!-- Bottom Spine -->
-  <rect x="34" y="440" width="892" height="58" rx="11" fill="#14181b" stroke="#2b3337" stroke-width="1.2" />
-  <text x="52" y="462" class="mono kicker" fill="#b4f1d1">真实演进路径 — 不需要在第一天二选一</text>
-  <text x="52" y="483" class="sans sub" style="fill:#d4ddd8; font-size:11px">
-    <tspan font-weight="700" fill="#f4f7f5">第 1–2 次：</tspan>PA 手动派发摸清路径  →
-    <tspan font-weight="700" fill="#f4f7f5">第 3 次起：</tspan>用 workflow_save 固化成 L3 剧本  →
-    <tspan font-weight="700" fill="#f4f7f5">遇意外：</tspan>同一工作区直接抢回方向盘
-  </text>
+  <!-- Right: Closed Loop -->
+  <rect x="494" y="198" width="432" height="186" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
+  <text x="510" y="220" class="mono kicker" fill="#b4f1d1">CLOSED LOOP · 偏 WORKFLOW（有界交付）</text>
+  <text x="510" y="242" class="sans title">验收明确，围绕既定目标收敛交付</text>
+  <text x="510" y="266" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">目标与方向：</tspan>明确有边界，按既定路径推进</text>
+  <text x="510" y="286" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">停止与成本：</tspan>达到工具验收条件即停，成本相对可控</text>
+  <text x="510" y="306" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">典型场景：</tspan>修复 Bug、给工具库补测试、固定 SOP</text>
+  <text x="510" y="326" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">落地建议：</tspan>先跑顺小规模 Closed Loop 再扩大探索</text>
+  <rect x="510" y="344" width="400" height="28" rx="6" fill="#10241c" stroke="#396654" />
+  <text x="710" y="362" text-anchor="middle" class="sans badge" fill="#b4f1d1">CrewDesk 落点：无环 DAG + 预算返工（L3 自动驾驶）</text>
+
+  <!-- Bidirectional Switch Badge between Middle Panels -->
+  <rect x="458" y="274" width="44" height="32" rx="8" fill="#1d2226" stroke="#4f5f66" />
+  <text x="480" y="294" text-anchor="middle" class="mono" style="font-size:11px; font-weight:700; fill:#f4f7f5">&lt;-&gt;</text>
+
+  <!-- Bottom Band: Safety Rails & Bridge to Knowledge Management -->
+  <rect x="34" y="400" width="892" height="104" rx="12" fill="#1b1814" stroke="#6e5738" stroke-width="1.4" />
+  <text x="50" y="421" class="mono kicker" fill="#edc48c">工程现实边界 · 验收客观只让失败可见，并不自动保证收敛或成本有上界</text>
+
+  <rect x="50" y="432" width="278" height="58" rx="7" fill="#14181a" stroke="#4a4033" />
+  <text x="64" y="450" class="sans" style="font-size:10.5px; font-weight:700; fill:#edc48c">1 · 预算上限与退出门</text>
+  <text x="64" y="467" class="sans sub">返工边强约束 maxAttempts + 人工门</text>
+  <text x="64" y="482" class="sans sub">定时任务连败 3 次熔断 · 高危操作审批</text>
+
+  <rect x="341" y="432" width="278" height="58" rx="7" fill="#14181a" stroke="#4a4033" />
+  <text x="355" y="450" class="sans" style="font-size:10.5px; font-weight:700; fill:#b4f1d1">2 · 同一会话树与追加账本</text>
+  <text x="355" y="467" class="sans sub">共用宿主会话与 Git worktree，随时换挡</text>
+  <text x="355" y="482" class="sans sub">0-Token 合成脚本记录 · 崩溃直接续跑</text>
+
+  <rect x="632" y="432" width="278" height="58" rx="7" fill="#14181a" stroke="#4a4033" />
+  <text x="646" y="450" class="sans" style="font-size:10.5px; font-weight:700; fill:#b8a5ed">3 · 与 LLM Wiki 的交汇点</text>
+  <text x="646" y="467" class="sans sub">任务进度日志不等于可靠领域知识</text>
+  <text x="646" y="482" class="sans sub">补齐来源、语境与人工检验后再沉淀</text>
 </svg>

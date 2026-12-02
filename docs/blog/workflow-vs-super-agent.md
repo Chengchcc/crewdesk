@@ -1,122 +1,126 @@
 ---
-title: "Workflow vs. Super Agent: Two Forms of Loop Engineering on the Same Conversation Tree"
-description: Workflow and Super Agent are not competing camps — they are two forms of Loop Engineering (convergent fixed-path loops vs. divergent exploratory loops) whose boundary constantly shifts mid-task. Here is how CrewDesk's ADR 0086 puts both on one Host PA Conversation tree with 0-token script tool calls and seamless takeover.
+title: "Open Loop vs. Closed Loop: Understanding Workflow and Super Agent Through Loop Engineering"
+description: Starting from a Loop Engineering framework that turns human babysitting into self-verifying agent loops, this post examines Open Loop (Super Agent) vs. Closed Loop (Workflow), how task memory connects to LLM Wiki knowledge management, and why objective verification still needs hard budget and human-approval guardrails.
 date: 2026-12-02
-tags: Architecture, Workflow, Super Agent, Loop Engineering, ADR 0086, CrewDesk
+tags: Loop Engineering, Workflow, Super Agent, Open Loop, Closed Loop
 image: screenshots/workflow-vs-super-agent.svg
 ---
 
-# Workflow vs. Super Agent: Two Forms of Loop Engineering on the Same Conversation Tree
+# Open Loop vs. Closed Loop: Understanding Workflow and Super Agent Through Loop Engineering
 
-Every team building on coding and automation agents eventually lands in the same argument:
+Right after writing [LLM Wiki and Agent Knowledge Management](../llm-wiki-vs-rag-memory/), I read an essay on **Loop Engineering** that snapped several loose ideas into focus. If the previous post asks *how knowledge gets verified and refined through use*, Loop Engineering asks *how tasks get verified, corrected, and completed through execution*.
 
-> **"Should we orchestrate this with a deterministic Workflow DAG (like Dify, n8n, or static LangGraph graphs), or hand it to an autonomous Super Agent that plans and dispatches sub-agents on the fly?"**
+Along the way, it reframes one of the most recurring debates in agent engineering: **should you orchestrate work with a deterministic Workflow DAG or a dynamically routing Super Agent?**
 
-Framed as an either/or choice, the debate misses the deeper truth: **Workflow and Super Agent are not opposing paradigms — they are two forms of the same discipline: Loop Engineering.**
+Viewed through Loop Engineering, they are not rival camps at all. They correspond to two distinct kinds of loops: **Closed Loops** (bounded delivery) and **Open Loops** (open-ended exploration).
 
-- **Workflow is the *convergent* loop**: built for fixed, repeatable paths where the next hop and acceptance gate are known upfront — bug-fix pipelines, nightly CI sweeps, PR maker/checker verification, or chapter production. You want 0-token deterministic routing, hard attempt budgets, and cron schedules.
-- **Super Agent is the *divergent* loop**: built for open-ended, exploratory work where the next step depends on what the previous step just uncovered — codebase research, root-cause investigation, architectural trade-offs, or ambiguous product specs. You need an always-on front desk that clarifies intent, pivots dynamically, and protects human attention.
+![Open Loop (Super Agent) vs. Closed Loop (Workflow) in Loop Engineering: goal, discovery, execution, verification, external memory, and budget/human safety rails](../screenshots/workflow-vs-super-agent.svg)
 
-And crucially, **the boundary between convergent and divergent loops is porous — it shifts *inside the same task***:
+## 1. What Loop Engineering Actually Fixes
 
-- A **divergent research loop** (Super Agent) tracks down the root cause of a flaky bug → suddenly the second half is a **convergent fix-and-verify loop** (Workflow).
-- Conversely, a **convergent workflow** pauses at a human approval gate and the reviewer wants to go off-script (*"Wait, before publishing Chapter 10, jump back and rewrite Chapter 3's foreshadowing"*) → suddenly you must drop out into a **divergent loop** (Super Agent) before returning to the track.
-
-Yet almost every tool bolts a **Workflow Studio** *beside* a **Chat Console** as two disconnected products — separate histories, separate worktrees, separate approval inboxes, and zero way to cross the boundary mid-flight.
-
-[CrewDesk](https://github.com/Chengchcc/crewdesk) fell into a milder version of that exact trap before [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) forced us to unify both forms of Loop Engineering onto **one conversation tree**.
-
-![CrewDesk ADR 0086: Manual Drive (PA Autonomous Dispatch) and L3 Autopilot (Workflow DAG) sharing one Host PA Conversation, Requirement, and Git Worktree](../screenshots/workflow-vs-super-agent.svg)
-
-## 1. The Three Seams That Split Workflow and Super Agent in Early CrewDesk
-
-Even after we connected our Front-Desk Super Agent (PA) to our declarative Workflow engine ([ADR 0084](../adr/0084-workflow-as-pa-managed-team-sop.md)), three structural seams still betrayed that they were born as two separate systems:
-
-1. **Orphaned worker sessions.** When the PA ran `dispatch`, every worker opened a child conversation cleanly nested under the PA's host conversation (`parentConversationId`). When a Workflow ran the exact same worker, it created a flat room (`workflow:<execId>:<nodeId>`) with `parentConversationId = null` — invisible in `/chat`'s conversation tree and missing from team token rollups.
-2. **Invisible deterministic scripts.** A sandboxed `script` node (`0` LLM tokens) wrote its JSON output only into `workflow_node_run`. It never appeared on the chat timeline, and if the PA later looked at the conversation, it had no idea what the script had just verified or published.
-3. **No steering wheel at HITL gates.** If a workflow parked on `waiting_human` and the human wanted a non-predefined detour, the static DAG could only follow its pre-declared edges. There was no clean way to hand the shared worktree, existing worker sessions, and live state back to the PA.
-
-All three problems had one root cause: we were treating **Workflow** and **Super Agent** as two competing ontologies, when in business terms they are the exact same activity at two levels of automation.
-
-## 2. The Unifying Mental Model: Manual Drive vs. L3 Autopilot
-
-[ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) states the entire architecture in one sentence:
-
-> **All team collaboration lives on the same `Host PA Conversation → Worker Child Sessions` tree. PA autonomous `dispatch` is manual driving; a Workflow DAG is simply an L3 autopilot script riding that same host conversation.**
-
-Think about driving on a highway: you do not get out of your sedan and climb into a separate vehicle when you switch cruise control on or off. The steering wheel, road, and passengers stay the same — only *who decides the next hop* shifts between human-guided autonomy and deterministic rails.
-
-Here is how CrewDesk implements that single tree (being explicit about what is **shipped today in Phase 1** versus **next in Phase 2 / Phase 3**):
-
-### Mechanism 1 — One `hostConversationId` & Isomorphic Child Trees *(Phase 1 · Shipped)*
-
-At execution start, `resolveExecutionOwnership()` resolves a single host PA conversation in priority order:
+Day-to-day work with coding agents usually still looks like manual babysitting:
 
 ```text
-1. explicit conversationId
-2. workflow.notifyConversationId
-3. latest root chat for projectId
-4. latest global root chat
+Human writes prompt -> Agent runs -> Human inspects -> Human adds follow-up -> Agent runs again
 ```
 
-From that point on, every worker node spawned by the Workflow sets `parentConversationId = hostConversationId` and posts a lightweight `dispatchTo: { conversationId }` progress card to the host room (`trigger: false`, so it does not wake or bill the PA).
+The agent writes code and runs commands, yet **checking the result, judging the gap, choosing the next step, and starting the next turn** still sits on the human. Watch three or four parallel sessions like this and your attention fragments within an hour.
 
-Even session reuse maps 1:1 across modes:
-- Workflow `sessionMode: "per_execution"` === PA `dispatch(reuse: false)`
-- Workflow `sessionMode: "shared"` === PA `dispatch(reuse: true)`
+Loop Engineering's core thesis is simple: **move the check-and-continue step inside the loop**, letting the agent compare execution results against the goal and form the next turn itself (*self-prompting*). Humans step back to owning **goals, boundaries, and key decisions**.
 
-In `/chat` and in team usage telemetry, a workflow run is no longer a mysterious side-channel — it is the exact same parent-child conversation tree you already know.
+A complete iteration follows a clean cycle:
 
-### Mechanism 2 — `script` Nodes as 0-Token Synthetic Tool Calls *(Phase 1 · Shipped)*
+```text
+Goal -> Discovery -> Plan -> Execute -> Verify -> Deliver on pass / Iterate on fail
+```
 
-How do you make deterministic scripts first-class citizens of a Super Agent's conversation without wasting an LLM turn just to narrate them?
+Two pieces determine whether this cycle actually converges — plus a third when tasks grow complex:
 
-When any sandboxed `script` node completes (including optional worktree `publish`), `service.ts` calls `recordSyntheticToolCall()` to append a matched pair of canonical messages directly into the host PA conversation ledger:
+1. **Verification decides when to stop.** A vague wish must become concrete acceptance criteria. For adding test coverage, that might mean: targeted tests pass, typecheck passes, and no existing tests regress. When verification fails, feed the exact errors back into the next iteration rather than telling the agent to "try harder."
+2. **External Memory keeps the next round connected.** Progress, failure lessons, and remaining work cannot live only inside an ephemeral chat window. Writing them to external files or structured state lets the next round resume without repeating dead ends or forgetting constraints.
+3. **An Orchestrator converges complex work.** Once a task splits across multiple agents, an orchestrator breaks down work, dispatches workers, gathers outputs, runs verification, and updates cross-round state. Parallelism is optional; **unified convergence** is its real job.
 
-1. `role: "assistant"` with a `tool_use` block (`name: "workflow_script:<nodeId>"`, structured `input`)
-2. `role: "tool"` with a paired `tool_result` block (structured JSON output + `is_error` flag)
+## 2. Open Loop vs. Closed Loop: Two Shapes of Iteration
 
-Look at what that single design buys you simultaneously:
-- **Zero LLM tokens, zero extra Agent Run.** Pure deterministic execution.
-- **Native UI rendering.** `session-model.ts` pairs synthetic `tool_use` + `tool_result` inside `orphanTurns`, so Web `/chat` renders every script execution as a standard collapsible tool call card — no special workflow-only widget required.
-- **Zero notification spam.** Because the synthetic pair carries no assistant markdown text, Lark/Feishu in `quiet` mode stays completely silent.
-- **Instant PA memory on takeover.** The next time the PA wakes up in that host conversation, the script's inputs and outputs are already sitting in its native message history as normal tool calls.
+The framework draws a sharp line between open exploration and bounded delivery:
 
-### Mechanism 3 — Off-Script Takeover (`handoff_to_pa`) & Mid-Graph Resume *(Phase 2 · Planned)*
+| Dimension | Open Loop (Super Agent) | Closed Loop (Workflow) |
+|---|---|---|
+| **Goal** | Open-ended; direction refined mid-flight | Clear and bounded |
+| **Next step** | Discovered autonomously by the agent | Advances toward a fixed target |
+| **Stop condition** | Fuzzy; requires external budget limits | Stops once acceptance criteria pass |
+| **Cost** | Hard to predict | Relatively bounded |
+| **Best fit** | Exploring opportunities, research, triage | Bug fixes, test coverage, repeatable delivery |
 
-With Phase 1 putting all worker sessions and script outputs on the host PA conversation tree, Phase 2 closes the loop for real-world surprises:
+Two concrete examples make the split unmistakable:
 
-- At any `waiting_human` gate, `#budget` exhaustion gate, or node failure, instead of being forced into static form buttons, the human can choose **`handoff_to_pa`** (or simply reply with free-form instructions in the host chat / Lark thread).
-- The Workflow transitions cleanly to `handed_off`, **preserving the shared `Requirement`, Git worktree, worker child sessions, and synthetic script history**, and wakes the host PA with full live context.
-- Once the PA finishes steering the detour, calling `workflow_run(workflowId, startNodeId, requirementId)` re-engages L3 autopilot from any node in the graph.
+- **Adding tests to a utility library (Closed Loop):** audit coverage gaps, split work by module, write tests and fix bugs, run the test suite and typecheck; loop on failure, deliver when green.
+- **Ongoing e-commerce growth (Open / Periodic Loop):** an orchestrator reads `next_steps` from the previous cycle, assigns agents to pick topics, build lead-gen tools, and prepare marketing actions, then summarizes results and writes updated `next_steps` for the next cycle. There is no "all tests green" finish line, so humans define per-cycle outputs, cadence, and boundaries. Even the original essay notes that rankings like topic priority are advisory — never make the agent the final arbiter, and keep human approval on high-stakes actions like sending emails.
 
-### Mechanism 4 — Mid-Pipeline Delivery Protection *(Phase 3 · Planned)*
+The rollout advice is pragmatic: **start with a small Closed Loop**, get verification and state persistence solid, and only then widen exploration, multi-agent orchestration, and scheduled triggers.
 
-When a workflow defines an explicit `publish` node (trunk merge / release step), the engine blocks intermediate `agent` nodes from calling `project_push` directly — preventing unreviewed drafts from slipping onto the main branch before passing the final gate.
+## 3. Where This Meets Knowledge Management (LLM Wiki)
 
-## 3. Side-by-Side Comparison
+Put this next to [LLM Wiki and Agent Knowledge Management](../llm-wiki-vs-rag-memory/) and the structural symmetry jumps out:
 
-| Dimension | Workflow-Only (Dify / n8n / Static DAG) | Super-Agent-Only (Free-Form Chat Router) | CrewDesk Unified Tree (ADR 0086) |
-|---|---|---|---|
-| **Repeatability on run #50** | High — deterministic edges & budgets | Fragile — model re-decides obvious hops & burns tokens | **High** — L3 autopilot DAG runs deterministic steps at 0 orchestration tokens |
-| **Off-script surprises at HITL** | Breaks — stuck inside static enum branches | Strong — human steers in plain language | **Strong** — same host tree, shared worktree & context (`handoff_to_pa` in Phase 2) |
-| **Deterministic glue scripts** | Built-in, but invisible to chat agents | Requires wrapping scripts inside an LLM turn | **0-token synthetic `tool_use`/`tool_result`** visible to both Web UI and PA |
-| **Attempt audit & crash resume** | Varies; cycles often obscure history | Raw chat transcript only | **Append-only `workflow_node_run` ledger** + budgeted `rework` + `deriveRework()` |
-| **Operational overhead** | Separate studio, separate inbox | One chat, no scheduled SOP guarantees | **One SQLite ledger, one `/chat` tree, one `/api/attention` inbox** |
+- Knowledge management asks: how does **knowledge** get validated, corrected, and refactored through use?
+- Loop Engineering asks: how does a **task** get validated, corrected, and finished through execution?
 
-## 4. How Real Teams Actually Use Both (Without Choosing Up Front)
+Their most direct bridge is **external Memory** — with one warning worth underlining: **logging task progress and failure notes is not the same as building reliable domain knowledge.** Run logs are full of branch-specific workarounds and transient errors. Promoting task experience into durable team knowledge still requires preserving `sources`, applicability context, and review through real use or human inspection.
 
-The best consequence of unifying Workflow and Super Agent is that **you never have to guess which paradigm a task belongs to on Day 1**:
+There is an even deeper connection around **stopping criteria**. In the knowledge-management discussion, models struggled to self-judge when a wiki page was *"good enough."* That is the exact reason Loop Engineering leans so heavily on objective tooling:
+- **Tasks verifiable by tests, compilers, or linters** fit automated Closed Loops cleanly.
+- **Tasks that depend on domain judgment** (compliance reviews, architectural tradeoffs, marketing priorities) still require human feedback.
 
-1. **Runs 1–2 (Manual Drive):** Start in chat with your Front-Desk PA. Clarify the messy requirements, let it `dispatch` specialist workers into an isolated worktree, and discover where the real failure modes live.
-2. **Run 3+ (Compile into L3 Autopilot):** Once a pattern stabilizes — nightly CI fixes, PR maker/checker review, or a novel chapter pipeline — ask the PA to codify it via `workflow_save` (pure declarative SOPs commit straight to `<dataDir>/workflows/` Git history; `script` or `cron` changes route through a Proposal for human verification).
-3. **Whenever Reality Breaks the Script (Grab the Wheel):** Because the Workflow executes inside the exact same host PA conversation, Requirement, and Git worktree, switching between deterministic SOPs and human-guided PA judgment stops being a context reset and becomes a gear shift.
+## 4. A Boundary Worth Keeping: Objective Checks Do Not Guarantee Convergence
+
+One point in the Loop Engineering essay deserves a skeptical margin note: it ties *"objective acceptance criteria"* a little too tightly to *"reliable convergence and predictable cost."*
+
+In practice, **clear verification makes failures visible and stop conditions unambiguous, yet it neither guarantees the agent can actually fix the bug nor caps the bill.** Test suites themselves can also miss edge cases, or a model stuck on a flaky failure can burn dozens of turns going in circles.
+
+Shipping automated loops safely requires three engineering rails beyond acceptance criteria. Here is how I implemented them in [CrewDesk](https://github.com/Chengchcc/crewdesk) — each pattern transfers cleanly to any agent runtime:
+
+### 1. Mandatory rework budgets and human escape hatches
+
+Early on, I built file-driven `while` loops that could spin all night on a broken branch. Replacing free-form cycles with an acyclic forward DAG plus explicit rework edges (`kind: "rework"`) fixed that by **requiring a budget at parse time** — a rework edge without a budget is rejected before execution starts:
+
+```json
+{
+  "from": "verify_fix",
+  "to": "fix_failure",
+  "kind": "rework",
+  "when": { "==": [{ "var": "passed" }, false] },
+  "budget": { "maxAttempts": 2, "onExhausted": "human" }
+}
+```
+
+When attempts run out, `onExhausted: "fail"` terminates cleanly with the final error; `onExhausted: "human"` pauses and sends the attempt diffs and failure reasons to the human inbox to grant one more attempt or stop. Scheduled triggers also trip a circuit breaker after 3 consecutive failures.
+
+### 2. Append-only attempt ledgers instead of overwritten state files
+
+Overwriting a single progress file makes postmortems painful once a process crashes or retries three times. Storing each execution round as an **append-only row** in SQLite (marking prior attempts `superseded` without erasing them) while sharing one isolated Git worktree between the fixer and independent verifier lets the engine derive retry state straight from disk after any crash.
+
+### 3. One host conversation tree so Open and Closed Loops can switch mid-task
+
+Real work rarely stays purely Open or purely Closed from start to finish:
+- An **Open Loop** investigation with a front-desk Super Agent finds the root cause, then transitions straight into a **Closed Loop** fix → verify → signoff workflow.
+- A **Closed Loop** pauses at a human gate or budget limit, the human changes direction, and the team needs to switch back to **Open Loop** exploration without losing the shared worktree or history.
+
+Bolting a separate workflow canvas beside a chat UI forces humans to copy context manually every time a task crosses that line. In CrewDesk ([ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md)), both live on **the same parent-child conversation tree and shared Git worktree**:
+- Front-desk PA `dispatch` is the Open Loop ("manual driving").
+- Workflow DAGs attach to the same host conversation (`parentConversationId = hostConversationId`), and deterministic script nodes append a 0-token synthetic `tool_use` / `tool_result` message pair into the host ledger — so both the UI and any subsequent PA takeover inherit the exact same context and code state.
+
+## 5. Takeaway
+
+Loop Engineering is not about letting agents run unattended forever. It is about replacing constant human nudging with **a structured iteration framework anchored by reliable verification, external state, and hard budget/approval guardrails**:
+
+- Start with small **Closed Loops** where tools (tests, typecheck, linters) can verify progress objectively, backed by explicit rework budgets and circuit breakers.
+- Keep open-ended exploration and domain judgment in **Open Loops**, where humans set direction and approve irreversible actions.
+- Share one workspace and conversation ledger across both so switching modes mid-task is seamless — and promote task notes into long-term Wiki knowledge only after adding provenance, applicability context, and verification.
 
 ---
 
-**Read the full CrewDesk architecture series:**
-- [From DeepSeek's SuperAgent Prototype to CrewDesk](../super-agent-attention-firewall/) — the zero-exec-tool PA attention firewall and single-box architecture
-- [From Agent Loops to Loop Engineering](../from-agent-loop-to-workflow-engine/) — why we deleted our standalone `Loop` subsystem (ADR 0025) for an acyclic engine with budgeted rework (ADR 0042 / 0045 / 0084)
-- [Inside `oma`: Security, Compaction, and How It Compares to `pi`](../oma-coding-agent-runtime/) — the inner coding agent loop running inside every worker
-- [Writing a Long-Form Novel with CrewDesk](../writing-a-novel-with-crewdesk/) — our live 10-chapter sci-fi studio running this stack end-to-end
-- [ADR 0086: Unify Workflow DAG and PA Dispatch](../adr/0086-unify-workflow-and-pa-dispatch.md) · [Workflows Guide](../../docs/workflows/)
+**Related Reading & ADRs:**
+- Companion post: [LLM Wiki and Agent Knowledge Management: Preserving Context, Meaning in Use, and the Recall vs. Maintenance Boundary](../llm-wiki-vs-rag-memory/)
+- Evolution notes: [From Agent Loops to Loop Engineering: Why CrewDesk Replaced Ad-Hoc Loops with an Acyclic Workflow Engine](../from-agent-loop-to-workflow-engine/)
+- ADRs: [ADR 0042 (Rework as New Attempts)](../adr/0042-workflow-rework-as-new-attempts.md) · [ADR 0084 (Shared Worktree Workflows)](../adr/0084-workflow-as-pa-managed-team-sop.md) · [ADR 0086 (Unify PA and Workflow Tree)](../adr/0086-unify-workflow-and-pa-dispatch.md)

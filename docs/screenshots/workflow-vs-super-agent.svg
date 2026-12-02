@@ -1,103 +1,120 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Workflow vs Super Agent Unified Conversation Tree Diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Loop Engineering: Open Loop (Super Agent) vs Closed Loop (Workflow) with External Memory and Safety Rails">
   <defs>
-    <linearGradient id="vsBg" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="lpBg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#111517" />
       <stop offset="100%" stop-color="#0d1012" />
     </linearGradient>
-    <marker id="vArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="lpMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
     </marker>
-    <marker id="vArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="lpViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
     </marker>
-    <marker id="vArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="lpAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
-    </marker>
-    <marker id="vArrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8ad8f0" />
     </marker>
   </defs>
 
   <style>
     .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.13em; }
-    .title { font-size: 14.5px; font-weight: 700; fill: #f5f8f6; }
-    .sub { font-size: 11px; fill: #9ba7a2; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
+    .title { font-size: 14px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11px; fill: #a4b0ab; }
+    .item { font-size: 11px; fill: #d7e0dc; }
     .badge { font-size: 10px; font-weight: 600; }
+    .stepTitle { font-size: 11px; font-weight: 700; fill: #f4f7f5; }
+    .stepSub { font-size: 9.5px; fill: #9ba7a2; }
   </style>
 
   <!-- Canvas -->
-  <rect width="960" height="520" rx="16" fill="url(#vsBg)" stroke="#252c2f" stroke-width="1.5" />
+  <rect width="960" height="520" rx="16" fill="url(#lpBg)" stroke="#252c2f" stroke-width="1.5" />
 
   <!-- Header -->
-  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0086 · TWO FORMS OF LOOP ENGINEERING</text>
-  <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">Divergent Loop (Super Agent) &amp; Convergent Loop (Workflow) on One Spine</text>
+  <text x="34" y="36" class="mono kicker" fill="#b4f1d1">LOOP ENGINEERING · FROM HUMAN BABYSITTING TO SELF-VERIFYING LOOPS</text>
+  <text x="34" y="60" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">Open Loop (Super Agent) vs. Closed Loop (Workflow) on One Shared State</text>
 
-  <!-- Top Shared Host Conversation Node -->
-  <rect x="200" y="84" width="560" height="72" rx="12" fill="#1e1b2d" stroke="#6d5da3" stroke-width="1.5" />
-  <text x="220" y="106" class="mono kicker" fill="#b8a5ed">ONE HOST PA CONVERSATION (hostConversationId)</text>
-  <text x="220" y="127" class="sans title">Unified Ledger · Shared Requirement · One Git Worktree</text>
-  <text x="220" y="145" class="sans sub">Web /chat tree + Lark thread project the exact same timeline — zero parallel orchestration planes</text>
+  <!-- Top Band: The Core Iteration Cycle -->
+  <rect x="34" y="76" width="892" height="106" rx="12" fill="#14191c" stroke="#2f3b40" stroke-width="1.3" />
+  <text x="50" y="96" class="mono kicker" fill="#8ad8f0">CORE SELF-PROMPTING CYCLE · ORCHESTRATOR CONVERGES EACH ROUND</text>
 
-  <!-- Branch Lines Down to Left & Right Modes -->
-  <path d="M 330 156 L 330 176 L 234 176 L 234 192" fill="none" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#vArrowViolet)" />
-  <path d="M 630 156 L 630 176 L 726 176 L 726 192" fill="none" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#vArrowMint)" />
+  <!-- 5 cycle nodes -->
+  <rect x="50" y="108" width="142" height="44" rx="7" fill="#182228" stroke="#3c5c6b" />
+  <text x="121" y="126" text-anchor="middle" class="sans stepTitle">1. Goal &amp; Bounds</text>
+  <text x="121" y="141" text-anchor="middle" class="mono stepSub">owned by human</text>
 
-  <!-- Left Mode: Manual Drive (PA Autonomous Dispatch) -->
-  <rect x="34" y="196" width="388" height="226" rx="13" fill="#171622" stroke="#53467d" stroke-width="1.4" />
-  <text x="52" y="220" class="mono kicker" fill="#b8a5ed">MANUAL DRIVE · SUPER AGENT (PA)</text>
-  <text x="52" y="242" class="sans title">Autonomous Dispatch for Ambiguity</text>
+  <line x1="192" y1="130" x2="218" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMint)" />
 
-  <rect x="52" y="256" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
-  <text x="66" y="275" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">Clarify intent &amp; handle off-script surprises</text>
-  <text x="66" y="291" class="sans sub">PA holds zero bash/write tools — attention firewall intact</text>
+  <rect x="222" y="108" width="142" height="44" rx="7" fill="#182228" stroke="#3c5c6b" />
+  <text x="293" y="126" text-anchor="middle" class="sans stepTitle">2. Discovery &amp; Plan</text>
+  <text x="293" y="141" text-anchor="middle" class="mono stepSub">read external memory</text>
 
-  <rect x="52" y="310" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
-  <text x="66" y="329" class="mono" style="font-size:10.5px; fill:#b8a5ed">dispatch(reuse: false | true)</text>
-  <text x="66" y="345" class="sans sub">Spawns nested worker child sessions + dispatchTo card</text>
+  <line x1="364" y1="130" x2="390" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMint)" />
 
-  <rect x="52" y="364" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
-  <text x="66" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">Reads full history on takeover</text>
-  <text x="66" y="399" class="sans sub">Sees prior worker diffs &amp; 0-token script outputs natively</text>
+  <rect x="394" y="108" width="142" height="44" rx="7" fill="#182228" stroke="#3c5c6b" />
+  <text x="465" y="126" text-anchor="middle" class="sans stepTitle">3. Execute</text>
+  <text x="465" y="141" text-anchor="middle" class="mono stepSub">isolated worktree</text>
 
-  <!-- Right Mode: L3 Autopilot (Workflow DAG) -->
-  <rect x="538" y="196" width="388" height="226" rx="13" fill="#131c1a" stroke="#396654" stroke-width="1.4" />
-  <text x="556" y="220" class="mono kicker" fill="#b4f1d1">L3 AUTOPILOT · WORKFLOW DAG</text>
-  <text x="556" y="242" class="sans title">Deterministic SOP on the Same Tree</text>
+  <line x1="536" y1="130" x2="562" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMint)" />
 
-  <rect x="556" y="256" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
-  <text x="570" y="275" class="mono" style="font-size:10.5px; fill:#8ad8f0">workflow_script:&lt;nodeId&gt;  ·  0 LLM tokens</text>
-  <text x="570" y="291" class="sans sub">Synthetic tool_use + tool_result in host ledger (Phase 1)</text>
+  <rect x="566" y="108" width="146" height="44" rx="7" fill="#13221c" stroke="#396654" />
+  <text x="639" y="126" text-anchor="middle" class="sans stepTitle">4. Verify</text>
+  <text x="639" y="141" text-anchor="middle" class="mono stepSub">tests / typecheck / diff</text>
 
-  <rect x="556" y="310" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
-  <text x="570" y="329" class="mono" style="font-size:10.5px; fill:#b4f1d1">parentConversationId = hostConversationId</text>
-  <text x="570" y="345" class="sans sub">Worker rooms nest in /chat · sessionMode matches reuse</text>
+  <line x1="712" y1="130" x2="738" y2="130" stroke="#b4f1d1" stroke-width="1.4" marker-end="url(#lpMint)" />
 
-  <rect x="556" y="364" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
-  <text x="570" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">Budgeted rework + cron 3-fail circuit breaker</text>
-  <text x="570" y="399" class="sans sub">Human &amp; #budget gates land in unified /api/attention</text>
+  <rect x="742" y="108" width="168" height="44" rx="7" fill="#241e15" stroke="#6e5738" />
+  <text x="826" y="126" text-anchor="middle" class="sans stepTitle">5. Deliver or Rework</text>
+  <text x="826" y="141" text-anchor="middle" class="mono stepSub">pass -&gt; ship · fail -&gt; loop</text>
 
-  <!-- Center Gear-Shift Arrows -->
-  <!-- Top arrow: Manual -> Autopilot -->
-  <line x1="422" y1="274" x2="532" y2="274" stroke="#b4f1d1" stroke-width="1.8" marker-end="url(#vArrowMint)" />
-  <rect x="434" y="244" width="92" height="22" rx="11" fill="#162922" stroke="#396654" />
-  <text x="480" y="259" text-anchor="middle" class="mono badge" fill="#b4f1d1">workflow_run</text>
-  <text x="480" y="290" text-anchor="middle" class="sans sub" style="font-size:9.5px">engage autopilot</text>
+  <!-- Loop back arrow under cycle -->
+  <path d="M 826 152 L 826 168 L 293 168 L 293 155" fill="none" stroke="#edc48c" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#lpAmber)" />
+  <rect x="444" y="159" width="248" height="17" rx="8" fill="#241e15" stroke="#6e5738" />
+  <text x="568" y="171" text-anchor="middle" class="mono" style="font-size:9.5px; fill:#edc48c">concrete errors + budget -&gt; next round</text>
 
-  <!-- Bottom arrow: Autopilot -> Manual (Phase 2) -->
-  <line x1="538" y1="354" x2="428" y2="354" stroke="#edc48c" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#vArrowAmber)" />
-  <rect x="430" y="324" width="100" height="22" rx="11" fill="#2c2318" stroke="#6e5736" />
-  <text x="480" y="339" text-anchor="middle" class="mono badge" fill="#edc48c">handoff_to_pa</text>
-  <text x="480" y="370" text-anchor="middle" class="sans sub" style="font-size:9.5px; fill:#d9ba8c">off-script takeover</text>
-  <text x="480" y="383" text-anchor="middle" class="mono" style="font-size:8.5px; fill:#a69274">Phase 2 · startNodeId</text>
+  <!-- Middle Two Panels: Open Loop vs Closed Loop -->
+  <!-- Left: Open Loop -->
+  <rect x="34" y="198" width="432" height="186" rx="12" fill="#171624" stroke="#53467d" stroke-width="1.4" />
+  <text x="50" y="220" class="mono kicker" fill="#b8a5ed">OPEN LOOP · SUPER AGENT (DIVERGENT EXPLORATION)</text>
+  <text x="50" y="242" class="sans title">Open Goals, Autonomous Next Steps</text>
+  <text x="50" y="266" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Goal:</tspan> open-ended; refined as new facts emerge</text>
+  <text x="50" y="286" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Stop condition:</tspan> fuzzy — bounded by cycle &amp; budget</text>
+  <text x="50" y="306" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Best fit:</tspan> research, triage, long-term growth cycles</text>
+  <text x="50" y="326" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Human role:</tspan> final arbiter on rankings &amp; risky sends</text>
+  <rect x="50" y="344" width="400" height="28" rx="6" fill="#221e33" stroke="#53467d" />
+  <text x="250" y="362" text-anchor="middle" class="mono badge" fill="#b8a5ed">CrewDesk: Front-desk PA dispatch ("manual driving")</text>
 
-  <!-- Bottom Spine: Why Single Tree Wins -->
-  <rect x="34" y="440" width="892" height="58" rx="11" fill="#14181b" stroke="#2b3337" stroke-width="1.2" />
-  <text x="52" y="462" class="mono kicker" fill="#b4f1d1">EVOLUTION PATH — NEVER CHOOSE ONCE UP FRONT</text>
-  <text x="52" y="483" class="sans sub" style="fill:#d4ddd8; font-size:11px">
-    <tspan font-weight="700" fill="#f4f7f5">Run 1–2:</tspan> Explore via PA manual dispatch  →
-    <tspan font-weight="700" fill="#f4f7f5">Run 3+:</tspan> Compile proven SOP via workflow_save  →
-    <tspan font-weight="700" fill="#f4f7f5">Surprise:</tspan> Grab the wheel on the exact same worktree
-  </text>
+  <!-- Right: Closed Loop -->
+  <rect x="494" y="198" width="432" height="186" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
+  <text x="510" y="220" class="mono kicker" fill="#b4f1d1">CLOSED LOOP · WORKFLOW DAG (BOUNDED DELIVERY)</text>
+  <text x="510" y="242" class="sans title">Explicit Acceptance, Predictable Convergence</text>
+  <text x="510" y="266" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Goal:</tspan> concrete, bounded delivery target</text>
+  <text x="510" y="286" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Stop condition:</tspan> objective checks pass (tests/typecheck)</text>
+  <text x="510" y="306" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Best fit:</tspan> bug fixes, test coverage, repeatable SOPs</text>
+  <text x="510" y="326" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Start here:</tspan> nail small Closed Loops before scaling up</text>
+  <rect x="510" y="344" width="400" height="28" rx="6" fill="#10241c" stroke="#396654" />
+  <text x="710" y="362" text-anchor="middle" class="mono badge" fill="#b4f1d1">CrewDesk: Acyclic DAG + budgeted rework ("L3 autopilot")</text>
+
+  <!-- Bidirectional Switch Badge between Middle Panels -->
+  <rect x="458" y="274" width="44" height="32" rx="8" fill="#1d2226" stroke="#4f5f66" />
+  <text x="480" y="294" text-anchor="middle" class="mono" style="font-size:11px; font-weight:700; fill:#f4f7f5">&lt;-&gt;</text>
+
+  <!-- Bottom Band: Safety Rails & Bridge to Knowledge Management -->
+  <rect x="34" y="400" width="892" height="104" rx="12" fill="#1b1814" stroke="#6e5738" stroke-width="1.4" />
+  <text x="50" y="421" class="mono kicker" fill="#edc48c">ENGINEERING REALITY · OBJECTIVE CHECKS ALONE DO NOT BOUND COST OR CONVERGENCE</text>
+
+  <rect x="50" y="432" width="278" height="58" rx="7" fill="#14181a" stroke="#4a4033" />
+  <text x="64" y="450" class="mono" style="font-size:10px; font-weight:700; fill:#edc48c">1 · HARD BUDGET &amp; EXIT GATES</text>
+  <text x="64" y="467" class="sans sub">maxAttempts + onExhausted: human</text>
+  <text x="64" y="482" class="sans sub">3-strike cron fuse · approval on risk</text>
+
+  <rect x="341" y="432" width="278" height="58" rx="7" fill="#14181a" stroke="#4a4033" />
+  <text x="355" y="450" class="mono" style="font-size:10px; font-weight:700; fill:#b4f1d1">2 · ONE TREE &amp; APPEND LEDGER</text>
+  <text x="355" y="467" class="sans sub">Shared host chat + Git worktree</text>
+  <text x="355" y="482" class="sans sub">0-token script tool calls · crash resume</text>
+
+  <rect x="632" y="432" width="278" height="58" rx="7" fill="#14181a" stroke="#4a4033" />
+  <text x="646" y="450" class="mono" style="font-size:10px; font-weight:700; fill:#b8a5ed">3 · BRIDGE TO LLM WIKI</text>
+  <text x="646" y="467" class="sans sub">Task logs != durable domain truth</text>
+  <text x="646" y="482" class="sans sub">Promote only with sources &amp; scope</text>
 </svg>
