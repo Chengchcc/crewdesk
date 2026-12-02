@@ -1,140 +1,57 @@
 ---
-title: "Writing a Long-Form Novel with CrewDesk: Story Bible Wiki, Continuity Gate & Rework DAG"
-description: Why single-prompt AI fiction falls apart after Chapter 5 — and a complete, runnable CrewDesk setup using a Git-backed Story Bible Wiki, a 3-role editorial team, budgeted workflow rework loops, and Rewind/Replay for alternate plot turns.
+title: "Why Single-Prompt AI Fiction Breaks After Chapter 5 — and How a Git Story Bible + Audit Workflow Fixes It"
+description: A 100k-word novel hits the exact same failure modes as a large codebase: context drift, self-review blind spots, and accidental overwrites. Notes from serializing the open-source sci-fi novel The Bubble Constant (10/18 chapters) with a Git Wiki Story Bible, 4 isolated roles, budgeted rework DAGs, and visual consistency.
 date: 2026-11-30
-tags: Practice, Novel Writing, Workflow DAG, Git Wiki, CrewDesk
+tags: Practice, Novel Writing, Workflow DAG, Git Wiki
 image: screenshots/novel-studio-pipeline.svg
 ---
 
-# Writing a Long-Form Novel with CrewDesk: Story Bible Wiki, Continuity Gate & Rework DAG
+# Why Single-Prompt AI Fiction Breaks After Chapter 5 — and How a Git Story Bible + Audit Workflow Fixes It
 
-We built [CrewDesk](https://github.com/Chengchcc/crewdesk) for software engineering teams, yet one of the cleanest stress tests for a multi-agent system turns out to be **writing a long-form novel**.
+I originally built [CrewDesk](https://github.com/Chengchcc/crewdesk) for software teams, then tested it on a 100k-word open-source hard sci-fi serial — [**The Bubble Constant**](https://github.com/Chengchcc/bubble-constant) (10 of 18 chapters completed). Fiction turned out to be an unforgiving stress test for multi-agent architecture.
 
-A 100,000-word novel breaks single-agent chat in the exact same ways a large codebase does:
+A long novel hits the exact same four failure modes as a large codebase:
 
-1. **Continuity amnesia after Chapter 5.** Once early chapters roll out of the context window, a character who broke their left wrist in Chapter 3 casually swings a sword two-handed in Chapter 9, or a three-day mountain crossing suddenly takes an afternoon.
-2. **Self-grading blindness.** Asking the same agent that just drafted a scene to "check for plot holes and clichés" rarely catches voice drift or dropped foreshadowing.
-3. **Silent overwrites and runaway revision loops.** Letting one chat loop overwrite manuscript files directly ruins scenes you liked, while telling it to "revise until great" burns tokens endlessly.
-4. **Author attention fatigue.** You want to make creative calls — pacing, emotional turns, ending choices — not babysit intermediate scratchpads.
+1. **Continuity breaks after Chapter 5.** Once early chapters roll out of context, a protagonist who broke his left wrist in Chapter 3 swings a sword two-handed in Chapter 9, and a three-day mountain trek shrinks to an afternoon walk.
+2. **Self-review is blind.** Asking the same model that just drafted a chapter to audit plot holes and AI clichés usually yields polite self-approval.
+3. **Destructive rewrites or endless polishing.** Letting one chat directly edit manuscript files flattens strong scenes; telling it to "revise until great" burns tokens in circles.
+4. **Author attention gets buried in drafts.** You want to spend judgment on plot turns and character arcs, not babysit intermediate tool traces.
 
-Below is a concrete, reproducible blueprint for turning CrewDesk into a disciplined fiction studio using primitives already built into the console: **Git-Backed Wiki**, **PA + Specialist Workers**, **Workflow DAGs with budgeted rework edges**, and **Rewind/Replay**.
+The setup below applies four plain software-engineering habits — a single Git source of truth, role isolation, budgeted rework, and branch replay — to long-form writing.
 
-![CrewDesk Novel Studio Pipeline: Showrunner PA, Chapter Writer, Continuity Editor with 3-attempt rework budget, Author Review human gate, Archivist, and Living Git Wiki Story Bible](../screenshots/novel-studio-pipeline.svg)
+![Novel studio pipeline: zero-write Editor PA, Chapter Writer, Continuity Editor with 3-attempt rework budget, Author Review gate, Archivist, and Git Story Bible Wiki](../screenshots/novel-studio-pipeline.svg)
 
-## Step 1: Turn the Git Wiki into a Living Story Bible
+## 1. Keep the Story Bible in a Git Wiki, Not a System Prompt
 
-Instead of stuffing worldbuilding notes into one giant system prompt or an opaque vector store, create a structured **Git Wiki** (`/wiki`) with four top-level folders:
+Stuffing tens of thousands of words of lore into a system prompt wrecks context focus; dumping drafts into an opaque vector DB surfaces abandoned ideas. Splitting canonical truth into four folders in a Git-backed Markdown Wiki (`/wiki`) keeps every change diffable and CAS-protected:
 
-- `characters/` — one Markdown page per major character (speech cadence, current physical state, what they *know* vs. what only the reader knows, active goals)
-- `timeline/` — day-by-day chronology, travel times, and chapter anchors
-- `foreshadowing/` — a ledger of every planted clue, which chapter introduced it, and whether it is still open or paid off
-- `world-rules/` — hard constraints (magic/tech costs, geography, faction politics)
+- `characters/`: one page per lead with voice quirks, injuries/status, **what the character knows vs. what only the reader knows**, and active motives.
+- `timeline/`: day-by-day chronology, travel times between locations, and chapter anchors.
+- `foreshadowing/`: ledger of planted clues and whether each is open or resolved.
+- `world-rules/`: hard constraints (physical rules, costs, institutional taboos).
 
-Because CrewDesk's Wiki is plain Markdown committed to Git, every canon update is diffable, cites its source chapter under `raw/`, and uses **CAS-safe `wiki_patch`** so concurrent edits never clobber each other. Pair it with a weekly `/reminder_manage` cron job running `wiki_lint` to flag orphaned references or forgotten plot threads.
+The non-negotiable rule is **separating canon from brainstorming**: the Archivist may update `/wiki` *only* after the author approves a chapter. Unapproved ideas stay in chat or tracked requirements so abandoned subplots never leak into later chapters.
 
-![CrewDesk Git-Backed Wiki acting as a structured, source-cited knowledge base](../screenshots/wiki.png)
+![CrewDesk Git Wiki UI organizing Story Bible pages with citations and structure checks](../screenshots/wiki.png)
 
-## Step 2: Assemble a 3-Role Editorial Team (+ Front-Desk Showrunner)
+## 2. Four Isolated Roles With Code-Enforced Boundaries
 
-Register a normal Git repository for your manuscript (`chapters/ch-01.md`, `chapters/ch-02.md`, ...) in **Projects**, then define four distinct roles in **Members** (each with its own `SOUL.md`):
+Manuscripts live in a plain Git repo (`drafts/ch-01.md`, etc.), staffed by four roles with separate `SOUL.md` files:
 
-| Role | CrewDesk Tier | Responsibility & Hard Boundary |
+| Role | Code Boundary | Responsibility |
 |---|---|---|
-| **Showrunner (PA)** | Front Desk (`no bash / no writes`) | Talks with you about arc structure, pacing, and themes; turns each chapter plan into a tracked **Requirement** (scene beats, POV rules, must-hit clues); never directly mutates manuscript files. |
-| **Chapter Writer** | Worker (`isolated git copy`) | Reads the relevant Wiki pages, drafts `chapters/ch-N.md` inside an isolated branch (`agent/<runId>`), and pushes without touching `main`. |
-| **Continuity Editor** | Second Worker (Delivery Gate) | Independently audits the draft against the Wiki Story Bible: checks timeline math, character knowledge boundaries, dropped foreshadowing, and repetitive AI phrasing. |
-| **Story Archivist** | Worker | Runs *only after you approve a chapter* — extracts new canonical facts and patches the Git Wiki with chapter citations. |
+| **Editor-in-Chief (PA)** | No `bash` or file-write tools | Brainstorms arcs, breaks down chapter goals into tracked Requirements; physically unable to touch your draft files while brainstorming "what if character B betrays them here?" |
+| **Chapter Writer** | Worker (isolated branch) | Reads relevant Story Bible pages and drafts `drafts/ch-N.md` without touching `main`. |
+| **Continuity Editor** | Second Worker (read-only on drafts) | Independently audits the draft against the Wiki: timeline math, character knowledge leaks, dropped clues, and AI prose clichés; outputs strict JSON (`passed`, `issues`, `reason`). |
+| **Archivist** | Worker (post-approval only) | Extracts newly canonical facts, injuries, and resolved clues from approved chapters and patches the Wiki with chapter citations. |
 
-Keeping the **Showrunner PA** physically unable to edit manuscript files is surprisingly freeing: you can brainstorm wild alternate twists for twenty minutes without worrying that an overeager assistant just rewrote Chapter 8 behind your back.
+## 3. Budgeted Rework DAG + Author Signoff + Rewind/Replay
 
-## Step 3: Wire the Chapter Pipeline with Budgeted Rework & a Human Gate
-
-Open **Work → Workflows** (`/workflows`) — or invoke `/workflow_design` in the PA side panel — and save this schema-valid `*.workflow.json` DAG. Notice two features doing real work here:
-
-- **Budgeted `rework` edges**: If `continuity_audit` returns `passed: false`, it sends the draft back to `draft_chapter` with its structured `revisionNotes` — **capped at 3 attempts** (`onExhausted: "human"`), so it can never spin forever.
-- **Human gate (`author_review`)**: Once continuity passes, execution pauses cleanly (`waiting_human`) and drops a structured review form into `/today` (and Lark/Feishu if connected). You read the chapter on your own schedule and pick `approve`, `revise`, or `hold`.
+Letting writer and editor bounce back and forth via prompts invites infinite loops. Encoding the pipeline as an acyclic workflow DAG with mandatory rework budgets (validated by `@chengchenccc/workflow`) bounds both loops:
 
 ```json
 {
-  "version": 1,
   "id": "novel-chapter-pipeline",
-  "meta": {
-    "name": "Novel Chapter Pipeline",
-    "description": "Draft a chapter in a shared Git worktree, audit continuity against the story bible with a 3-attempt rework budget, pause for author review, sync canon facts, and publish.",
-    "tags": ["writing", "novel", "story-bible"]
-  },
-  "input": [
-    { "key": "chapterId", "type": "string" },
-    { "key": "chapterGoal", "type": "string" }
-  ],
-  "nodes": [
-    { "id": "start", "type": "start" },
-    {
-      "id": "draft_chapter",
-      "type": "agent",
-      "agentId": "chapter-writer",
-      "repo": "novel-project-id",
-      "prompt": "Read Input (chapterId, chapterGoal) and the story bible (characters, timeline, active foreshadowing), then write the chapter into drafts/<chapterId>.md. If Input contains a rework field from continuity_audit or author_review, read rework.reason and fix every issue without flattening the voice. Do not run git push.",
-      "output": [
-        { "key": "draftPath", "type": "string" },
-        { "key": "summary", "type": "string" }
-      ]
-    },
-    {
-      "id": "continuity_audit",
-      "type": "agent",
-      "agentId": "continuity-editor",
-      "repo": "novel-project-id",
-      "prompt": "Audit draftPath from Input against the story bible and previous chapters. Check timeline consistency, character voice/injuries/knowledge boundaries, dropped foreshadowing, and repetitive phrasing. Write the report under reports/ and return strict JSON. Do not edit drafts/ or run git push.",
-      "output": [
-        { "key": "passed", "type": "boolean" },
-        { "key": "issues", "type": "string" },
-        { "key": "reason", "type": "string" }
-      ],
-      "outputSchema": {
-        "type": "object",
-        "required": ["passed", "issues", "reason"],
-        "properties": {
-          "passed": { "type": "boolean" },
-          "issues": { "type": "array", "items": { "type": "string" } },
-          "reason": { "type": "string" }
-        }
-      }
-    },
-    {
-      "id": "author_review",
-      "type": "human",
-      "question": "This chapter passed continuity review. Approve to sync canon facts and publish, request another revision pass, or hold.",
-      "form": {
-        "decision": {
-          "type": "enum",
-          "label": "Editorial decision",
-          "options": ["approve", "revise", "hold"],
-          "required": true
-        },
-        "notes": { "type": "textarea", "label": "Author notes (optional)", "required": false }
-      }
-    },
-    {
-      "id": "sync_story_bible",
-      "type": "agent",
-      "agentId": "story-archivist",
-      "repo": "novel-project-id",
-      "prompt": "Extract new canonical facts, character state changes, timeline entries, and planted/resolved foreshadowing from draftPath and update the wiki files with chapter citations. Do not run git push."
-    },
-    {
-      "id": "publish_chapter",
-      "type": "script",
-      "repo": "novel-project-id",
-      "runtime": "bun",
-      "publish": {
-        "message": "feat(novel): publish audited chapter and story bible sync"
-      },
-      "code": "export default async (ctx: Record<string, unknown>) => ({ published: true, chapterId: ctx.chapterId ?? \"\" });"
-    },
-    { "id": "done", "type": "end", "status": "published" },
-    { "id": "held", "type": "end", "status": "held" }
-  ],
   "edges": [
     { "from": "start", "to": "draft_chapter" },
     { "from": "draft_chapter", "to": "continuity_audit" },
@@ -162,55 +79,45 @@ Open **Work → Workflows** (`/workflows`) — or invoke `/workflow_design` in t
       "to": "sync_story_bible",
       "when": { "==": [{ "var": "author_review.output.decision" }, "approve"] }
     },
-    {
-      "from": "author_review",
-      "to": "held",
-      "when": { "==": [{ "var": "author_review.output.decision" }, "hold"] }
-    },
     { "from": "sync_story_bible", "to": "publish_chapter" },
     { "from": "publish_chapter", "to": "done" }
   ]
 }
 ```
 
-*(Validated against CrewDesk's `@chengchenccc/workflow` `parseWorkflow()` schema and routing engine — drop it into `/workflows` and swap the three `agentId` values plus `repo` to match your Members and Project.)*
+When continuity fails, `reason` routes back to `draft_chapter` for up to 3 automatic attempts before pausing at a human budget gate. Once continuity passes, the run pauses at `author_review` and notifies the operator inbox to `approve`, `revise`, or `hold`.
 
-![CrewDesk Workflow DAG editor showing agent, script, and human gate nodes with conditional branches](../screenshots/workflow-execution.png)
+When a chapter's logic holds but a climax scene lacks punch, **Rewind / Replay** forks the writer's run — letting you swap models or adjust tone instructions, compare two branches side by side, and merge the stronger take without losing the first draft.
 
-## Step 4: Use Rewind / Replay for Alternate Plot Branches
+![Workflow DAG editor showing draft, continuity rework edge, author review gate, and publish step](../screenshots/workflow-execution.png)
 
-Suppose Chapter 12 passes continuity, yet the climactic dialogue feels too polite. Instead of rewriting prompts from scratch and losing the first draft:
+## 4. Real Serial (*The Bubble Constant*): Adding a Visual Artist Worker Without Touching the Writing Team
 
-1. Open the Chapter Writer's run and click **Rewind / Replay**.
-2. Override one knob — swap the model (say, compare Claude Sonnet vs. DeepSeek prose cadence), raise effort, or tighten a beat instruction in the prompt.
-3. Compare the forked draft against the original branch, keep whichever hits harder, and let the Archivist sync only the winning canon to your Git Wiki.
+Ten chapters into [**The Bubble Constant**](https://github.com/Chengchcc/bubble-constant), I wanted consistent character sheets and key scene stills. Because each worker is isolated by its own `SOUL.md` and skills, adding a fifth **`Visual Concept`** worker required zero changes to the writing pipeline:
 
-## Step 5: Real Output from a Live Novel — Adding a Visual Concept Artist Worker
+1. Mounted an image-canvas CLI skill for the artist worker and pointed it at `STORY_BIBLE.md` and `wiki/characters/*.md`.
+2. Generated 2K reference sheets for all 6 lead characters and recorded their locked canvas node IDs in [`wiki/visual-bible.md`](https://github.com/Chengchcc/bubble-constant/blob/main/wiki/visual-bible.md).
+3. Referenced those character nodes explicitly for key scenes so faces, outfits, and props stay consistent across chapters, archiving outputs under `assets/` with links back to each character page.
 
-This setup isn't hypothetical. We are actively running it on an open-source hard sci-fi novel, [**The Bubble Constant (《气泡常量》)**](https://github.com/Chengchcc/bubble-constant) (10 of 18 chapters drafted and audited in Git, complete with `STORY_BIBLE.md`, `wiki/characters/`, `wiki/threads/`, and per-chapter review reports).
+![2K character sheets for the 6 leads of The Bubble Constant](../screenshots/novel-characters-sheet.jpg)
 
-Because CrewDesk isolates every role via its own `SOUL.md` and skill mounts, extending the text pipeline into a **visual production studio** required zero changes to the Showrunner, Chapter Writer, Continuity Editor, or Archivist:
+Three key scene stills generated directly from those locked character nodes:
 
-1. Add a fifth Worker (`Visual Concept Artist`) bound to the same `ai-novel` project with a canvas-generation CLI skill mounted in its `.oma/skills/`.
-2. The Worker reads `STORY_BIBLE.md` and `wiki/characters/*.md` to generate locked **2K character sheets** (Seedream 5.5) and writes each character's canvas reference Node ID into [`wiki/visual-bible.md`](https://github.com/Chengchcc/bubble-constant/blob/main/wiki/visual-bible.md).
-3. Whenever a volume reaches a climax chapter, the Worker renders **16:9 key scene stills** by explicitly referencing those character Node IDs — locking faces, wardrobes, and visual motifs across the entire book.
+![Volume 2 Chapter 8 concept still: Lin Zhou and Su Man before a 24-GPU rig and five-screen topology display during a storm](../screenshots/novel-scene-ch08-topology-zoo.jpg)
 
-![Six character sheets generated from the Git Wiki Story Bible of The Bubble Constant: Lin Zhou, Su Man, Shen Huaian, Zhou Ye, Tang Tang, and Chen Jingming](../screenshots/novel-characters-sheet.jpg)
+![Volume 3 Chapter 10 concept still: emerald flat-ring screen glowing amid red alerts as Zhou Ye grips Lin Zhou's shoulder and Su Man turns](../screenshots/novel-scene-ch10-flat-ring-green.jpg)
 
-Look at how the same character designs carry cleanly into multi-character key scenes directly from the manuscript:
+![Volume 3 Chapter 12 concept still: dawn at Lenghu plateau observatory as the four leads face the cosmic bubble-wall display](../screenshots/novel-scene-ch12-bubble-wall.jpg)
 
-![Chapter 8 concept still: Lin Zhou and Su Man crouching before 24 mining GPUs and five monitors showing distinct latent-space topologies during a thunderstorm](../screenshots/novel-scene-ch08-topology-zoo.jpg)
+## 5. Three Honest Lessons After Ten Chapters
 
-![Chapter 10 concept still: Zhou Ye in his Saturn tee grabbing Lin Zhou's shoulder as the flat-ring monitor turns emerald green while Su Man spins around by the server rack](../screenshots/novel-scene-ch10-flat-ring-green.jpg)
+1. **Write prohibitions in `SOUL.md`, not adjectives.** Asking for "vivid literary prose" produces overwrought clichés; concrete bans ("never end paragraphs with moralizing summaries," "don't explain emotions right after an action beat") plus a cliché checklist for the auditor work far better.
+2. **Automated audits catch math, not soul.** Independent editors excel at catching timeline arithmetic, forgotten injuries, and dropped clues, yet cannot judge whether a dramatic turn genuinely lands. That is why the author gate stays mandatory.
+3. **Repeated revision loops can flatten voice.** Three rounds of strict continuity fixes sometimes sand off vivid phrasing from draft one — explicit instructions to preserve voice plus Rewind/Replay comparisons against the initial draft help keep the prose alive.
 
-![Chapter 12 concept still: Chen Jingming, Lin Zhou, Su Man, and Zhou Ye standing before the Qinghai Lenghu plateau observatory's all-sky cosmic phase-bubble map](../screenshots/novel-scene-ch12-bubble-wall.jpg)
+---
 
-Every image is committed back to the novel's Git repository under `assets/` and cross-linked into each character's Wiki profile — turning the Story Bible into a single text-and-visual source of truth.
-
-## Practical Tips Before You Start Chapter 1
-
-- **Keep `SOUL.md` concrete about prose taste.** "Write well" produces generic AI cadence. Give the Chapter Writer explicit negatives ("no breathy cliffhangers every paragraph, no explaining a character's emotion right after showing their action") and give the Continuity Editor a concrete cliché blacklist.
-- **Separate *canon* from *ideas*.** Only the Archivist writes to `/wiki` *after* your `approve` click. Unapproved brainstorms stay in chat or Requirements so rejected plot twists never pollute future chapters.
-- **Review via `/today` or Lark on your phone.** The whole pipeline runs unattended until `author_review` — you spend your creative energy reading a vetted chapter and steering the story, not watching tokens stream.
-
-If you want to see how CrewDesk unifies this kind of deterministic Workflow DAG with ad-hoc Showrunner PA steering on one conversation tree (so going off-script at a chapter review gate never loses context), read [Workflow vs. Super Agent: Manual Drive and L3 Autopilot on the Same Conversation Tree](../workflow-vs-super-agent/).
+**Related Reading:**
+- Live serial repo: [**The Bubble Constant**](https://github.com/Chengchcc/bubble-constant)
+- [Open Loop vs. Closed Loop: Understanding Workflow and Super Agent Through Loop Engineering](../workflow-vs-super-agent/)
+- [LLM Wiki and Agent Knowledge Management: Preserving Context, Meaning in Use, and the Recall vs. Maintenance Boundary](../llm-wiki-vs-rag-memory/)
