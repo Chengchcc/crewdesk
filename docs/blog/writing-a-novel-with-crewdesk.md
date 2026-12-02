@@ -1,7 +1,7 @@
 ---
 title: "Writing a Long-Form Novel with CrewDesk: Story Bible Wiki, Continuity Gate & Rework DAG"
 description: Why single-prompt AI fiction falls apart after Chapter 5 — and a complete, runnable CrewDesk setup using a Git-backed Story Bible Wiki, a 3-role editorial team, budgeted workflow rework loops, and Rewind/Replay for alternate plot turns.
-date: 2026-12-01
+date: 2026-11-30
 tags: Practice, Novel Writing, Workflow DAG, Git Wiki, CrewDesk
 image: screenshots/novel-studio-pipeline.svg
 ---
@@ -60,11 +60,11 @@ Open **Work → Workflows** (`/workflows`) — or invoke `/workflow_design` in t
   "id": "novel-chapter-pipeline",
   "meta": {
     "name": "Novel Chapter Pipeline",
-    "description": "Draft a chapter in an isolated branch, audit continuity against the Git Wiki with a 3-attempt rework budget, pause for author review, and sync canon facts back to the Wiki.",
+    "description": "Draft a chapter in a shared Git worktree, audit continuity against the story bible with a 3-attempt rework budget, pause for author review, sync canon facts, and publish.",
     "tags": ["writing", "novel", "story-bible"]
   },
   "input": [
-    { "key": "chapterNumber", "type": "number" },
+    { "key": "chapterId", "type": "string" },
     { "key": "chapterGoal", "type": "string" }
   ],
   "nodes": [
@@ -73,27 +73,38 @@ Open **Work → Workflows** (`/workflows`) — or invoke `/workflow_design` in t
       "id": "draft_chapter",
       "type": "agent",
       "agentId": "chapter-writer",
-      "prompt": "Read the Git Wiki story bible (characters, timeline, active foreshadowing) and write chapter {{chapterNumber}} into chapters/ch-{{chapterNumber}}.md. Goal: {{chapterGoal}}. If revision notes exist from continuity_audit or author_review, address every point without flattening the voice."
+      "repo": "novel-project-id",
+      "prompt": "Read Input (chapterId, chapterGoal) and the story bible (characters, timeline, active foreshadowing), then write the chapter into drafts/<chapterId>.md. If Input contains a rework field from continuity_audit or author_review, read rework.reason and fix every issue without flattening the voice. Do not run git push.",
+      "output": [
+        { "key": "draftPath", "type": "string" },
+        { "key": "summary", "type": "string" }
+      ]
     },
     {
       "id": "continuity_audit",
       "type": "agent",
       "agentId": "continuity-editor",
-      "prompt": "Audit chapters/ch-{{chapterNumber}}.md against the Git Wiki story bible. Check timeline consistency, character voice/injuries/knowledge boundaries, dropped foreshadowing, and repetitive phrasing. Return strict JSON.",
+      "repo": "novel-project-id",
+      "prompt": "Audit draftPath from Input against the story bible and previous chapters. Check timeline consistency, character voice/injuries/knowledge boundaries, dropped foreshadowing, and repetitive phrasing. Write the report under reports/ and return strict JSON. Do not edit drafts/ or run git push.",
+      "output": [
+        { "key": "passed", "type": "boolean" },
+        { "key": "issues", "type": "string" },
+        { "key": "reason", "type": "string" }
+      ],
       "outputSchema": {
         "type": "object",
-        "required": ["passed", "issues", "revisionNotes"],
+        "required": ["passed", "issues", "reason"],
         "properties": {
           "passed": { "type": "boolean" },
           "issues": { "type": "array", "items": { "type": "string" } },
-          "revisionNotes": { "type": "string" }
+          "reason": { "type": "string" }
         }
       }
     },
     {
       "id": "author_review",
       "type": "human",
-      "question": "Review chapter {{chapterNumber}} (passed continuity check). Approve to sync canon facts into the Story Bible, request another pass, or hold.",
+      "question": "This chapter passed continuity review. Approve to sync canon facts and publish, request another revision pass, or hold.",
       "form": {
         "decision": {
           "type": "enum",
@@ -101,14 +112,25 @@ Open **Work → Workflows** (`/workflows`) — or invoke `/workflow_design` in t
           "options": ["approve", "revise", "hold"],
           "required": true
         },
-        "notes": { "type": "textarea", "label": "Author notes (optional)" }
+        "notes": { "type": "textarea", "label": "Author notes (optional)", "required": false }
       }
     },
     {
       "id": "sync_story_bible",
       "type": "agent",
       "agentId": "story-archivist",
-      "prompt": "Extract new canonical facts, character state changes, timeline entries, and planted/resolved foreshadowing from chapters/ch-{{chapterNumber}}.md and update the Git Wiki using wiki_patch with chapter citations."
+      "repo": "novel-project-id",
+      "prompt": "Extract new canonical facts, character state changes, timeline entries, and planted/resolved foreshadowing from draftPath and update the wiki files with chapter citations. Do not run git push."
+    },
+    {
+      "id": "publish_chapter",
+      "type": "script",
+      "repo": "novel-project-id",
+      "runtime": "bun",
+      "publish": {
+        "message": "feat(novel): publish audited chapter and story bible sync"
+      },
+      "code": "export default async (ctx: Record<string, unknown>) => ({ published: true, chapterId: ctx.chapterId ?? \"\" });"
     },
     { "id": "done", "type": "end", "status": "published" },
     { "id": "held", "type": "end", "status": "held" }
@@ -120,37 +142,38 @@ Open **Work → Workflows** (`/workflows`) — or invoke `/workflow_design` in t
       "from": "continuity_audit",
       "to": "draft_chapter",
       "kind": "rework",
-      "when": { "==": [{ "var": "passed" }, false] },
+      "when": { "==": [{ "var": "continuity_audit.output.passed" }, false] },
       "budget": { "maxAttempts": 3, "onExhausted": "human" }
     },
     {
       "from": "continuity_audit",
       "to": "author_review",
-      "when": { "==": [{ "var": "passed" }, true] }
+      "when": { "==": [{ "var": "continuity_audit.output.passed" }, true] }
     },
     {
       "from": "author_review",
       "to": "draft_chapter",
       "kind": "rework",
-      "when": { "==": [{ "var": "decision" }, "revise"] },
+      "when": { "==": [{ "var": "author_review.output.decision" }, "revise"] },
       "budget": { "maxAttempts": 5, "onExhausted": "human" }
     },
     {
       "from": "author_review",
       "to": "sync_story_bible",
-      "when": { "==": [{ "var": "decision" }, "approve"] }
+      "when": { "==": [{ "var": "author_review.output.decision" }, "approve"] }
     },
     {
       "from": "author_review",
       "to": "held",
-      "when": { "==": [{ "var": "decision" }, "hold"] }
+      "when": { "==": [{ "var": "author_review.output.decision" }, "hold"] }
     },
-    { "from": "sync_story_bible", "to": "done" }
+    { "from": "sync_story_bible", "to": "publish_chapter" },
+    { "from": "publish_chapter", "to": "done" }
   ]
 }
 ```
 
-*(Validated directly against CrewDesk's `@chengchenccc/workflow` `parseWorkflow()` schema — drop it into `/workflows` and swap the three `agentId` names to match your Members.)*
+*(Validated against CrewDesk's `@chengchenccc/workflow` `parseWorkflow()` schema and routing engine — drop it into `/workflows` and swap the three `agentId` values plus `repo` to match your Members and Project.)*
 
 ![CrewDesk Workflow DAG editor showing agent, script, and human gate nodes with conditional branches](../screenshots/workflow-execution.png)
 
@@ -164,7 +187,7 @@ Suppose Chapter 12 passes continuity, yet the climactic dialogue feels too polit
 
 ## Step 5: Real Output from a Live Novel — Adding a Visual Concept Artist Worker
 
-This setup isn't hypothetical. We are actively running it on an open-source hard sci-fi novel, [**The Bubble Constant (《气泡常量》)**](https://github.com/Chengchcc/bubble-constant) (9 of 18 chapters drafted and audited in Git, complete with `STORY_BIBLE.md`, `wiki/characters/`, `wiki/threads/`, and per-chapter review reports).
+This setup isn't hypothetical. We are actively running it on an open-source hard sci-fi novel, [**The Bubble Constant (《气泡常量》)**](https://github.com/Chengchcc/bubble-constant) (10 of 18 chapters drafted and audited in Git, complete with `STORY_BIBLE.md`, `wiki/characters/`, `wiki/threads/`, and per-chapter review reports).
 
 Because CrewDesk isolates every role via its own `SOUL.md` and skill mounts, extending the text pipeline into a **visual production studio** required zero changes to the Showrunner, Chapter Writer, Continuity Editor, or Archivist:
 
@@ -190,4 +213,4 @@ Every image is committed back to the novel's Git repository under `assets/` and 
 - **Separate *canon* from *ideas*.** Only the Archivist writes to `/wiki` *after* your `approve` click. Unapproved brainstorms stay in chat or Requirements so rejected plot twists never pollute future chapters.
 - **Review via `/today` or Lark on your phone.** The whole pipeline runs unattended until `author_review` — you spend your creative energy reading a vetted chapter and steering the story, not watching tokens stream.
 
-If you want to understand the attention-management architecture behind this setup, read [From DeepSeek's SuperAgent Prototype to CrewDesk](../super-agent-attention-firewall/).
+If you want to see how CrewDesk unifies this kind of deterministic Workflow DAG with ad-hoc Showrunner PA steering on one conversation tree (so going off-script at a chapter review gate never loses context), read [Workflow vs. Super Agent: Manual Drive and L3 Autopilot on the Same Conversation Tree](../workflow-vs-super-agent/).

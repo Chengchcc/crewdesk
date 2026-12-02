@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Workflow vs Super Agent 同一会话树上的手动驾驶与 L3 自动驾驶架构图">
+  <defs>
+    <linearGradient id="vsBgZh" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111517" />
+      <stop offset="100%" stop-color="#0d1012" />
+    </linearGradient>
+    <marker id="vzArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
+    </marker>
+    <marker id="vzArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="vzArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
+    .title { font-size: 14.5px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11px; fill: #9ba7a2; }
+    .badge { font-size: 10px; font-weight: 600; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="960" height="520" rx="16" fill="url(#vsBgZh)" stroke="#252c2f" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0086 · 单一父子会话树</text>
+  <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">Workflow 还是 Super Agent？同一棵会话树上的「手动驾驶」与「L3 自动驾驶」</text>
+
+  <!-- Top Shared Host Conversation Node -->
+  <rect x="200" y="84" width="560" height="72" rx="12" fill="#1e1b2d" stroke="#6d5da3" stroke-width="1.5" />
+  <text x="220" y="106" class="mono kicker" fill="#b8a5ed">唯一宿主 PA 会话（hostConversationId）</text>
+  <text x="220" y="127" class="sans title">同一账本 · 同一 Requirement · 同一份 Git Worktree</text>
+  <text x="220" y="145" class="sans sub">Web /chat 父子会话树与飞书话题共享同一条时间线，彻底消灭平行编排系统</text>
+
+  <!-- Branch Lines Down to Left & Right Modes -->
+  <path d="M 330 156 L 330 176 L 234 176 L 234 192" fill="none" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#vzArrowViolet)" />
+  <path d="M 630 156 L 630 176 L 726 176 L 726 192" fill="none" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#vzArrowMint)" />
+
+  <!-- Left Mode: Manual Drive (PA Autonomous Dispatch) -->
+  <rect x="34" y="196" width="388" height="226" rx="13" fill="#171622" stroke="#53467d" stroke-width="1.4" />
+  <text x="52" y="220" class="mono kicker" fill="#b8a5ed">手动驾驶 · SUPER AGENT（前台 PA）</text>
+  <text x="52" y="242" class="sans title">自主派发，应对模糊与意外</text>
+
+  <rect x="52" y="256" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
+  <text x="66" y="275" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">澄清需求、临场变向、处理剧本外突发状况</text>
+  <text x="66" y="291" class="sans sub">前台物理零执行权限，注意力防火墙不破防</text>
+
+  <rect x="52" y="310" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
+  <text x="66" y="329" class="mono" style="font-size:10.5px; fill:#b8a5ed">dispatch(reuse: false | true)</text>
+  <text x="66" y="345" class="sans sub">派发即开嵌套 Worker 子会话 + 宿主进展跳转卡</text>
+
+  <rect x="52" y="364" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
+  <text x="66" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">接管时天然拥有完整上下文</text>
+  <text x="66" y="399" class="sans sub">直接看见前序 Worker 产物与 0-Token 脚本结果</text>
+
+  <!-- Right Mode: L3 Autopilot (Workflow DAG) -->
+  <rect x="538" y="196" width="388" height="226" rx="13" fill="#131c1a" stroke="#396654" stroke-width="1.4" />
+  <text x="556" y="220" class="mono kicker" fill="#b4f1d1">L3 自动驾驶 · WORKFLOW DAG</text>
+  <text x="556" y="242" class="sans title">挂在同一棵树上的确定性剧本</text>
+
+  <rect x="556" y="256" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
+  <text x="570" y="275" class="mono" style="font-size:10.5px; fill:#8ad8f0">workflow_script:&lt;nodeId&gt; · 0 Token</text>
+  <text x="570" y="291" class="sans sub">向宿主账本写入合成 tool_use + tool_result（Phase 1）</text>
+
+  <rect x="556" y="310" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
+  <text x="570" y="329" class="mono" style="font-size:10.5px; fill:#b4f1d1">parentConversationId = hostConversationId</text>
+  <text x="570" y="345" class="sans sub">节点会话嵌套入 /chat · sessionMode 与 reuse 同构</text>
+
+  <rect x="556" y="364" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
+  <text x="570" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">有预算返工 + Cron 连续 3 次失败熔断</text>
+  <text x="570" y="399" class="sans sub">人工审批与 #budget 预算门统一进入 /api/attention</text>
+
+  <!-- Center Gear-Shift Arrows -->
+  <line x1="422" y1="274" x2="532" y2="274" stroke="#b4f1d1" stroke-width="1.8" marker-end="url(#vzArrowMint)" />
+  <rect x="434" y="244" width="92" height="22" rx="11" fill="#162922" stroke="#396654" />
+  <text x="480" y="259" text-anchor="middle" class="mono badge" fill="#b4f1d1">workflow_run</text>
+  <text x="480" y="290" text-anchor="middle" class="sans sub" style="font-size:9.5px">切入自动驾驶</text>
+
+  <line x1="538" y1="354" x2="428" y2="354" stroke="#edc48c" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#vzArrowAmber)" />
+  <rect x="430" y="324" width="100" height="22" rx="11" fill="#2c2318" stroke="#6e5736" />
+  <text x="480" y="339" text-anchor="middle" class="mono badge" fill="#edc48c">handoff_to_pa</text>
+  <text x="480" y="370" text-anchor="middle" class="sans sub" style="font-size:9.5px; fill:#d9ba8c">偏航交回手动接管</text>
+  <text x="480" y="383" text-anchor="middle" class="mono" style="font-size:8.5px; fill:#a69274">Phase 2 · startNodeId</text>
+
+  <!-- Bottom Spine -->
+  <rect x="34" y="440" width="892" height="58" rx="11" fill="#14181b" stroke="#2b3337" stroke-width="1.2" />
+  <text x="52" y="462" class="mono kicker" fill="#b4f1d1">真实演进路径 — 不需要在第一天二选一</text>
+  <text x="52" y="483" class="sans sub" style="fill:#d4ddd8; font-size:11px">
+    <tspan font-weight="700" fill="#f4f7f5">第 1–2 次：</tspan>PA 手动派发摸清路径  →
+    <tspan font-weight="700" fill="#f4f7f5">第 3 次起：</tspan>用 workflow_save 固化成 L3 剧本  →
+    <tspan font-weight="700" fill="#f4f7f5">遇意外：</tspan>同一工作区直接抢回方向盘
+  </text>
+</svg>

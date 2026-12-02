@@ -1,7 +1,7 @@
 ---
 title: "Inside oma: Security, Permissions, Compaction, and How It Compares to pi"
 description: A deep look at CrewDesk's standalone Bun coding agent runtime (oma) — covering its OS sandbox, anti-injection permission classifier, pair-safe compaction pipeline, terminal Mermaid UI, and an honest comparison with Mario Zechner's pi.
-date: 2026-11-30
+date: 2026-11-29
 tags: oma, Coding Agent, Security, Compaction, pi, Bun
 image: screenshots/oma-tui-mermaid.png
 ---

@@ -1,7 +1,7 @@
 ---
 title: 用 CrewDesk 写长篇小说实战：活体 Git Wiki 设定集、二号审校门与可控返工工作流
 description: 为什么单对话让 AI 写小说到第 5 章就会设定崩坏？分享一套可以直接照搬的 CrewDesk 长篇写作实战方案：Git Wiki 设定集、总编 PA + 主笔 + 审校分工、带返工预算的章节工作流 DAG，以及 Rewind/Replay 剧情分叉对比。
-date: 2026-12-01
+date: 2026-11-30
 tags: 实战案例, 小说创作, Workflow DAG, Git Wiki, CrewDesk
 image: screenshots/novel-studio-pipeline-zh.svg
 ---
@@ -61,11 +61,11 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
   "id": "novel-chapter-pipeline",
   "meta": {
     "name": "Novel Chapter Pipeline",
-    "description": "在隔离分支起草章节，对照 Git Wiki 做最多 3 次返工的独立设定审校，停在作者终审门，通过后自动回写设定集。",
+    "description": "在共享 Git worktree 中起草章节，对照设定集做最多 3 次返工的独立审校，停在作者终审门，批准后自动回写设定集并推送主分支。",
     "tags": ["writing", "novel", "story-bible"]
   },
   "input": [
-    { "key": "chapterNumber", "type": "number" },
+    { "key": "chapterId", "type": "string" },
     { "key": "chapterGoal", "type": "string" }
   ],
   "nodes": [
@@ -74,27 +74,38 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
       "id": "draft_chapter",
       "type": "agent",
       "agentId": "chapter-writer",
-      "prompt": "Read the Git Wiki story bible (characters, timeline, active foreshadowing) and write chapter {{chapterNumber}} into chapters/ch-{{chapterNumber}}.md. Goal: {{chapterGoal}}. If revision notes exist from continuity_audit or author_review, address every point without flattening the voice."
+      "repo": "novel-project-id",
+      "prompt": "Read Input (chapterId, chapterGoal) and the story bible (characters, timeline, active foreshadowing), then write the chapter into drafts/<chapterId>.md. If Input contains a rework field from continuity_audit or author_review, read rework.reason and fix every issue without flattening the voice. Do not run git push.",
+      "output": [
+        { "key": "draftPath", "type": "string" },
+        { "key": "summary", "type": "string" }
+      ]
     },
     {
       "id": "continuity_audit",
       "type": "agent",
       "agentId": "continuity-editor",
-      "prompt": "Audit chapters/ch-{{chapterNumber}}.md against the Git Wiki story bible. Check timeline consistency, character voice/injuries/knowledge boundaries, dropped foreshadowing, and repetitive phrasing. Return strict JSON.",
+      "repo": "novel-project-id",
+      "prompt": "Audit draftPath from Input against the story bible and previous chapters. Check timeline consistency, character voice/injuries/knowledge boundaries, dropped foreshadowing, and repetitive phrasing. Write the report under reports/ and return strict JSON. Do not edit drafts/ or run git push.",
+      "output": [
+        { "key": "passed", "type": "boolean" },
+        { "key": "issues", "type": "string" },
+        { "key": "reason", "type": "string" }
+      ],
       "outputSchema": {
         "type": "object",
-        "required": ["passed", "issues", "revisionNotes"],
+        "required": ["passed", "issues", "reason"],
         "properties": {
           "passed": { "type": "boolean" },
           "issues": { "type": "array", "items": { "type": "string" } },
-          "revisionNotes": { "type": "string" }
+          "reason": { "type": "string" }
         }
       }
     },
     {
       "id": "author_review",
       "type": "human",
-      "question": "第 {{chapterNumber}} 章已通过设定审校。请决定：批准并同步设定集、带批注打回修改，或先搁置。",
+      "question": "本章已通过设定审校。请查阅草稿与审校报告后拍板：approve（批准并回写设定集）、revise（带批注打回修改）或 hold（暂存搁置）。",
       "form": {
         "decision": {
           "type": "enum",
@@ -102,14 +113,25 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
           "options": ["approve", "revise", "hold"],
           "required": true
         },
-        "notes": { "type": "textarea", "label": "作者修改意见（选填）" }
+        "notes": { "type": "textarea", "label": "作者修改意见（选填）", "required": false }
       }
     },
     {
       "id": "sync_story_bible",
       "type": "agent",
       "agentId": "story-archivist",
-      "prompt": "Extract new canonical facts, character state changes, timeline entries, and planted/resolved foreshadowing from chapters/ch-{{chapterNumber}}.md and update the Git Wiki using wiki_patch with chapter citations."
+      "repo": "novel-project-id",
+      "prompt": "Extract new canonical facts, character state changes, timeline entries, and planted/resolved foreshadowing from draftPath and update the wiki files with chapter citations. Do not run git push."
+    },
+    {
+      "id": "publish_chapter",
+      "type": "script",
+      "repo": "novel-project-id",
+      "runtime": "bun",
+      "publish": {
+        "message": "feat(novel): publish audited chapter and story bible sync"
+      },
+      "code": "export default async (ctx: Record<string, unknown>) => ({ published: true, chapterId: ctx.chapterId ?? \"\" });"
     },
     { "id": "done", "type": "end", "status": "published" },
     { "id": "held", "type": "end", "status": "held" }
@@ -121,37 +143,38 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
       "from": "continuity_audit",
       "to": "draft_chapter",
       "kind": "rework",
-      "when": { "==": [{ "var": "passed" }, false] },
+      "when": { "==": [{ "var": "continuity_audit.output.passed" }, false] },
       "budget": { "maxAttempts": 3, "onExhausted": "human" }
     },
     {
       "from": "continuity_audit",
       "to": "author_review",
-      "when": { "==": [{ "var": "passed" }, true] }
+      "when": { "==": [{ "var": "continuity_audit.output.passed" }, true] }
     },
     {
       "from": "author_review",
       "to": "draft_chapter",
       "kind": "rework",
-      "when": { "==": [{ "var": "decision" }, "revise"] },
+      "when": { "==": [{ "var": "author_review.output.decision" }, "revise"] },
       "budget": { "maxAttempts": 5, "onExhausted": "human" }
     },
     {
       "from": "author_review",
       "to": "sync_story_bible",
-      "when": { "==": [{ "var": "decision" }, "approve"] }
+      "when": { "==": [{ "var": "author_review.output.decision" }, "approve"] }
     },
     {
       "from": "author_review",
       "to": "held",
-      "when": { "==": [{ "var": "decision" }, "hold"] }
+      "when": { "==": [{ "var": "author_review.output.decision" }, "hold"] }
     },
-    { "from": "sync_story_bible", "to": "done" }
+    { "from": "sync_story_bible", "to": "publish_chapter" },
+    { "from": "publish_chapter", "to": "done" }
   ]
 }
 ```
 
-*(上面这份 JSON 已经过 `@chengchenccc/workflow` 的 `parseWorkflow()` 实测校验，直接粘贴进 `/workflows`，把三个 `agentId` 换成你在 Members 里建好的成员 ID 就能跑。)*
+*(上面这份 JSON 已经过 `@chengchenccc/workflow` 的 `parseWorkflow()` 与路由引擎实测校验，直接粘贴进 `/workflows`，把三个 `agentId` 和 `repo` 换成你在 Members / Projects 里建好的 ID 就能跑。)*
 
 ![CrewDesk Workflow DAG 编辑器：Agent、Script 与人类审批门节点及条件分支](../screenshots/workflow-execution.png)
 
@@ -165,7 +188,7 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
 
 ## 第五步：真实实产案例（《气泡常量》）——加一位「美术设定」Worker
 
-上面这套架构不是纸上谈兵。我们正在用它真实连载一部开源硬科幻长篇 [**《气泡常量》（The Bubble Constant）**](https://github.com/Chengchcc/bubble-constant)（目前已走完 9 / 18 章的起草、审校与 Wiki 闸门回写，仓库里完整保留了 `STORY_BIBLE.md`、`wiki/` 伏笔状态机与逐章审稿报告）。
+上面这套架构不是纸上谈兵。我们正在用它真实连载一部开源硬科幻长篇 [**《气泡常量》（The Bubble Constant）**](https://github.com/Chengchcc/bubble-constant)（目前已走完 10 / 18 章的起草、审校与 Wiki 闸门回写，仓库里完整保留了 `STORY_BIBLE.md`、`wiki/` 伏笔状态机与逐章审稿报告）。
 
 因为 CrewDesk 用独立 `SOUL.md` 和 Skill 挂载隔离每个 Worker，把纯文字编辑部升级成**图文并行的视觉设定流水线**时，完全不需要改动总编、主笔、审校或档案员：
 
@@ -191,4 +214,4 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
 - **把「既成正史」和「脑洞草稿」彻底分开。** 只允许档案员在你点下 `approve` 之后改写 `/wiki`。没定案的脑洞留在对话或 Requirement 里，绝不让废弃支线污染后面章节的上下文。
 - **把注意力留给终审，不要盯过程。** 跑起来之后你完全可以关掉页面去忙别的事，等 `/today` 或飞书提醒你“第 N 章已过设定审校，待终审”，再坐下来安心读稿、定方向。
 
-如果想进一步了解这套分工背后「注意力防火墙」与单机架构是怎么设计的，可以回看上一篇：[从 DeepSeek SuperAgent 原型出发：聊聊 CrewDesk 的「注意力管理」与系统架构](../super-agent-attention-firewall/)。
+如果想进一步了解 CrewDesk 如何按 ADR 0086 把「确定性章节工作流」与「前台总编 PA 临场变向」统一在同一棵会话树上（审批门前临时想改前章伏笔也不丢现场），可以继续看：[Workflow 还是 Super Agent？同一棵会话树上的「手动驾驶」与「L3 自动驾驶」](../workflow-vs-super-agent/)。

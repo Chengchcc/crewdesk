@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="Workflow vs Super Agent Unified Conversation Tree Diagram">
+  <defs>
+    <linearGradient id="vsBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111517" />
+      <stop offset="100%" stop-color="#0d1012" />
+    </linearGradient>
+    <marker id="vArrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b4f1d1" />
+    </marker>
+    <marker id="vArrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#b8a5ed" />
+    </marker>
+    <marker id="vArrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#edc48c" />
+    </marker>
+    <marker id="vArrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8ad8f0" />
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.13em; }
+    .title { font-size: 14.5px; font-weight: 700; fill: #f5f8f6; }
+    .sub { font-size: 11px; fill: #9ba7a2; }
+    .badge { font-size: 10px; font-weight: 600; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="960" height="520" rx="16" fill="url(#vsBg)" stroke="#252c2f" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · ADR 0086 · SINGLE CONVERSATION TREE</text>
+  <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">Workflow vs. Super Agent: Manual Drive &amp; L3 Autopilot on One Spine</text>
+
+  <!-- Top Shared Host Conversation Node -->
+  <rect x="200" y="84" width="560" height="72" rx="12" fill="#1e1b2d" stroke="#6d5da3" stroke-width="1.5" />
+  <text x="220" y="106" class="mono kicker" fill="#b8a5ed">ONE HOST PA CONVERSATION (hostConversationId)</text>
+  <text x="220" y="127" class="sans title">Unified Ledger · Shared Requirement · One Git Worktree</text>
+  <text x="220" y="145" class="sans sub">Web /chat tree + Lark thread project the exact same timeline — zero parallel orchestration planes</text>
+
+  <!-- Branch Lines Down to Left & Right Modes -->
+  <path d="M 330 156 L 330 176 L 234 176 L 234 192" fill="none" stroke="#b8a5ed" stroke-width="1.6" marker-end="url(#vArrowViolet)" />
+  <path d="M 630 156 L 630 176 L 726 176 L 726 192" fill="none" stroke="#b4f1d1" stroke-width="1.6" marker-end="url(#vArrowMint)" />
+
+  <!-- Left Mode: Manual Drive (PA Autonomous Dispatch) -->
+  <rect x="34" y="196" width="388" height="226" rx="13" fill="#171622" stroke="#53467d" stroke-width="1.4" />
+  <text x="52" y="220" class="mono kicker" fill="#b8a5ed">MANUAL DRIVE · SUPER AGENT (PA)</text>
+  <text x="52" y="242" class="sans title">Autonomous Dispatch for Ambiguity</text>
+
+  <rect x="52" y="256" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
+  <text x="66" y="275" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">Clarify intent &amp; handle off-script surprises</text>
+  <text x="66" y="291" class="sans sub">PA holds zero bash/write tools — attention firewall intact</text>
+
+  <rect x="52" y="310" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
+  <text x="66" y="329" class="mono" style="font-size:10.5px; fill:#b8a5ed">dispatch(reuse: false | true)</text>
+  <text x="66" y="345" class="sans sub">Spawns nested worker child sessions + dispatchTo card</text>
+
+  <rect x="52" y="364" width="352" height="44" rx="8" fill="#12131a" stroke="#36324d" />
+  <text x="66" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">Reads full history on takeover</text>
+  <text x="66" y="399" class="sans sub">Sees prior worker diffs &amp; 0-token script outputs natively</text>
+
+  <!-- Right Mode: L3 Autopilot (Workflow DAG) -->
+  <rect x="538" y="196" width="388" height="226" rx="13" fill="#131c1a" stroke="#396654" stroke-width="1.4" />
+  <text x="556" y="220" class="mono kicker" fill="#b4f1d1">L3 AUTOPILOT · WORKFLOW DAG</text>
+  <text x="556" y="242" class="sans title">Deterministic SOP on the Same Tree</text>
+
+  <rect x="556" y="256" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
+  <text x="570" y="275" class="mono" style="font-size:10.5px; fill:#8ad8f0">workflow_script:&lt;nodeId&gt;  ·  0 LLM tokens</text>
+  <text x="570" y="291" class="sans sub">Synthetic tool_use + tool_result in host ledger (Phase 1)</text>
+
+  <rect x="556" y="310" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
+  <text x="570" y="329" class="mono" style="font-size:10.5px; fill:#b4f1d1">parentConversationId = hostConversationId</text>
+  <text x="570" y="345" class="sans sub">Worker rooms nest in /chat · sessionMode matches reuse</text>
+
+  <rect x="556" y="364" width="352" height="44" rx="8" fill="#101615" stroke="#2c4a3f" />
+  <text x="570" y="383" class="sans" style="font-size:11.5px; font-weight:600; fill:#e8ebf0">Budgeted rework + cron 3-fail circuit breaker</text>
+  <text x="570" y="399" class="sans sub">Human &amp; #budget gates land in unified /api/attention</text>
+
+  <!-- Center Gear-Shift Arrows -->
+  <!-- Top arrow: Manual -> Autopilot -->
+  <line x1="422" y1="274" x2="532" y2="274" stroke="#b4f1d1" stroke-width="1.8" marker-end="url(#vArrowMint)" />
+  <rect x="434" y="244" width="92" height="22" rx="11" fill="#162922" stroke="#396654" />
+  <text x="480" y="259" text-anchor="middle" class="mono badge" fill="#b4f1d1">workflow_run</text>
+  <text x="480" y="290" text-anchor="middle" class="sans sub" style="font-size:9.5px">engage autopilot</text>
+
+  <!-- Bottom arrow: Autopilot -> Manual (Phase 2) -->
+  <line x1="538" y1="354" x2="428" y2="354" stroke="#edc48c" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#vArrowAmber)" />
+  <rect x="430" y="324" width="100" height="22" rx="11" fill="#2c2318" stroke="#6e5736" />
+  <text x="480" y="339" text-anchor="middle" class="mono badge" fill="#edc48c">handoff_to_pa</text>
+  <text x="480" y="370" text-anchor="middle" class="sans sub" style="font-size:9.5px; fill:#d9ba8c">off-script takeover</text>
+  <text x="480" y="383" text-anchor="middle" class="mono" style="font-size:8.5px; fill:#a69274">Phase 2 · startNodeId</text>
+
+  <!-- Bottom Spine: Why Single Tree Wins -->
+  <rect x="34" y="440" width="892" height="58" rx="11" fill="#14181b" stroke="#2b3337" stroke-width="1.2" />
+  <text x="52" y="462" class="mono kicker" fill="#b4f1d1">EVOLUTION PATH — NEVER CHOOSE ONCE UP FRONT</text>
+  <text x="52" y="483" class="sans sub" style="fill:#d4ddd8; font-size:11px">
+    <tspan font-weight="700" fill="#f4f7f5">Run 1–2:</tspan> Explore via PA manual dispatch  →
+    <tspan font-weight="700" fill="#f4f7f5">Run 3+:</tspan> Compile proven SOP via workflow_save  →
+    <tspan font-weight="700" fill="#f4f7f5">Surprise:</tspan> Grab the wheel on the exact same worktree
+  </text>
+</svg>

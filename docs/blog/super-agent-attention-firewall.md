@@ -1,7 +1,7 @@
 ---
 title: From DeepSeek's SuperAgent Prototype to CrewDesk: Designing an Attention Firewall for Coding Agents
 description: DeepSeek's open-source SuperAgent prototype nailed the real bottleneck of multi-agent development — human attention. Here is how CrewDesk turns that idea into a concrete architecture where the front desk has zero bash or file-write tools.
-date: 2026-12-02
+date: 2026-12-01
 tags: Architecture, Super Agent, DeepSeek, Attention Management, CrewDesk
 image: screenshots/social-preview.png
 ---
@@ -52,9 +52,9 @@ Workers can only push to `agent/<runId>` branches (pushing `main` or `master` is
 
 ![CrewDesk chat console showing an inline HTML delivery-gate report and verified second-agent sign-off](../screenshots/chat.png)
 
-### 5. `Propose ≠ Save` + Eval Regression Gate
+### 5. Tiered Governance (`Propose ≠ Save`) + Eval Regression Gate
 
-You can operate the entire CrewDesk control plane through chat — editing team rosters, project bindings, workflow DAGs, or Auto-Tune patches via 11 role-scoped Skills backed by per-Run Product MCP servers. Every mutation returns a field-by-field **Proposal Card** (and agent changes run through an Eval Regression Gate) rather than silently overwriting live config.
+You can operate the entire CrewDesk control plane through chat — editing team rosters, project bindings, workflow DAGs, or Auto-Tune patches via 11 role-scoped Skills backed by per-Run Product MCP servers. Every high-risk mutation (agent rosters, project configs, workflow `script` nodes or `cron` triggers) returns a field-by-field **Proposal Card** (and agent changes run through an Eval Regression Gate) rather than silently overwriting live config, while pure declarative workflow SOPs commit straight into `<dataDir>/workflows/` Git history with one-click revert.
 
 ### 6. Quiet Handoffs & Zero-Log AI Health Brief
 
@@ -81,4 +81,4 @@ curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/i
 oma gateway up
 ```
 
-Open `http://127.0.0.1:3001/login` with the password printed by `oma gateway up`. Next up, if you want to inspect the standalone coding runtime powering the workers — including its OS sandboxing, permission classifier, compaction pipeline, and how it compares to `pi` — read [Inside oma: Security, Compaction, and How It Compares to pi](../oma-coding-agent-runtime/).
+Open `http://127.0.0.1:3001/login` with the password printed by `oma gateway up`. Next up, read [Workflow vs. Super Agent](../workflow-vs-super-agent/) to see how deterministic Workflow DAGs ride the exact same PA conversation tree as L3 autopilot (ADR 0086), or inspect the standalone coding runtime powering the workers in [Inside oma: Security, Compaction, and How It Compares to pi](../oma-coding-agent-runtime/).

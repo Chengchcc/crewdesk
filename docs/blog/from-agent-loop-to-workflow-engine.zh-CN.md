@@ -1,7 +1,7 @@
 ---
 title: 从 Agent Loop 到 Loop Engineering：为什么 CrewDesk 把循环拆成「无环工作流 + 预算返工」
 description: 内层 Agent Loop 擅长探索，Loop Engineering 指明了「设计提示词之外的外层控制系统」；但 CrewDesk 在亲手建过又删掉独立 Loop 子系统（ADR 0025）后，最终选择用「无环声明式 DAG + 显式预算返工 + 共享 Worktree + 统一人工门」承接一切团队级循环。
-date: 2026-12-02
+date: 2026-12-01
 tags: Workflow 引擎, Loop Engineering, Agent Loop, 架构设计, CrewDesk
 image: screenshots/workflow-loop-architecture-zh.svg
 ---
@@ -206,21 +206,22 @@ CrewDesk 没有给工作流 DSL 放开任意成环，也没有另起炉灶维护
 - 验收没过，第二轮带着具体 `failureReason` 自动返工；两轮还过不了，流程稳稳停在 `fix_failure#budget`，早上打开 `/today` 或飞书就能决定是否追加额度；
 - 万一连续三晚因为外部环境故障全军覆没，熔断器自动拉闸并给房间发告警，不再整周空转烧钱。
 
-## 六、什么时候该用哪一层？
+## 六、什么时候该用哪一层？（同一棵会话树上的三档控制）
 
-工作流不是银弹，把所有事都塞进 DAG 反而会把自己绑死。CrewDesk 刻意只保留**三个层级**，让你只在需要确定性和复用性的时候才付结构的成本：
+工作流不是银弹，把所有事都塞进 DAG 反而会把自己绑死。CrewDesk 保留**三个控制层级**——并且按 [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md)，上面两层已经不再是割裂的两套系统：**PA 自主 `dispatch`（手动驾驶）与 Workflow DAG（L3 自动驾驶）运行在同一棵宿主会话树和同一份共享 Worktree 上。**
 
 | 场景 | 该用 CrewDesk 哪一层 | 原因 |
 |---|---|---|
 | **一次性写代码 / 排查 Bug** | **内层 Agent Loop**（`oma` CLI / TUI） | 高频交互探索，你本人就在现场掌舵。 |
-| **目标还不清晰的多人协作** | **前台 PA + `dispatch`** | 临时拆解与调研；PA 帮你挡住中间噪音，按需分派 Worker。 |
-| **沉淀下来的团队 SOP / 定时闭环** | **声明式 Workflow 引擎** | 需要返工预算、独立验收门、崩溃续跑、连续失败熔断、Git 版本回滚和人类审批。 |
+| **目标还不清晰的多人协作** | **手动驾驶：前台 PA + `dispatch`** | 临时拆解与调研；PA 帮你挡住中间噪音，按需分派 Worker。 |
+| **沉淀下来的团队 SOP / 定时闭环** | **L3 自动驾驶：声明式 Workflow 引擎** | 挂在同一宿主 PA 会话树上，带返工预算、0-Token 合成脚本工具调用、独立验收门、崩溃续跑与连败 3 次熔断。 |
 
 Loop Engineering 给行业点破了一个方向：别再靠手写提示词硬扛，去设计驱动 Agent 持续运转的控制系统。CrewDesk 在此基础上再往前走了一步：**想让外层循环真正可靠、可审计、不失控，最好的办法反而是把任意成环逐出图拓扑——让内层 Loop 留在节点里探索，让外层流转变成「无环 DAG + 显式预算返工 + 统一账本与收件箱」。**
 
 ---
 
 **延伸阅读：**
+- [Workflow 还是 Super Agent？同一棵会话树上的「手动驾驶」与「L3 自动驾驶」](../workflow-vs-super-agent/) —— ADR 0086 如何把 PA 派发与工作流彻底合一
 - [从 DeepSeek SuperAgent 原型出发：聊聊 CrewDesk 的「注意力管理」与系统架构](../super-agent-attention-firewall/) —— 前台 PA 如何与声明式 Workflow SOP 分工互补
 - [聊聊 `oma`：CrewDesk 背后的独立 Coding Agent 运行时](../oma-coding-agent-runtime/) —— 每个 `agent` 节点内部跑的那层 Agent Loop 是怎么设计的
 - [用 CrewDesk 写长篇小说实战](../writing-a-novel-with-crewdesk/) —— 带 3 次返工预算、活体 Git Wiki 与「美术设定」Worker 的真实生产工作流

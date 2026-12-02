@@ -1,7 +1,7 @@
 ---
 title: 从 DeepSeek SuperAgent 原型出发：聊聊 CrewDesk 的「注意力管理」与系统架构
 description: DeepSeek 开源的 SuperAgent 原型戳中了多 Agent 开发最真实的瓶颈——人的注意力。这篇聊聊我们如何把这个思路做成每天能用的系统：代码级权限隔离、六层注意力防线与单机架构设计。
-date: 2026-12-02
+date: 2026-12-01
 tags: 架构设计, Super Agent, DeepSeek, 注意力管理, CrewDesk
 image: screenshots/social-preview.png
 ---
@@ -54,9 +54,9 @@ Worker 的 `project_push` 在代码层被锁死只能推 `agent/<runId>` 分支�
 
 ![CrewDesk 对话控制台：内嵌 HTML 交付门禁报告与二号成员核验状态](../screenshots/chat.png)
 
-### 5. 「提议 ≠ 保存」与 Eval 回归门禁
+### 5. 分级治理（「提议 ≠ 保存」）与 Eval 回归门禁
 
-在 CrewDesk 里，连团队配置、项目绑定、工作流 DAG 和自动调优补丁都可以直接通过对话操作（11 个按角色分流的 Skill + 单次 Run 级临时令牌的 Product MCP）。但任何修改都不会静默落库，一律先返回逐字段可对比的 **Proposal 卡片**（成员变更还会过 Eval 回归门禁），由你点 Save 才生效。
+在 CrewDesk 里，连团队配置、项目绑定、工作流 DAG 和自动调优补丁都可以直接通过对话操作（11 个按角色分流的 Skill + 单次 Run 级临时令牌的 Product MCP）。所有高风险变更（成员与项目配置、含 `script` 代码或 `cron` 定时触发器的工作流）都不会静默落库，一律先返回逐字段可对比的 **Proposal 卡片**（成员变更还会过 Eval 回归门禁），由你点 Save 才生效；而纯声明式 SOP 则在 `<dataDir>/workflows/` Git 历史留痕下直接落盘、随时一键回滚。
 
 ### 6. 安静交接（Quiet Handoffs）与零日志 AI 健康摘要
 
@@ -83,4 +83,4 @@ curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/i
 oma gateway up
 ```
 
-启动后打开 `http://127.0.0.1:3001/login`，用终端打印的密码登录即可。如果你想继续了解后台干活的独立 Coding Agent 运行时——包括它的 OS 沙箱、反注入权限分类器、两级上下文压缩，以及和 `pi` 相比的异同——可以接着读下一篇：[拆解 oma：安全沙箱、权限分类、上下文压缩，以及和 pi 相比怎么样](../oma-coding-agent-runtime/)。
+启动后打开 `http://127.0.0.1:3001/login`，用终端打印的密码登录即可。接下来可以继续看 [Workflow 还是 Super Agent？同一棵会话树上的「手动驾驶」与「L3 自动驾驶」](../workflow-vs-super-agent/)（拆解 ADR 0086 如何把确定性工作流直接装进 PA 的同一棵会话树），或者深入后台干活的独立 Coding Agent 运行时：[拆解 oma：安全沙箱、权限分类、上下文压缩，以及和 pi 相比怎么样](../oma-coding-agent-runtime/)。

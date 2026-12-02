@@ -1,7 +1,7 @@
 ---
 title: "From Agent Loops to Loop Engineering: Why CrewDesk Replaced Ad-Hoc Loops with an Acyclic Workflow Engine"
 description: Inner agent loops excel at exploration, and Loop Engineering proved the leverage is designing the outer system that prompts agents. Here is why CrewDesk deleted its standalone Loop subsystem (ADR 0025) and compiled Loop Engineering into an acyclic Workflow DAG with budgeted rework attempts, parallel waves, and unified human gates.
-date: 2026-12-02
+date: 2026-12-01
 tags: Workflow Engine, Loop Engineering, Agent Loop, Architecture, CrewDesk
 image: screenshots/workflow-loop-architecture.svg
 ---
@@ -208,21 +208,22 @@ Notice what happens at 3:00 AM without you writing a single line of bash glue:
 - If `verify_fix` rejects the patch, `fix_failure` gets attempt 2 with the exact `failureReason` injected; if attempt 2 still fails, execution parks on `fix_failure#budget` in your morning `/today` inbox (or Lark/Feishu).
 - If the cron fails 3 nights in a row, the circuit breaker trips automatically and alerts your room instead of silently burning credits all week.
 
-## 6. Choosing the Right Level of Control
+## 6. Choosing the Right Level of Control (on One Conversation Tree)
 
-A workflow engine is not a hammer for every nail. CrewDesk deliberately keeps **three tiers** so you only pay for structure where repeatability matters:
+A workflow engine is not a hammer for every nail. CrewDesk keeps **three levels of control** — and per [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md), the top two are no longer separate silos: **PA autonomous `dispatch` (manual drive) and Workflow DAGs (L3 autopilot) execute on the exact same host conversation tree and shared Git worktree.**
 
 | Situation | Right CrewDesk Layer | Why |
 |---|---|---|
 | **One-off coding or debugging** | **Inner Agent Loop** (`oma` CLI / TUI) | Fast interactive exploration; you are right there steering. |
-| **Ambiguous, one-off multi-step task** | **Front-Desk PA + `dispatch`** | Non-deterministic decomposition; PA protects your attention and dispatches workers ad hoc. |
-| **Repeatable SOP or scheduled loop** | **Declarative Workflow Engine** | Needs attempt budgets, maker/checker gates, crash-safe resume, circuit breakers, Git history, and human sign-off. |
+| **Ambiguous, one-off multi-step task** | **Manual Drive: Front-Desk PA + `dispatch`** | Non-deterministic decomposition; PA protects your attention and dispatches workers ad hoc. |
+| **Repeatable SOP or scheduled loop** | **L3 Autopilot: Declarative Workflow Engine** | Rides the same host PA conversation tree with attempt budgets, 0-token synthetic script tool calls, maker/checker gates, crash-safe resume, and 3-fail circuit breakers. |
 
 Loop Engineering taught the industry to stop treating prompts as the unit of leverage and start engineering the control loop around them. CrewDesk's bet is one step further: **the cleanest way to engineer reliable outer loops is to banish arbitrary cycles from the graph, put hard budgets on every rework edge, and anchor every attempt in the same Git + SQLite ledger your team already uses.**
 
 ---
 
 **Further reading:**
+- [Workflow vs. Super Agent: Manual Drive and L3 Autopilot on the Same Conversation Tree](../workflow-vs-super-agent/) — how ADR 0086 unifies PA `dispatch` and Workflow DAGs onto one spine
 - [From DeepSeek's SuperAgent Prototype to CrewDesk](../super-agent-attention-firewall/) — how the Front-Desk PA attention firewall complements Workflow SOPs
 - [Inside `oma`: Our Standalone Coding Agent Runtime](../oma-coding-agent-runtime/) — the inner agent loop running inside every `agent` node
 - [Writing a Long-Form Novel with CrewDesk](../writing-a-novel-with-crewdesk/) — a live production workflow with budgeted rework, Git Wiki, and a Visual Concept Artist worker

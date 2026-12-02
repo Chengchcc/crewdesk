@@ -1,7 +1,7 @@
 ---
 title: 拆解 oma：安全沙箱、权限分类、上下文压缩，以及和 pi 相比怎么样
 description: 深入 CrewDesk 背后的独立 Coding Agent 运行时 oma（基于 Bun）：三层安全与反注入权限分类器、两级上下文裁剪与结构化压缩、终端 Mermaid 渲染，以及与 Mario Zechner 的 pi 的坦诚对比。
-date: 2026-11-30
+date: 2026-11-29
 tags: oma, Coding Agent, 安全沙箱, 上下文压缩, pi, Bun
 image: screenshots/oma-tui-mermaid.png
 ---
