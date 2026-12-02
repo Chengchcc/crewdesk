@@ -282,7 +282,7 @@ export function frameBrief(input: {
   } else if (brief.deliverable === "change") {
     lines.push(
       "<delivery>",
-      "项目文件改动（代码、文档、章节等）直接落在项目工作副本中，验证结果后用 project_push 提交并推送到 agent/<runId> 分支，并在最终回答里写明新增/修改的相对路径；仅对独立评审单或临时报告使用 artifact_upload。",
+      "项目文件改动（代码、文档、章节等）直接落在项目工作副本中，验证结果后用 project_push 提交并推送到 agent/<runId> 分支，并在最终回答里写明新增/修改的相对路径；禁止把已提交进仓库的文件再用 artifact_upload 重复上传（artifact_upload 仅用于不入仓库的独立评审单或临时报告）。",
       "</delivery>",
     );
   } else if (brief.deliverable === "state-change") {

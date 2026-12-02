@@ -287,7 +287,7 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
   {
     name: "todo_write",
     description:
-      "Replace this run's task list (durable, shown in the product UI). Pass the full desired list as items: [{id: string, text: string, status: pending | in_progress | done}]. The product injects your current list as Current Tasks in the system prompt.",
+      "Replace this run's task list (durable, shown in the product UI). Pass the full desired list as items: [{id: string, text: string, status: pending | in_progress | done}]. The product injects your current list as Current Tasks in each turn's context.",
     inputSchema: {
       type: "object",
       properties: {
@@ -359,6 +359,11 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
         },
         instruction: { type: "string", description: "The task, in the requester's words" },
         note: { type: "string", description: "Optional routing background, at most ~30 words" },
+        freshContext: {
+          type: "boolean",
+          description:
+            "Start a fresh worker room/session instead of reusing the prior child room history. Set true when beginning a new chapter, new phase, or independent milestone whose durable state already lives in the repo or wiki, so the worker starts lean without replaying old task logs.",
+        },
       },
       required: ["instruction", "verb", "deliverable"],
     },

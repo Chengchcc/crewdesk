@@ -45,6 +45,15 @@ export type ContextSummarizer = (
 export interface ContextBudget extends CompactionBudget {
   /** Compaction triggers when estimated tokens exceed limit * triggerRatio. */
   readonly triggerRatio: number;
+  /** Optional soft trigger ceiling (tokens) below `limit * triggerRatio` for
+   *  ultra-long-window models (e.g. 1M context capped at 180k) so sessions do
+   *  not bloat per-turn input costs before hitting the hard window limit. */
+  readonly softTriggerTokens?: number;
+  /** Optional post-compaction target ceiling (tokens) creating hysteresis
+   *  between trigger and cut point (e.g. trigger at 180k, compact down to ~63k)
+   *  so subsequent turns enjoy uninterrupted KV-cache hits instead of
+   *  re-compacting every turn. */
+  readonly retainTokens?: number;
 }
 
 export interface OmaSessionOptions {

@@ -95,6 +95,10 @@ export interface ProjectSettings {
    *  trigger keys off (env OMA_COMPACT_RESERVE_TOKENS). Absent = the derived
    *  default: 16384 or 15% of the window, whichever the window can spare. */
   compactReserveTokens?: number;
+  /** Soft compaction ceiling in tokens (env OMA_COMPACT_MAX_TOKENS). On
+   *  >220k-window models defaults to 180k (retaining ~35% for KV-cache
+   *  hysteresis); set 0 to disable the soft ceiling. */
+  compactMaxContextTokens?: number;
   /** Read-side tool-result pruning: old tool output outside the protect
    *  window is replaced by a short summary before each model call (a lighter
    *  touch than compaction). Absent = pruning OFF — the loop only prunes when
@@ -196,6 +200,14 @@ function parseSettingsFile(path: string, trusted: boolean): ProjectSettings {
       parsed.compactReserveTokens > 0
     ) {
       result.compactReserveTokens = parsed.compactReserveTokens;
+    }
+    if (
+      "compactMaxContextTokens" in parsed &&
+      typeof parsed.compactMaxContextTokens === "number" &&
+      Number.isFinite(parsed.compactMaxContextTokens) &&
+      parsed.compactMaxContextTokens >= 0
+    ) {
+      result.compactMaxContextTokens = parsed.compactMaxContextTokens;
     }
     if ("mcpTimeoutMs" in parsed && typeof parsed.mcpTimeoutMs === "number") {
       result.mcpTimeoutMs = parsed.mcpTimeoutMs;
@@ -500,6 +512,9 @@ export interface RuntimeKnobs {
   /** Tokens held back for the next model call: the compaction trigger reserve
    *  (see context-estimate.ts). Undefined = derive it from the window. */
   compactReserveTokens?: number;
+  /** Soft compaction ceiling in tokens (env OMA_COMPACT_MAX_TOKENS).
+   *  0 disables the default soft cap on >220k-window models. */
+  compactMaxContextTokens?: number;
   mcpTimeoutMs?: number;
   askTimeoutMs?: number;
   maxToolTimeoutMs?: number;
@@ -560,6 +575,13 @@ export function resolveRuntimeKnobs(
   const compactReserveTokens =
     s.compactReserveTokens ?? envPositive(env, "OMA_COMPACT_RESERVE_TOKENS");
   if (compactReserveTokens !== undefined) knobs.compactReserveTokens = compactReserveTokens;
+  const envCompactMax = envNumber(env, "OMA_COMPACT_MAX_TOKENS");
+  const compactMaxContextTokens =
+    s.compactMaxContextTokens ??
+    (envCompactMax !== undefined && envCompactMax >= 0 ? envCompactMax : undefined);
+  if (compactMaxContextTokens !== undefined) {
+    knobs.compactMaxContextTokens = compactMaxContextTokens;
+  }
   const mcpTimeoutMs = s.mcpTimeoutMs ?? envNumber(env, "OMA_MCP_TIMEOUT_MS");
   if (mcpTimeoutMs !== undefined) knobs.mcpTimeoutMs = mcpTimeoutMs;
   const maxToolTimeoutMs = s.maxToolTimeoutMs ?? envNumber(env, "OMA_MAX_TOOL_TIMEOUT_MS");

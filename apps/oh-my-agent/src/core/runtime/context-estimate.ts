@@ -166,6 +166,41 @@ export function triggerRatioFor(contextWindow: number, reserveOverride?: number)
   return 1 - compactReserveTokens(contextWindow, reserveOverride) / contextWindow;
 }
 
+/** Default soft compaction trigger for ultra-long-window models (> 220k).
+ *  1M-class models (DeepSeek v4/flash, Gemini, GLM-5.4) have 1M context windows,
+ *  so waiting for 85% (~890k) lets long agent sessions bloat to 300k-600k tokens
+ *  per turn with severe cost and latency degradation. Capping the soft trigger
+ *  at 180k with hysteresis (compact down to ~35% = 63k) bounds per-turn input
+ *  while giving ~117k of uninterrupted KV-cache runway between epochs. */
+export const DEFAULT_SOFT_COMPACT_TOKENS = 180_000;
+export const SOFT_COMPACT_WINDOW_THRESHOLD = 220_000;
+export const SOFT_COMPACT_RETAIN_RATIO = 0.35;
+
+/** Compute optional soft compaction trigger + hysteresis retain target.
+ *  - On >220k-window models with no override: triggers at 180k, retains ~63k.
+ *  - Explicit positive `maxContextOverride` applies to any window (clamped
+ *    below the hard trigger).
+ *  - Explicit `0` disables the soft ceiling completely. */
+export function softCompactionFor(
+  contextWindow: number,
+  reserveOverride?: number,
+  maxContextOverride?: number,
+): { softTriggerTokens: number; retainTokens: number } | undefined {
+  if (!(contextWindow > 0)) return undefined;
+  if (maxContextOverride === 0) return undefined;
+  const hardTrigger = Math.floor(contextWindow * triggerRatioFor(contextWindow, reserveOverride));
+  const rawSoft =
+    maxContextOverride !== undefined && maxContextOverride > 0
+      ? maxContextOverride
+      : contextWindow > SOFT_COMPACT_WINDOW_THRESHOLD
+        ? DEFAULT_SOFT_COMPACT_TOKENS
+        : undefined;
+  if (rawSoft === undefined || rawSoft >= hardTrigger) return undefined;
+  const softTriggerTokens = Math.max(1, Math.floor(rawSoft));
+  const retainTokens = Math.max(1, Math.round(softTriggerTokens * SOFT_COMPACT_RETAIN_RATIO));
+  return { softTriggerTokens, retainTokens };
+}
+
 /** Silent context overflow (oh-my-pi isContextOverflow): some providers
  * accept an oversized request instead of erroring.
  * - zai-style: the input side exceeds the model window — never legitimate.

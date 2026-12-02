@@ -93,3 +93,50 @@ describe("buildRunInput history bridge", () => {
     expect(built.input.message.text).toBe("Hello");
   });
 });
+
+describe("buildRunInput KV-cache prefix stability", () => {
+  test("keeps systemPrompt byte-identical across runs when runId, todo, and recall change", () => {
+    const firstRun: AgentRun = { ...makeRun(), runId: "run-1", systemPrompt: "You are helpful." };
+    const secondRun: AgentRun = { ...makeRun(), runId: "run-2", systemPrompt: "You are helpful." };
+    const firstTodo = JSON.stringify([{ id: "1", text: "Outline ch1", status: "in_progress" }]);
+    const secondTodo = JSON.stringify([
+      { id: "1", text: "Outline ch1", status: "done" },
+      { id: "2", text: "Draft ch1", status: "in_progress" },
+    ]);
+
+    const first = buildRunInput(
+      firstRun,
+      [],
+      makeInput("m1", "Start"),
+      { root: "/tmp/ws", access: "read_write" },
+      "sess-1",
+      firstTodo,
+      "tok-1",
+      undefined,
+      "<recall>\n- hit A\n</recall>",
+    );
+    const second = buildRunInput(
+      secondRun,
+      [],
+      makeInput("m2", "Continue"),
+      { root: "/tmp/ws", access: "read_write" },
+      "sess-1",
+      secondTodo,
+      "tok-2",
+      undefined,
+      "<recall>\n- hit B\n</recall>",
+    );
+
+    expect(first.run.systemPrompt).toBe(second.run.systemPrompt);
+    expect(first.run.systemPrompt).not.toContain("run-1");
+    expect(first.run.systemPrompt).not.toContain("Outline ch1");
+    expect(first.run.systemPrompt).not.toContain("hit A");
+
+    expect(first.input.message.text).toContain("<turn_context>");
+    expect(first.input.message.text).toContain("- [~] Outline ch1 (id: 1)");
+    expect(first.input.message.text).toContain("hit A");
+    expect(second.input.message.text).toContain("- [x] Outline ch1 (id: 1)");
+    expect(second.input.message.text).toContain("- [~] Draft ch1 (id: 2)");
+    expect(second.input.message.text).toContain("hit B");
+  });
+});

@@ -196,6 +196,8 @@ export interface ProductToolsServiceDeps {
     note?: string;
     /** ADR 0077: the requirement the brief names, if any. */
     requirementId?: string;
+    /** Start a fresh child room/session instead of reusing the prior worker room. */
+    freshContext?: boolean;
   }) => Promise<{ agentId: string; runId: string; inputId: string; queued: boolean }>;
   /** ADR 0055: what this run recalled before dispatching. Evidence for the
    *  slots the model left empty, so it fills instead of re-asking. */
@@ -1492,6 +1494,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
        *  it the room's current one (an explicit switch), so the checkout and
        *  the run's own link can never disagree. */
       requirementId?: string;
+      /** Start a fresh child room/session instead of reusing prior worker room history. */
+      freshContext?: boolean;
     } = {
       fromAgentId: run.agentId,
       conversationId: run.conversationId,
@@ -1503,6 +1507,7 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
       ...(typeof input.args.requirement === "string" && input.args.requirement.trim() !== ""
         ? { requirementId: input.args.requirement.trim() }
         : {}),
+      ...(input.args.freshContext === true ? { freshContext: true } : {}),
     };
     if (note) call.note = note;
     // ADR 0080: an irreversible operate carries its risk onto the worker's run,

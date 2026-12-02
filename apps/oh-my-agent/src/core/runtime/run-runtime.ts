@@ -37,7 +37,7 @@ import { createTodo, createTodoReadTool } from "../tools/todo.js";
 import { createFileTodoStore } from "../tools/todo-store.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./approval.js";
 import { buildSummarizationRequest } from "./compaction-prompt.js";
-import { estimateMessageTokens, triggerRatioFor } from "./context-estimate.js";
+import { estimateMessageTokens, softCompactionFor, triggerRatioFor } from "./context-estimate.js";
 import type { AgentRunSnapshot, ProjectedHistoryItem } from "./contract/index.js";
 import type { CreateOmaRuntimeOptions } from "./create-runtime.js";
 import { fakeProvider } from "./fake-provider.js";
@@ -366,12 +366,19 @@ function buildModelPlumbing(
 
   // ContextBudget from the RUN model's context window: compaction triggers
   // when the LIVE context leaves less than the reserve for the next model call,
-  // neither premature nor too late. The reserve (not a fixed ratio) is what
-  // scales, so a large window is not charged for headroom it never needs.
+  // or crosses the soft ceiling on ultra-long-window (>220k) models with
+  // hysteresis (compact down to retainTokens so subsequent turns keep hitting
+  // provider KV cache without thrashing).
+  const softCompaction = softCompactionFor(
+    currentModel.contextWindow,
+    knobs.compactReserveTokens,
+    knobs.compactMaxContextTokens,
+  );
   const contextBudget: ContextBudget = {
     estimate: (m) => estimateMessageTokens(m),
     limit: currentModel.contextWindow,
     triggerRatio: triggerRatioFor(currentModel.contextWindow, knobs.compactReserveTokens),
+    ...(softCompaction ?? {}),
   };
   return { resolveModel, summarize, contextBudget, modelTimeoutMs, approvalDeadlineMs };
 }

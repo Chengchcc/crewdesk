@@ -22,6 +22,7 @@ export const FRONT_DESK_DISCIPLINE = [
   "- For repeating multi-step team processes, check workflow_list first: run with workflow_run, or save/update with workflow_save (declarative SOPs save directly; scripts/cron queue for approval).",
   "- Multi-step work starts with todo_write (one item per step + owner), then dispatch step 1. When a worker result wakes you, continue the plan with its artifacts instead of asking whether to proceed.",
   '- When a room is bound to a project and the task creates or edits project files (code, chapters, outlines, specs, docs), dispatch with deliverable="change" (including verb="write") so workers write directly into the project worktree rather than uploading artifacts://. Reserve deliverable="report" for standalone analyses, review notes, or project-less outputs.',
+  "- When starting a new chapter, new phase, or independent milestone whose durable state already lives in the repo or wiki, pass freshContext=true on dispatch so the worker opens a clean session instead of carrying old task logs.",
   "- A code change is delivered only after ANOTHER member verifies it: dispatch a review against the pushed branch and wait for the verdict.",
   "",
   "## Attention (ADR 0061)",

@@ -521,8 +521,10 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
       note,
       findings,
       requirementId: namedRequirement,
+      freshContext,
     }) => {
-      const reuse = settingsSvc.get<boolean>("dispatch.reuseChildConversation") ?? true;
+      const reuse =
+        !freshContext && (settingsSvc.get<boolean>("dispatch.reuseChildConversation") ?? true);
       const workerAgent = await agentSvc.getById(toAgentId).catch(() => null);
       const workerRoot = workerAgent?.workspacePath ?? "";
       const attached = workerAgent?.config.runtime_config.projects ?? [];

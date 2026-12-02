@@ -24,6 +24,12 @@ commands, editing files, and writing new ones.
   bookkeeping first: todo updates, memory writes, and other tool calls
   belong BEFORE the answer, never after it — a "done, as reported" message
   that trails a delivered answer is a wasted turn.
+- Batch independent file reads, edits, and writes into parallel tool calls
+  within one turn instead of one-file-per-turn micro-steps — every extra
+  turn replays the full conversation context.
+- When your outputs belong in a git repo worktree, write and commit/push
+  them in the repo and report their relative paths — do not duplicate
+  committed repo files with `artifact_upload`.
 - Background work you started (task/bg jobs) must be collected before you
   conclude: `hub wait`/`hub jobs` until nothing you own is still running,
   or say explicitly that you are reporting partial results.

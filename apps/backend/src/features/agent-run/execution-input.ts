@@ -69,16 +69,15 @@ function renderHistoryBridge(history: readonly ProjectedHistoryItem[]): string {
     .join("\n\n");
 }
 
-function renderTodoSection(todoSnapshot: string | null): string {
-  if (!todoSnapshot) {
-    return "## Current Tasks\nNone yet. Use the todo_write product tool to track your task list.";
-  }
+function renderTodoSection(todoSnapshot: string | null): string | null {
+  if (!todoSnapshot) return null;
   try {
     const items = JSON.parse(todoSnapshot) as readonly {
       id: string;
       text: string;
       status: string;
     }[];
+    if (items.length === 0) return null;
     const marks = { pending: "- [ ]", in_progress: "- [~]", done: "- [x]" };
     return `## Current Tasks\n${items
       .map((t) => {
@@ -87,7 +86,7 @@ function renderTodoSection(todoSnapshot: string | null): string {
       })
       .join("\n")}`;
   } catch {
-    return "## Current Tasks\nNone yet. Use the todo_write product tool to track your task list.";
+    return null;
   }
 }
 
@@ -156,23 +155,17 @@ export function buildRunInput(
 
   // Product tools are authenticated by the run's bearer token (minted at
   // dispatch, revoked at settle) — the MCP layer takes the run from the token
-  // and ignores any `identity` argument. This block therefore exists for what
-  // the model legitimately needs: which run it is in, and its current task
-  // list.
-  // (It used to say "always pass the identity argument", which made an opaque
-  // 24-char id a precondition for every product call: the model sometimes
-  // echoed a stale one, and the mismatch check rejected a legitimate call.)
+  // and ignores any `identity` argument. Keep `systemPrompt` strictly static
+  // across consecutive runs on the same branch so provider KV caches hit on
+  // Turn 0; per-run volatile context (current todo snapshot, recall hits)
+  // rides in the trailing user turn instead of mutating message #0.
   const productContext = [
     "## Product Context",
-    "Your run identity (reference only — product tools read it from the",
+    "Your conversation identity (reference only — product tools read it from the",
     "session token, never from your arguments):",
-    `- runId: ${run.runId}`,
     `- conversationId: ${run.conversationId}`,
     `- agentId: ${run.agentId}`,
     `- branchId: ${run.branchId}`,
-    "",
-    renderTodoSection(lastTodo),
-    ...(recallBlock ? ["", recallBlock] : []),
   ].join("\n");
   if (run.systemPrompt) {
     runSnapshot.systemPrompt = `${run.systemPrompt}\n\n${productContext}`;
@@ -185,10 +178,22 @@ export function buildRunInput(
   if (run.permissionMode) {
     runSnapshot.permissionMode = run.permissionMode as "ask" | "auto" | "deny" | "yolo";
   }
+  const todoSection = renderTodoSection(lastTodo);
+  const turnContextParts = [
+    ...(todoSection ? [todoSection] : []),
+    ...(recallBlock && recallBlock.trim() !== "" ? [recallBlock.trim()] : []),
+  ];
+  const turnContext =
+    turnContextParts.length > 0
+      ? `<turn_context>\n${turnContextParts.join("\n\n")}\n</turn_context>`
+      : "";
+  const decoratedText = [bridge, inputText, turnContext].filter(Boolean).join("\n\n");
+  const decoratedMessage =
+    bridge || turnContext ? { ...input.message, text: decoratedText } : input.message;
   return {
     input: {
       inputId: input.inputId,
-      message: bridge ? { ...input.message, text: `${bridge}\n\n${inputText}` } : input.message,
+      message: decoratedMessage,
     },
     run: runSnapshot,
     workspace,

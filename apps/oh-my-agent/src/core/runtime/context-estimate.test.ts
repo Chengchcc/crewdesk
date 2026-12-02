@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@chengchenccc/message";
 import {
   compactReserveTokens,
+  DEFAULT_SOFT_COMPACT_TOKENS,
   estimateContextTokens,
   estimateMessageTokens,
   estimateTextTokens,
   isSilentContextOverflow,
+  softCompactionFor,
   triggerRatioFor,
   type UsageAnchor,
   usageTotalTokens,
@@ -200,6 +202,34 @@ describe("compaction trigger reserve (omp-shaped)", () => {
   test("an unknown window keeps the old fixed default", () => {
     expect(triggerRatioFor(0)).toBe(0.7);
     expect(triggerRatioFor(-1)).toBe(0.7);
+  });
+});
+
+describe("softCompactionFor (1M-window hysteresis cap)", () => {
+  test("1M-class models default to 180k soft trigger and 35% (~63k) retain target", () => {
+    const soft = softCompactionFor(1_048_576);
+    expect(soft).toEqual({
+      softTriggerTokens: DEFAULT_SOFT_COMPACT_TOKENS,
+      retainTokens: 63_000,
+    });
+  });
+
+  test("200k and smaller windows stay untouched without an explicit override", () => {
+    expect(softCompactionFor(200_000)).toBeUndefined();
+    expect(softCompactionFor(128_000)).toBeUndefined();
+    expect(softCompactionFor(64_000)).toBeUndefined();
+  });
+
+  test("explicit 0 disables the soft ceiling even on 1M models", () => {
+    expect(softCompactionFor(1_048_576, undefined, 0)).toBeUndefined();
+  });
+
+  test("explicit positive override applies below the hard trigger and is ignored above it", () => {
+    expect(softCompactionFor(200_000, undefined, 120_000)).toEqual({
+      softTriggerTokens: 120_000,
+      retainTokens: 42_000,
+    });
+    expect(softCompactionFor(200_000, undefined, 190_000)).toBeUndefined();
   });
 });
 

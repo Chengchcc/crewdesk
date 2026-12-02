@@ -160,4 +160,52 @@ describe("agent loop harness compaction/todo/skill", () => {
     expect(bodyRead).toBe(1);
     rmSync(root, { recursive: true, force: true });
   });
+
+  test("14. softTriggerTokens triggers below hard limit and retainTokens prevents next-turn re-compaction", async () => {
+    const store = storeFactory("h14");
+    await createSession(store, "h14");
+    for (let i = 0; i < 8; i++) {
+      await store.appendBatch("h14", {
+        entries: [
+          {
+            type: "message",
+            role: "user",
+            source: "prompt",
+            message: { role: "user", text: `seed-${i} ${"x".repeat(160)}` },
+            createdAt: i,
+          },
+        ],
+      });
+    }
+    let summarizeCalls = 0;
+    const loop = createOmaSession({
+      sessionId: "h14",
+      store,
+      plugins: [],
+      maxSteps: 4,
+      maxForceContinues: 0,
+      summarize: async () => {
+        summarizeCalls++;
+        return "compact summary";
+      },
+      contextBudget: {
+        estimate: (m: { text?: string }) => Math.ceil((m.text ?? "").length / 4),
+        limit: 1_048_576,
+        triggerRatio: 0.85,
+        softTriggerTokens: 200,
+        retainTokens: 70,
+      },
+      modelStream: textModel("ok"),
+    });
+
+    const first = await loop.startLoop(loopInput("turn 1"));
+    expect(first.status).toBe("completed");
+    expect(summarizeCalls).toBe(1);
+
+    // Next turn adds a small prompt (~10 tokens): hysteresis keeps total well
+    // under softTriggerTokens (200), so no second compaction fires.
+    const second = await loop.startFollowUp(loopInput("turn 2"));
+    expect(second.status).toBe("completed");
+    expect(summarizeCalls).toBe(1);
+  });
 });

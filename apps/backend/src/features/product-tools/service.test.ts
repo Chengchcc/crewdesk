@@ -806,6 +806,25 @@ describe("product tools service", () => {
     expect(sent?.brief?.references).toContain("wiki:projects/login/retry.md");
   });
 
+  test("dispatch forwards freshContext=true when starting a clean milestone", async () => {
+    pickResult = { agentId: "worker-1", reason: "idle" };
+    const runId = await createRun("write chapter 4");
+    await service.call({
+      identity: identity(runId),
+      callId: "disp-fresh",
+      idempotencyKey: `${runId}:disp-fresh`,
+      tool: "dispatch",
+      args: {
+        verb: "write",
+        deliverable: "change",
+        instruction: "写第4章正文",
+        freshContext: true,
+      },
+    });
+    const sent = dispatchCalls.at(-1) as { freshContext?: boolean } | undefined;
+    expect(sent?.freshContext).toBe(true);
+  });
+
   test("ADR 0075: an agent answer needs evidence, and may not remember a permission", async () => {
     const runId = await createRun("answer a worker request");
     await expect(

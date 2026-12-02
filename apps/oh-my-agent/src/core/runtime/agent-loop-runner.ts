@@ -85,6 +85,11 @@ async function runModelTurnLoop(
           ? contextBudget.estimate({ role: "user", text: prevCompaction.summary })
           : 0;
         const overheadTokens = estimateFixedOverhead(contextBudget.estimate) + summaryOverhead;
+        const hardTarget = contextBudget.limit * Math.min(1, contextBudget.triggerRatio);
+        const cutLimit =
+          contextBudget.retainTokens !== undefined
+            ? Math.min(hardTarget, contextBudget.retainTokens)
+            : hardTarget;
         result = await compactSession(
           opts.store,
           opts.sessionId,
@@ -92,7 +97,7 @@ async function runModelTurnLoop(
           mutable.controller?.signal,
           {
             estimate: contextBudget.estimate,
-            limit: contextBudget.limit * Math.min(1, contextBudget.triggerRatio),
+            limit: cutLimit,
             overheadTokens,
           },
         );
@@ -168,8 +173,12 @@ async function runModelTurnLoop(
         ) +
         summaryTokens +
         fixedOverheadTokens;
-      const overThreshold =
-        totalTokens > opts.contextBudget.limit * opts.contextBudget.triggerRatio;
+      const hardTriggerTokens = opts.contextBudget.limit * opts.contextBudget.triggerRatio;
+      const triggerTokens =
+        opts.contextBudget.softTriggerTokens !== undefined
+          ? Math.min(hardTriggerTokens, opts.contextBudget.softTriggerTokens)
+          : hardTriggerTokens;
+      const overThreshold = totalTokens > triggerTokens;
       if (overThreshold) {
         // Fires whenever the live context exceeds the trigger. Re-firing is
         // safe because compactSession no-ops when nothing new can be covered,
