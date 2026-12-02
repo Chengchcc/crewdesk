@@ -125,6 +125,10 @@ export function agentRunRoutes(input: {
     cacheReadTokens: number;
     cacheWriteTokens: number;
     costUsd: number;
+    /** Cumulative wall-clock ms of non-HITL runs that produced output tokens. */
+    durationMs: number;
+    /** Output generation throughput (outputTokens / s) across non-HITL runs, or null. */
+    outputTokensPerSec: number | null;
   };
 
   /** Token sums per model_ref, priced via the catalog. Falls back to the
@@ -137,7 +141,17 @@ export function agentRunRoutes(input: {
                 COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL)), 0) AS outputTokens,
                 COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.cacheReadTokens') AS REAL)), 0) AS cacheReadTokens,
                 COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.cacheWriteTokens') AS REAL)), 0) AS cacheWriteTokens,
-                COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.costUsd') AS REAL)), 0) AS reportedCostUsd
+                COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.costUsd') AS REAL)), 0) AS reportedCostUsd,
+                COALESCE(SUM(CASE
+                  WHEN ar.terminal_at > ar.created_at
+                   AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
+                   AND NOT EXISTS (SELECT 1 FROM pending_action pa WHERE pa.run_id = ar.run_id)
+                  THEN ar.terminal_at - ar.created_at ELSE 0 END), 0) AS durationMs,
+                COALESCE(SUM(CASE
+                  WHEN ar.terminal_at > ar.created_at
+                   AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
+                   AND NOT EXISTS (SELECT 1 FROM pending_action pa WHERE pa.run_id = ar.run_id)
+                  THEN CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) ELSE 0 END), 0) AS speedOutputTokens
            FROM agent_run ar
           WHERE ar.terminal_result IS NOT NULL ${where}
           GROUP BY ar.model_ref`,
@@ -150,9 +164,12 @@ export function agentRunRoutes(input: {
       cacheReadTokens: number;
       cacheWriteTokens: number;
       reportedCostUsd: number;
+      durationMs: number;
+      speedOutputTokens: number;
     }>;
 
     const costs = await modelCosts;
+    let speedOutputTokens = 0;
     const t: UsageTotals = {
       runs: 0,
       inputTokens: 0,
@@ -160,6 +177,8 @@ export function agentRunRoutes(input: {
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       costUsd: 0,
+      durationMs: 0,
+      outputTokensPerSec: null,
     };
     for (const g of groups) {
       t.runs += g.runs;
@@ -167,6 +186,8 @@ export function agentRunRoutes(input: {
       t.outputTokens += g.outputTokens;
       t.cacheReadTokens += g.cacheReadTokens;
       t.cacheWriteTokens += g.cacheWriteTokens;
+      t.durationMs += g.durationMs;
+      speedOutputTokens += g.speedOutputTokens;
       const ref = JSON.parse(g.model_ref) as {
         backendKind: string;
         modelId: string;
@@ -182,6 +203,9 @@ export function agentRunRoutes(input: {
             g.cacheWriteTokens * c.cacheWrite) /
           1e6
         : g.reportedCostUsd;
+    }
+    if (t.durationMs > 0 && speedOutputTokens > 0) {
+      t.outputTokensPerSec = Number((speedOutputTokens / (t.durationMs / 1000)).toFixed(1));
     }
     return t;
   }
@@ -590,6 +614,7 @@ export function agentRunRoutes(input: {
           const startOfDay = new Date();
           startOfDay.setHours(0, 0, 0, 0);
           let conversationWithChildren: UsageTotals | null = null;
+          let latestRunTokPerSec: number | null = null;
           if (query.conversationId) {
             const childRows = db
               .query("SELECT conversation_id FROM conversation WHERE parent_conversation_id = ?")
@@ -602,12 +627,32 @@ export function agentRunRoutes(input: {
                 ids,
               );
             }
+            const latestRow = db
+              .query(
+                `SELECT (ar.terminal_at - ar.created_at) AS durationMs,
+                        CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) AS outputTokens
+                   FROM agent_run ar
+                  WHERE ar.conversation_id = ?
+                    AND ar.terminal_result IS NOT NULL
+                    AND ar.terminal_at > ar.created_at
+                    AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
+                    AND NOT EXISTS (SELECT 1 FROM pending_action pa WHERE pa.run_id = ar.run_id)
+                  ORDER BY ar.created_at DESC
+                  LIMIT 1`,
+              )
+              .get(query.conversationId) as { durationMs: number; outputTokens: number } | null;
+            if (latestRow && latestRow.durationMs > 0 && latestRow.outputTokens > 0) {
+              latestRunTokPerSec = Number(
+                (latestRow.outputTokens / (latestRow.durationMs / 1000)).toFixed(1),
+              );
+            }
           }
           return {
             conversation: query.conversationId
               ? await usageTotals("AND ar.conversation_id = ?", [query.conversationId])
               : null,
             conversationWithChildren,
+            latestRunTokPerSec,
             agent: query.agentId ? await usageTotals("AND ar.agent_id = ?", [query.agentId]) : null,
             today: await usageTotals("AND ar.created_at >= ?", [startOfDay.getTime()]),
             // The brake, in the open: capUsd null means no cap is configured.

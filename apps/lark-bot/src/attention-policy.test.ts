@@ -178,6 +178,89 @@ describe("attention-policy (P0 + P1)", () => {
     ).toBe("done");
   });
 
+  test("P0-B regression: real production tool names (mcp__product-tools__dispatch, mcp__product_tools__dispatch, dispatch, steer_worker) suppress handoff spam", async () => {
+    const realToolNames = [
+      "mcp__product-tools__dispatch",
+      "mcp__product_tools__dispatch",
+      "dispatch",
+      "mcp__product-tools__steer_worker",
+    ];
+    for (const [idx, toolName] of realToolNames.entries()) {
+      const turn = makeTurn({
+        id: `run-real-handoff-${idx}`,
+        authorization: idx === 1 ? "handback:writer" : "result:writer",
+        parts: [
+          {
+            kind: "toolCall",
+            toolCall: {
+              toolCallId: `tc-real-${idx}`,
+              toolName,
+              status: "completed",
+            },
+          },
+          {
+            kind: "markdown",
+            id: `run-real-handoff-${idx}:text:0`,
+            content: `派下一棒（${toolName}）`,
+            _meta: { messageId: `run:run-real-handoff-${idx}:assistant:0` },
+          },
+        ],
+      });
+      expect(isQuietHandoffTurn(turn)).toBe(true);
+      expect(shouldDeliverSettledTurn({ turn, notifyMode: "quiet", originatedInLark: false })).toBe(
+        false,
+      );
+    }
+
+    // Cancelled dispatch is NOT a successful handoff: notify human.
+    const cancelledDispatch = makeTurn({
+      id: "run-cancelled-dispatch",
+      authorization: "result:writer",
+      parts: [
+        {
+          kind: "toolCall",
+          toolCall: {
+            toolCallId: "tc-cancel",
+            toolName: "mcp__product-tools__dispatch",
+            status: "cancelled",
+          },
+        },
+        {
+          kind: "markdown",
+          id: "run-cancelled-dispatch:text:0",
+          content: "派单取消，需要你确认。",
+          _meta: { messageId: "run:run-cancelled-dispatch:assistant:0" },
+        },
+      ],
+    });
+    expect(isQuietHandoffTurn(cancelledDispatch)).toBe(false);
+    expect(
+      shouldDeliverSettledTurn({
+        turn: cancelledDispatch,
+        notifyMode: "quiet",
+        originatedInLark: false,
+      }),
+    ).toBe(true);
+
+    // Safety-cap wrap-up (`result:cap:*`, no dispatch) still notifies human.
+    const capTurn = makeTurn({
+      id: "run-cap",
+      authorization: "result:cap:writer",
+      parts: [
+        {
+          kind: "markdown",
+          id: "run-cap:text:0",
+          content: "协作链达上限，请确认是否继续。",
+          _meta: { messageId: "run:run-cap:assistant:0" },
+        },
+      ],
+    });
+    expect(isQuietHandoffTurn(capTurn)).toBe(false);
+    expect(
+      shouldDeliverSettledTurn({ turn: capTurn, notifyMode: "quiet", originatedInLark: false }),
+    ).toBe(true);
+  });
+
   test("P0-B: result:* turn that finishes without dispatching (final delivery) or asks user DOES notify Lark", async () => {
     const finalDeliveryTurn = makeTurn({
       id: "run-final",

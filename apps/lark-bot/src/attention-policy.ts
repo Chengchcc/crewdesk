@@ -17,7 +17,11 @@ export type ConversationNotifyMode = "quiet" | "mirror";
 export const DEFAULT_NOTIFY_MODE: ConversationNotifyMode = "quiet";
 
 const DELIVERY_GATE_PREFIX = "⚑ 核验：";
-const DISPATCH_TOOL_RE = /^(?:mcp__[^_]+__)?(?:agent_dispatch|workflow_run)$/;
+// Match the real product tool names (`dispatch`, `workflow_run`, `steer_worker`,
+// plus legacy `agent_dispatch`) with any MCP server prefix (including hyphens
+// and underscores, e.g. `mcp__product-tools__dispatch`, `mcp__product_tools__dispatch`).
+const DISPATCH_TOOL_RE =
+  /^(?:mcp__[a-zA-Z0-9_-]+__)?(?:dispatch|agent_dispatch|workflow_run|steer_worker)$/;
 
 type TurnLike = ChatState["turns"][number] | NonNullable<ChatState["activeTurn"]>;
 
@@ -60,17 +64,20 @@ export function turnDispatchedWork(turn: TurnLike): boolean {
     const call = part.toolCall;
     if (!DISPATCH_TOOL_RE.test(call.toolName)) continue;
     const status = call.status as string;
-    const failed = status === "failed" || ("success" in call && call.success === false);
+    const failed =
+      status === "failed" ||
+      status === "cancelled" ||
+      ("success" in call && call.success === false);
     if (!failed) return true;
   }
   return false;
 }
 
-/** True when a settled `result:*` turn merely handed the baton to the next
- *  worker without needing human input or encountering a run error. */
+/** True when a settled `result:*` / `handback:*` turn merely handed the baton
+ *  to the next worker without needing human input or encountering a run error. */
 export function isQuietHandoffTurn(turn: TurnLike): boolean {
   const auth = turnAuthorization(turn);
-  if (!auth?.startsWith("result:")) return false;
+  if (!auth?.startsWith("result:") && !auth?.startsWith("handback:")) return false;
   if (turnHasPendingInputRequest(turn)) return false;
   if ("state" in turn && (turn.state as string) === "error") return false;
   return turnDispatchedWork(turn);
@@ -90,7 +97,7 @@ export function shouldStartCrossSurfaceCard(input: {
   // finishes with a final delivery/blocker, `deliverChatState` sends 1 clean
   // message once settled; if it parks on an ask/approval, the branch above fires.
   const auth = turnAuthorization(input.turn);
-  if (auth?.startsWith("result:")) return false;
+  if (auth?.startsWith("result:") || auth?.startsWith("handback:")) return false;
 
   // Quiet mode keeps ordinary Web chat in Web; mirror mode mirrors it to Lark.
   return input.notifyMode === "mirror";
@@ -105,10 +112,10 @@ export function shouldDeliverSettledTurn(input: {
   // Quiet handoffs are suppressed in BOTH quiet and mirror modes.
   if (isQuietHandoffTurn(input.turn)) return false;
 
-  // Worker-result wakeup that did NOT hand off = final delivery, summary, or
-  // blocker/failure that the human actually needs to see.
+  // Worker-result / handback wakeup that did NOT hand off = final delivery,
+  // summary, or blocker/failure that the human actually needs to see.
   const auth = turnAuthorization(input.turn);
-  if (auth?.startsWith("result:")) return true;
+  if (auth?.startsWith("result:") || auth?.startsWith("handback:")) return true;
 
   // Turns initiated from Lark always deliver (e.g. fallback if card failed).
   if (input.originatedInLark) return true;

@@ -250,5 +250,6 @@ export const chatZh: Record<string, string> = {
   Team: "总计",
   uncached: "未缓存",
   "cache read": "缓存读",
+  latest: "最近",
   "Click to open usage & diagnostics panel": "点击打开右侧用量明细面板",
 };

@@ -10,6 +10,8 @@ export type UsageTotals = {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costUsd: number;
+  durationMs?: number;
+  outputTokensPerSec?: number | null;
 };
 
 const EMPTY: UsageTotals = {
@@ -19,6 +21,8 @@ const EMPTY: UsageTotals = {
   cacheReadTokens: 0,
   cacheWriteTokens: 0,
   costUsd: 0,
+  durationMs: 0,
+  outputTokensPerSec: null,
 };
 
 /** Total tokens billed across all legs (uncached input + cache read + cache write + output). */
@@ -49,10 +53,17 @@ export function fmtTokens(n: number): string {
   return String(Math.round(n));
 }
 
+export function fmtTokPerSec(n: number | null | undefined): string | null {
+  if (n == null || !Number.isFinite(n) || n <= 0) return null;
+  if (n >= 100) return `${Math.round(n)} tok/s`;
+  return `${n.toFixed(1)} tok/s`;
+}
+
 function UsageRow({ label, totals }: { label: string; totals: UsageTotals }) {
   const total = totalUsageTokens(totals);
   const hitPct = cacheHitRatePct(totals);
   const hitTone = cacheHitToneClass(hitPct);
+  const speed = fmtTokPerSec(totals.outputTokensPerSec);
   const barTone =
     hitPct === null
       ? "bg-(--mute)"
@@ -74,6 +85,7 @@ function UsageRow({ label, totals }: { label: string; totals: UsageTotals }) {
               {t("Cache")} {hitPct.toFixed(1)}%
             </span>
           )}
+          {speed && <span className="text-(--ink)">{speed}</span>}
           <span className="text-(--ok)">≈${totals.costUsd.toFixed(2)}</span>
         </div>
       </div>

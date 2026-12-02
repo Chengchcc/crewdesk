@@ -142,7 +142,10 @@ export async function deliverChatState(
     await deliverSettledTurnParts(turn.responseParts, target, deps);
   }
   if (state.activeTurn) {
-    await deliverActiveTurnParts(state.activeTurn.responseParts, target, deps);
+    const activeOriginatedInLark = getRunCard(deps.db, state.activeTurn.id) !== null;
+    await deliverActiveTurnParts(state.activeTurn.responseParts, target, deps, {
+      deliverContentRef: notifyMode === "mirror" || activeOriginatedInLark,
+    });
   }
   await deps.onChatState?.(state, target);
 }
@@ -284,6 +287,7 @@ async function deliverActiveTurnParts(
   parts: readonly ResponsePart[],
   target: AhpDeliveryTarget,
   deps: AhpDeliveryDeps,
+  opts: { readonly deliverContentRef: boolean },
 ): Promise<void> {
   for (const part of parts) {
     switch (part.kind as string) {
@@ -308,7 +312,9 @@ async function deliverActiveTurnParts(
         handleContinuity(part, target, deps);
         break;
       case "contentRef":
-        await deliverContentRef(part, target, deps);
+        if (opts.deliverContentRef) {
+          await deliverContentRef(part, target, deps);
+        }
         break;
       default:
         break;

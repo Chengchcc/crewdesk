@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { cacheHitRatePct, cacheHitToneClass, fmtTokens, totalUsageTokens } from "./UsagePanel";
+import {
+  cacheHitRatePct,
+  cacheHitToneClass,
+  fmtTokens,
+  fmtTokPerSec,
+  totalUsageTokens,
+} from "./UsagePanel";
 
 describe("UsagePanel usage and cache metrics", () => {
   test("totalUsageTokens sums uncached input, cache read, cache write, and output", () => {
@@ -49,5 +55,12 @@ describe("UsagePanel usage and cache metrics", () => {
     expect(fmtTokens(58_160_248)).toBe("58.16M");
     expect(fmtTokens(12_500)).toBe("12.5k");
     expect(fmtTokens(420)).toBe("420");
+  });
+
+  test("fmtTokPerSec formats output generation speed cleanly", () => {
+    expect(fmtTokPerSec(null)).toBeNull();
+    expect(fmtTokPerSec(0)).toBeNull();
+    expect(fmtTokPerSec(42.8)).toBe("42.8 tok/s");
+    expect(fmtTokPerSec(136.8)).toBe("137 tok/s");
   });
 });

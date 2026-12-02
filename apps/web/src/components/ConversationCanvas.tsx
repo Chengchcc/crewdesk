@@ -79,6 +79,7 @@ import {
   cacheHitRatePct,
   cacheHitToneClass,
   fmtTokens,
+  fmtTokPerSec,
   totalUsageTokens,
   UsagePanel,
 } from "./UsagePanel";
@@ -227,28 +228,37 @@ export function ConversationCanvas({
   );
   const convUsage = usageSummary?.conversation ?? null;
   const teamUsage = usageSummary?.conversationWithChildren ?? null;
+  const latestRunTokPerSec = usageSummary?.latestRunTokPerSec ?? null;
   const headerTotalTokens = convUsage ? totalUsageTokens(convUsage) : 0;
   const headerCacheHitPct = convUsage ? cacheHitRatePct(convUsage) : null;
+  const headerSpeedLabel = fmtTokPerSec(latestRunTokPerSec ?? convUsage?.outputTokensPerSec);
   const headerUsageTitle = useMemo(() => {
     if (!convUsage || headerTotalTokens <= 0) return "";
-    const fmtLine = (label: string, u: typeof convUsage) => {
+    const fmtLine = (label: string, u: typeof convUsage, latestSpeed?: number | null) => {
       const tot = totalUsageTokens(u);
       const hit = cacheHitRatePct(u);
+      const avgSpeed = fmtTokPerSec(u.outputTokensPerSec);
+      const recentSpeed = fmtTokPerSec(latestSpeed);
       return [
         `${label}: ${fmtTokens(tot)} tok`,
         hit !== null ? `${t("Cache")} ${hit.toFixed(1)}%` : null,
+        avgSpeed
+          ? recentSpeed && recentSpeed !== avgSpeed
+            ? `${avgSpeed} (${t("latest")} ${recentSpeed})`
+            : avgSpeed
+          : recentSpeed,
         `(${t("uncached")} ${fmtTokens(u.inputTokens)} · ${t("cache read")} ${fmtTokens(u.cacheReadTokens)} · out ${fmtTokens(u.outputTokens)} · ≈$${u.costUsd.toFixed(2)} · ${u.runs} runs)`,
       ]
         .filter(Boolean)
         .join(" ");
     };
-    const lines = [fmtLine(t("This chat"), convUsage)];
+    const lines = [fmtLine(t("This chat"), convUsage, latestRunTokPerSec)];
     if (teamUsage && totalUsageTokens(teamUsage) > 0) {
       lines.push(fmtLine(t("Team total (incl. workers)"), teamUsage));
     }
     lines.push(t("Click to open usage & diagnostics panel"));
     return lines.join("\n");
-  }, [convUsage, teamUsage, headerTotalTokens]);
+  }, [convUsage, teamUsage, latestRunTokPerSec, headerTotalTokens]);
 
   const sessionRequirements = reqsQuery.data?.requirements ?? [];
   const sessionArtifacts = artifactsQuery.data?.artifacts ?? [];
@@ -929,6 +939,12 @@ export function ConversationCanvas({
                   <span className={cacheHitToneClass(headerCacheHitPct)}>
                     {t("Cache")} {headerCacheHitPct.toFixed(1)}%
                   </span>
+                </>
+              )}
+              {headerSpeedLabel && (
+                <>
+                  <span className="text-(--faint)">·</span>
+                  <span className="text-(--ink)">{headerSpeedLabel}</span>
                 </>
               )}
               {teamUsage && totalUsageTokens(teamUsage) > headerTotalTokens && (

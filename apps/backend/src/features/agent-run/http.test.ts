@@ -275,6 +275,24 @@ describe("agent-run routes over seeded runs", () => {
     db.query("UPDATE conversation SET parent_conversation_id = NULL WHERE conversation_id = ?").run(
       runFail.conversationId,
     );
+
+    // Verify outputTokensPerSec and latestRunTokPerSec from run duration (10 out / 0.2s = 50 tok/s).
+    db.query("UPDATE agent_run SET terminal_at = created_at + 200 WHERE run_id = ?").run(
+      runPass.runId,
+    );
+    const resSpeed = await api(
+      harness,
+      "GET",
+      `/api/usage/summary?conversationId=${runPass.conversationId}`,
+    );
+    expect(resSpeed.status).toBe(200);
+    const bodySpeed = (await resSpeed.json()) as {
+      conversation: { durationMs: number; outputTokensPerSec: number | null } | null;
+      latestRunTokPerSec: number | null;
+    };
+    expect(bodySpeed.conversation!.durationMs).toBe(200);
+    expect(bodySpeed.conversation!.outputTokensPerSec).toBeCloseTo(50, 1);
+    expect(bodySpeed.latestRunTokPerSec).toBeCloseTo(50, 1);
   });
 
   test("ADR 0061 attention: the three debts, and seen only advances read marks", async () => {
