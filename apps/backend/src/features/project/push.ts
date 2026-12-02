@@ -6,6 +6,7 @@
  *  and merges — that is the whole point of the branch name.
  */
 import { existsSync } from "node:fs";
+import type { ProjectDeliveryMode } from "./domain.js";
 
 export interface ProjectPushInput {
   /** The worker's worktree (`<workspace>/projects/<projectId>`). */
@@ -24,6 +25,9 @@ export interface ProjectPushInput {
   allowedHosts?: readonly string[];
   /** For the compare URL; defaults to the project's branch or "master". */
   defaultBranch?: string;
+  /** ADR 0076 extension: "branch" pushes agent/<runId> (default); "trunk"
+   *  fast-forwards defaultBranch directly (strictly non-force). */
+  deliveryMode?: ProjectDeliveryMode;
   /** Who produced the change (an agent's display name). It goes into the
    *  commit body: the author is the operator (so the commit is attributable),
    *  and the body is where the run that did the work belongs. */
@@ -119,16 +123,32 @@ export function pushProjectWorktree(input: ProjectPushInput): ProjectPushResult 
   }
   const dirty = status.out.trim() !== "";
 
-  const branch = `agent/${input.runId.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60)}`;
-  if (branch === "agent/master" || branch === "agent/main") {
-    // Cannot happen with a run id, but the guard is the contract, not the luck.
-    throw new ProjectPushRefused("refusing to push to a default branch");
+  const deliveryMode: ProjectDeliveryMode = input.deliveryMode ?? "branch";
+  const targetDefault = input.defaultBranch?.trim() || "master";
+  if (
+    targetDefault.startsWith("-") ||
+    /[\s/\\]|\.\./.test(targetDefault) ||
+    targetDefault.length === 0
+  ) {
+    throw new ProjectPushRefused(`invalid defaultBranch: ${targetDefault}`);
   }
 
-  const checkout = git(worktree, ["checkout", "-B", branch]);
-  if (checkout.code !== 0) {
-    throw new ProjectPushRefused(`git checkout failed: ${checkout.err.trim().slice(0, 200)}`);
+  let branch: string;
+  const prevHead = git(worktree, ["rev-parse", "--verify", "--quiet", "HEAD"]).out.trim();
+  if (deliveryMode === "trunk") {
+    branch = targetDefault;
+  } else {
+    branch = `agent/${input.runId.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60)}`;
+    if (branch === "agent/master" || branch === "agent/main") {
+      // Cannot happen with a run id, but the guard is the contract, not the luck.
+      throw new ProjectPushRefused("refusing to push to a default branch");
+    }
+    const checkout = git(worktree, ["checkout", "-B", branch]);
+    if (checkout.code !== 0) {
+      throw new ProjectPushRefused(`git checkout failed: ${checkout.err.trim().slice(0, 200)}`);
+    }
   }
+
   if (dirty) {
     const add = git(worktree, ["add", "-A"]);
     if (add.code !== 0) {
@@ -156,19 +176,42 @@ export function pushProjectWorktree(input: ProjectPushInput): ProjectPushResult 
   // Counted against the PROJECT's base branch, explicitly. `--not --remotes`
   // read 9 commits on a one-commit hand-back: the worktree's repo is a mirror
   // whose remote-tracking refs do not describe the base (live 2026-11-23).
-  const base = `refs/heads/${input.defaultBranch ?? "master"}`;
-  const baseExists =
-    git(worktree, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]).code === 0;
-  const ahead = git(
-    worktree,
-    baseExists
-      ? ["rev-list", "--count", "HEAD", "--not", base]
-      : ["rev-list", "--count", "HEAD", "--not", "--remotes"],
-  );
-  if (ahead.code !== 0) {
-    throw new ProjectPushRefused(`git rev-list failed: ${ahead.err.trim().slice(0, 200)}`);
+  let commits: number;
+  if (deliveryMode === "trunk") {
+    const remoteRef = `refs/remotes/origin/${targetDefault}`;
+    const localBaseRef = `refs/heads/${targetDefault}`;
+    const currentBranch = git(worktree, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
+    const remoteExists =
+      git(worktree, ["rev-parse", "--verify", "--quiet", `${remoteRef}^{commit}`]).code === 0;
+    const localBaseExists =
+      currentBranch !== targetDefault &&
+      git(worktree, ["rev-parse", "--verify", "--quiet", `${localBaseRef}^{commit}`]).code === 0;
+    const ahead = remoteExists
+      ? git(worktree, ["rev-list", "--count", "HEAD", "--not", remoteRef])
+      : localBaseExists
+        ? git(worktree, ["rev-list", "--count", "HEAD", "--not", localBaseRef])
+        : prevHead
+          ? git(worktree, ["rev-list", "--count", "HEAD", "--not", prevHead])
+          : git(worktree, ["rev-list", "--count", "HEAD"]);
+    if (ahead.code !== 0) {
+      throw new ProjectPushRefused(`git rev-list failed: ${ahead.err.trim().slice(0, 200)}`);
+    }
+    commits = Number.parseInt(ahead.out.trim(), 10);
+  } else {
+    const base = `refs/heads/${targetDefault}`;
+    const baseExists =
+      git(worktree, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]).code === 0;
+    const ahead = git(
+      worktree,
+      baseExists
+        ? ["rev-list", "--count", "HEAD", "--not", base]
+        : ["rev-list", "--count", "HEAD", "--not", "--remotes"],
+    );
+    if (ahead.code !== 0) {
+      throw new ProjectPushRefused(`git rev-list failed: ${ahead.err.trim().slice(0, 200)}`);
+    }
+    commits = Number.parseInt(ahead.out.trim(), 10);
   }
-  const commits = Number.parseInt(ahead.out.trim(), 10);
   if (!Number.isFinite(commits) || commits === 0) {
     throw new ProjectPushRefused("nothing to push: no commits ahead of the remote");
   }
@@ -185,6 +228,15 @@ export function pushProjectWorktree(input: ProjectPushInput): ProjectPushResult 
     throw new ProjectPushRefused(`git push failed: ${redactSecrets(said, secrets).slice(0, 300)}`);
   }
 
+  if (deliveryMode === "trunk") {
+    // Advance local tracking refs so subsequent trunk pushes only count new commits.
+    git(worktree, ["update-ref", `refs/remotes/origin/${targetDefault}`, "HEAD"]);
+    const currentBranch = git(worktree, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
+    if (currentBranch !== targetDefault) {
+      git(worktree, ["update-ref", `refs/heads/${targetDefault}`, "HEAD"]);
+    }
+  }
+
   // The compare URL is what the person clicks; derive it from either remote
   // shape (https or `git@host:owner/repo`).
   let compareUrl: string | null = null;
@@ -196,8 +248,10 @@ export function pushProjectWorktree(input: ProjectPushInput): ProjectPushResult 
     webBase = `https://${scp[1]}/${scp[2]!.replace(/\.git$/, "")}`;
   }
   if (webBase !== null) {
-    const target = input.defaultBranch ?? "master";
-    compareUrl = `${webBase}/compare/${target}...${branch}`;
+    compareUrl =
+      deliveryMode === "trunk"
+        ? `${webBase}/commits/${targetDefault}`
+        : `${webBase}/compare/${targetDefault}...${branch}`;
   }
   return { branch, commits, compareUrl };
 }

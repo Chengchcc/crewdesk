@@ -34,6 +34,7 @@ function fakeProjectPort(repoUrl: string): ProjectPort {
     name: "p",
     repoUrl,
     defaultBranch: "main",
+    deliveryMode: "branch",
     createdAt: 0,
     updatedAt: 0,
   };

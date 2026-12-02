@@ -1,18 +1,22 @@
 import { z } from "zod";
 import type { PendingProposalRow } from "@/lib/api";
 
+export const PROJECT_DELIVERY_MODES = ["branch", "trunk"] as const;
+export type ProjectDeliveryMode = (typeof PROJECT_DELIVERY_MODES)[number];
+
 /** The project form's validation. One schema for the dialog and the editor sheet, so the two
  *  cannot accept different projects. */
 export const projectFormSchema = z.object({
   name: z.string().trim().min(1, "Project name is required"),
   repoUrl: z.string().trim().optional().default(""),
   defaultBranch: z.string().trim().optional().default(""),
+  deliveryMode: z.enum(PROJECT_DELIVERY_MODES).default("branch"),
 });
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
 /** The fields a project proposal can carry, in form order. */
-export const PROJECT_FIELD_KEYS = ["name", "repoUrl", "defaultBranch"] as const;
+export const PROJECT_FIELD_KEYS = ["name", "repoUrl", "defaultBranch", "deliveryMode"] as const;
 export type ProjectFieldKey = (typeof PROJECT_FIELD_KEYS)[number];
 
 /** The values a proposal names. A field it does not name is absent, and stays as it is. */
@@ -22,6 +26,7 @@ export const PROJECT_FIELD_LABELS: Record<ProjectFieldKey, string> = {
   name: "Name",
   repoUrl: "Repository URL",
   defaultBranch: "Default branch",
+  deliveryMode: "Delivery mode",
 };
 
 export function projectFormValuesOf(
@@ -29,12 +34,16 @@ export function projectFormValuesOf(
     name: string;
     repoUrl?: string | null;
     defaultBranch?: string | null;
+    deliveryMode?: string | null;
   } | null,
 ): ProjectFormValues {
-  if (project === null) return { name: "", repoUrl: "", defaultBranch: "" };
+  if (project === null) {
+    return { name: "", repoUrl: "", defaultBranch: "", deliveryMode: "branch" };
+  }
   const repoUrl = project.repoUrl ?? "";
   const branch = project.defaultBranch ?? "";
-  return { name: project.name, repoUrl, defaultBranch: branch };
+  const deliveryMode: ProjectDeliveryMode = project.deliveryMode === "trunk" ? "trunk" : "branch";
+  return { name: project.name, repoUrl, defaultBranch: branch, deliveryMode };
 }
 
 /** A suggestion the PA filed for this form, and the form as it looked when the suggestion
@@ -56,6 +65,10 @@ export function suggestionFromProposal(
   const values: ProjectChanges = {};
   for (const key of PROJECT_FIELD_KEYS) {
     const value = payload[key];
+    if (key === "deliveryMode") {
+      if (value === "branch" || value === "trunk") values[key] = value;
+      continue;
+    }
     if (typeof value === "string" && value !== "") values[key] = value;
   }
   if (Object.keys(values).length === 0) return null;
@@ -75,11 +88,22 @@ export function withSuggestion(
   const name = suggestion.values.name ?? form.name;
   const repoUrl = suggestion.values.repoUrl ?? form.repoUrl;
   const defaultBranch = suggestion.values.defaultBranch ?? form.defaultBranch;
-  return { name, repoUrl, defaultBranch };
+  const deliveryMode: ProjectDeliveryMode =
+    suggestion.values.deliveryMode === "trunk"
+      ? "trunk"
+      : suggestion.values.deliveryMode === "branch"
+        ? "branch"
+        : form.deliveryMode;
+  return { name, repoUrl, defaultBranch, deliveryMode };
 }
 
 export function sameValues(a: ProjectFormValues, b: ProjectFormValues): boolean {
-  return a.name === b.name && a.repoUrl === b.repoUrl && a.defaultBranch === b.defaultBranch;
+  return (
+    a.name === b.name &&
+    a.repoUrl === b.repoUrl &&
+    a.defaultBranch === b.defaultBranch &&
+    a.deliveryMode === b.deliveryMode
+  );
 }
 
 /** A suggestion is stale once the form moved on from where it was when the suggestion arrived:
@@ -91,5 +115,10 @@ export function isStaleSuggestion(form: ProjectFormValues, suggestion: ProjectSu
 /** What the backend applies when the form saves on a suggestion: the form's own values, as the
  *  person reviewed them. */
 export function reviewedPayload(form: ProjectFormValues): Record<string, string> {
-  return { name: form.name, repoUrl: form.repoUrl, defaultBranch: form.defaultBranch };
+  return {
+    name: form.name,
+    repoUrl: form.repoUrl,
+    defaultBranch: form.defaultBranch,
+    deliveryMode: form.deliveryMode,
+  };
 }

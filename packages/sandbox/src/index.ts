@@ -71,7 +71,8 @@ const path = await import("node:path");
 const inputRaw = fs.readFileSync(0, "utf8");
 let ctx = {};
 try { ctx = JSON.parse(inputRaw || "{}"); } catch { ctx = {}; }
-const mod = await import(path.resolve("./script.ts") + "?t=" + Date.now());
+const scriptPath = path.join(import.meta.dir, "script.ts");
+const mod = await import(scriptPath + "?t=" + Date.now());
 const fn = mod.default;
 if (typeof fn !== "function") {
   console.error("sandbox script must export default a function");
@@ -95,6 +96,7 @@ function bwrapArgv(
   dir: string,
   isolation: SandboxInput["isolation"],
   selfBinDir: string,
+  scriptDir?: string,
 ): string[] {
   const args = [
     "bwrap",
@@ -120,15 +122,21 @@ function bwrapArgv(
   // lives under the home — re-expose its bin dir read-only so PATH lookup
   // and exec keep working.
   args.push("--tmpfs", "/root", "--tmpfs", "/home", "--ro-bind", selfBinDir, selfBinDir);
-  // Mount the sandbox working directory writable AFTER `/tmp` / `/home` overlays
-  // so temp dirs under `/tmp` remain visible and writable.
-  args.push("--bind", dir, dir);
+  // Apply denyReadDirs BEFORE binding `dir` so a worktree nested inside a denied
+  // parent (e.g. `<dataDir>/workspaces/<reqId>/<projectId>` inside `<dataDir>`)
+  // stays writable while sibling dataDir secrets remain shadowed by empty tmpfs.
   for (const d of isolation?.denyReadDirs ?? []) {
     if (!existsSync(d)) continue;
     // Directory: empty tmpfs shadows content (reads AND writes). File
     // (e.g. the deployment .env): /dev/null overlay empties its reads.
     if (statSync(d).isDirectory()) args.push("--tmpfs", d);
     else args.push("--ro-bind", "/dev/null", d);
+  }
+  // Mount the sandbox working directory writable AFTER `/tmp`, `/home`, and
+  // denyReadDirs overlays so both `/tmp` sandboxes and repo worktrees work cleanly.
+  args.push("--bind", dir, dir);
+  if (scriptDir && scriptDir !== dir) {
+    args.push("--ro-bind", scriptDir, scriptDir);
   }
   args.push(...base);
   return args;
@@ -206,6 +214,7 @@ export function buildWrappedArgv(
   baseArgv: readonly string[],
   isolation: SandboxInput["isolation"] | undefined,
   dir: string,
+  scriptDir?: string,
 ): string[] {
   const hasSetsid = Bun.which("setsid") !== null;
   const wantsNetworkCut = isolation?.noNetwork === true;
@@ -218,9 +227,9 @@ export function buildWrappedArgv(
   let argv = [...baseArgv];
   if (isolationRequested) {
     if (onLinux && hasBwrap) {
-      argv = bwrapArgv(argv, dir, isolation, dirname(process.execPath));
+      argv = bwrapArgv(argv, dir, isolation, dirname(process.execPath), scriptDir);
     } else if (onMacos && hasSandboxExec) {
-      argv = sandboxExecArgv(argv, dir, isolation);
+      argv = sandboxExecArgv(argv, scriptDir ?? dir, isolation);
     } else {
       console.warn(
         "[sandbox] isolation requested but no bwrap/sandbox-exec available — running with process isolation only",
@@ -238,10 +247,16 @@ export async function runInSandbox(input: SandboxInput): Promise<SandboxResult> 
   // run long); undefined keeps the historical 30s default.
   const timeoutMs = input.timeoutMs === 0 ? 0 : (input.timeoutMs ?? 30_000);
   const hasDeadline = timeoutMs > 0;
-  const dir = input.cwd ?? mkTempDir();
+  const hasExplicitCwd = input.cwd !== undefined;
+  const dir = hasExplicitCwd ? resolve(input.cwd!) : mkTempDir();
+  // When running inside a caller-owned cwd (e.g. a shared Requirement git worktree),
+  // stage `script.ts` and `__sandbox_main.ts` in a separate ephemeral dir so the
+  // worktree's `git status` is never polluted even if the child crashes.
+  const scriptDir = hasExplicitCwd ? mkTempDir() : dir;
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "script.ts"), input.code);
-  writeFileSync(join(dir, "__sandbox_main.ts"), WRAPPER);
+  mkdirSync(scriptDir, { recursive: true });
+  writeFileSync(join(scriptDir, "script.ts"), input.code);
+  writeFileSync(join(scriptDir, "__sandbox_main.ts"), WRAPPER);
   let timedOut = false;
   // Cap buffered output: a hostile `while(true) console.log(...)` would
   // otherwise OOM the backend before the timeout fires.
@@ -279,9 +294,10 @@ export async function runInSandbox(input: SandboxInput): Promise<SandboxResult> 
       : buf;
   }
   const argv = buildWrappedArgv(
-    ["bun", "run", join(dir, "__sandbox_main.ts")],
+    ["bun", "run", join(scriptDir, "__sandbox_main.ts")],
     input.isolation,
     dir,
+    scriptDir,
   );
   const proc = Bun.spawn(argv, {
     cwd: dir,
@@ -349,6 +365,9 @@ export async function runInSandbox(input: SandboxInput): Promise<SandboxResult> 
     }
     return { output, stdout: cleanStdout, stderr, exitCode, timedOut };
   } finally {
+    if (scriptDir !== dir) {
+      rmSync(scriptDir, { recursive: true, force: true });
+    }
     if (!input.keepCwd && !input.cwd) {
       rmSync(dir, { recursive: true, force: true });
     }

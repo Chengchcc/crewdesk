@@ -99,6 +99,17 @@ export interface AgentRunnerDeps {
   setRunRequirement?: (runId: string, requirementId: string) => void;
   /** ADR 0084 D7: dynamic worker selection via capability pool when node.capability is set. */
   resolveCapabilityAgent?: (input: { capability: string; repo?: string }) => Promise<string | null>;
+  /** Resolve (or materialize) the shared Requirement git worktree for a repo-aware script node. */
+  resolveWorktree?: (input: { requirementId: string; projectId: string }) => Promise<string | null>;
+  /** Host-side git commit+push for a repo-aware script node declaring `publish` (credentials stay on host). */
+  publishWorktree?: (input: {
+    worktree: string;
+    projectId: string;
+    executionId: string;
+    nodeId: string;
+    message: string;
+    note?: string;
+  }) => Promise<{ branch: string; commits: number; compareUrl: string | null }>;
   /** ADR 0084 D6: notify initiating room / PA on waiting_human or terminal state. */
   onExecutionStateChange?: (event: WorkflowLifecycleNotification) => void | Promise<void>;
 }
@@ -332,11 +343,11 @@ export function createWorkflowExecutionService(
     conversationId?: string | null;
     projectId?: string | null;
   }): { projectId: string | null; requirementId: string | null } {
-    const firstNodeRepo =
-      input.definition.nodes.find((n) => n.type === "agent" && n.repo)?.type === "agent"
-        ? ((input.definition.nodes.find((n) => n.type === "agent" && n.repo) as { repo?: string })
-            .repo ?? null)
-        : null;
+    const repoNode = input.definition.nodes.find(
+      (n): n is Extract<WorkflowNode, { type: "agent" | "script" }> =>
+        (n.type === "agent" || n.type === "script") && Boolean(n.repo),
+    );
+    const firstNodeRepo = repoNode?.repo ?? null;
     const projectId = input.projectId ?? firstNodeRepo;
     let requirementId = input.requirementId ?? null;
     if (projectId !== null && requirementId === null && deps.ensureRequirementForExecution) {
@@ -437,6 +448,27 @@ export function createWorkflowExecutionService(
     const runner = deps.nodeRunners.script;
     if (!runner) throw new Error(`no runner for node type ${node.type}`);
     const storeApi = await storeApiOf(execution.executionId, () => execution.store);
+    let worktreePath: string | undefined;
+    if (node.type === "script" && node.repo) {
+      if (!deps.resolveWorktree) {
+        throw new Error(
+          `script node "${node.id}" declares repo "${node.repo}" but worktree resolution is not configured`,
+        );
+      }
+      if (!execution.requirementId) {
+        throw new Error(
+          `script node "${node.id}" declares repo "${node.repo}" but execution has no shared requirementId`,
+        );
+      }
+      const resolved = await deps.resolveWorktree({
+        requirementId: execution.requirementId,
+        projectId: node.repo,
+      });
+      if (!resolved) {
+        throw new Error(`failed to resolve worktree for project "${node.repo}"`);
+      }
+      worktreePath = resolved;
+    }
     const result = await runNodeWithRetry(node, (n) =>
       runner.run(n, {
         input: ready.input,
@@ -445,10 +477,36 @@ export function createWorkflowExecutionService(
           executionId: execution.executionId,
           nodeId: n.id,
           workflowId: execution.workflowId,
+          ...(worktreePath ? { worktreePath } : {}),
         },
       }),
     );
-    return result.output ?? {};
+    const output = { ...(result.output ?? {}) };
+    if (node.type === "script" && node.publish) {
+      if (!node.repo || !worktreePath) {
+        throw new Error(`script node "${node.id}" publish requires a resolved repo worktree`);
+      }
+      if (!deps.publishWorktree) {
+        throw new Error(
+          `script node "${node.id}" declares publish but host publishWorktree is not configured`,
+        );
+      }
+      const published = await deps.publishWorktree({
+        worktree: worktreePath,
+        projectId: node.repo,
+        executionId: execution.executionId,
+        nodeId: node.id,
+        message: node.publish.message,
+        ...(node.publish.note ? { note: node.publish.note } : {}),
+      });
+      emit(execution.executionId, "node_published", {
+        nodeId: node.id,
+        projectId: node.repo,
+        ...published,
+      });
+      output._publish = published;
+    }
+    return output;
   }
 
   async function runAgentNode(

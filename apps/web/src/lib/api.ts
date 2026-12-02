@@ -442,14 +442,19 @@ export const api = {
   listProjectWorktrees: (id: string) => unwrap(client.api.projects({ id }).worktrees.get()),
   projectWorktreeDiff: (id: string, workspaceId: string) =>
     unwrap(client.api.projects({ id }).worktrees({ workspaceId }).diff.get()),
-  createProject: (body: { name: string; repoUrl?: string; defaultBranch?: string }) =>
-    unwrap(client.api.projects.post(body)),
+  createProject: (body: {
+    name: string;
+    repoUrl?: string;
+    defaultBranch?: string;
+    deliveryMode?: "branch" | "trunk";
+  }) => unwrap(client.api.projects.post(body)),
   updateProject: (
     id: string,
     body: {
       name?: string;
       repoUrl?: string | null;
       defaultBranch?: string | null;
+      deliveryMode?: "branch" | "trunk";
     },
   ) => unwrap(client.api.projects({ id }).patch(body)),
   deleteProject: (id: string) => unwrap(client.api.projects({ id }).delete()),

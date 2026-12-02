@@ -3,7 +3,7 @@ import {
   ValidationError as DomainValidationError,
   NotFoundError,
 } from "../../infra/domain-errors.js";
-import type { ProjectRow } from "./domain.js";
+import type { ProjectDeliveryMode, ProjectRow } from "./domain.js";
 import type { ProjectPort } from "./ports.js";
 
 export class ProjectNotFoundError extends NotFoundError {
@@ -70,11 +70,16 @@ export function createProjectService(deps: ProjectServiceDeps) {
       name: string;
       repoUrl?: string | null;
       defaultBranch?: string | null;
+      deliveryMode?: ProjectDeliveryMode;
     }): ProjectRow {
       const name = input.name.trim();
       if (!name) throw new ValidationError("project name required");
       const repoUrl = input.repoUrl != null ? input.repoUrl.trim() : null;
       const defaultBranch = input.defaultBranch != null ? input.defaultBranch.trim() || null : null;
+      const deliveryMode: ProjectDeliveryMode = input.deliveryMode ?? "branch";
+      if (deliveryMode !== "branch" && deliveryMode !== "trunk") {
+        throw new ValidationError("deliveryMode must be 'branch' or 'trunk'");
+      }
       validateRepoRefs(repoUrl, defaultBranch);
       try {
         return port.createProject({
@@ -82,6 +87,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
           name,
           repoUrl,
           defaultBranch,
+          deliveryMode,
           createdAt: now(),
         });
       } catch (err) {
@@ -113,10 +119,18 @@ export function createProjectService(deps: ProjectServiceDeps) {
         name?: string;
         repoUrl?: string | null;
         defaultBranch?: string | null;
+        deliveryMode?: ProjectDeliveryMode;
       },
     ): ProjectRow {
       if (patch.name !== undefined && !patch.name.trim()) {
         throw new ValidationError("project name must not be empty");
+      }
+      if (
+        patch.deliveryMode !== undefined &&
+        patch.deliveryMode !== "branch" &&
+        patch.deliveryMode !== "trunk"
+      ) {
+        throw new ValidationError("deliveryMode must be 'branch' or 'trunk'");
       }
       const repoUrl =
         patch.repoUrl === undefined
@@ -136,6 +150,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
           name: patch.name?.trim() || undefined,
           repoUrl,
           defaultBranch,
+          ...(patch.deliveryMode !== undefined ? { deliveryMode: patch.deliveryMode } : {}),
           updatedAt: now(),
         });
         if (!p) throw new ProjectNotFoundError(id);

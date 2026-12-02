@@ -697,3 +697,21 @@ test("openDb honors an explicit migrations folder and rejects a bogus one", () =
     }
   }
 });
+
+test("migration 0079 adds project.delivery_mode defaulting to branch", () => {
+  const tmpPath = `/tmp/test-backend-db-delivery-${Math.random().toString(36).slice(2, 8)}.db`;
+  const db = openDb(tmpPath);
+  const cols = db.query("PRAGMA table_info('project')").all() as Array<{
+    name: string;
+    dflt_value: string | null;
+  }>;
+  const col = cols.find((c) => c.name === "delivery_mode");
+  expect(col).toBeDefined();
+  expect(col?.dflt_value).toBe("'branch'");
+  db.close();
+  try {
+    unlinkSync(tmpPath);
+  } catch {
+    /* best-effort cleanup */
+  }
+});

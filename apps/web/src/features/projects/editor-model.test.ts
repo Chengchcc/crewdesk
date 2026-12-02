@@ -14,6 +14,7 @@ const form = {
   name: "Agent Workspace",
   repoUrl: "https://example.invalid/a.git",
   defaultBranch: "main",
+  deliveryMode: "branch" as const,
 };
 
 function proposal(id: string, payload: unknown): PendingProposalRow {
@@ -29,27 +30,49 @@ function proposal(id: string, payload: unknown): PendingProposalRow {
 
 describe("project editor model", () => {
   test("the form starts from the saved project, or empty for a new one", () => {
-    expect(projectFormValuesOf({ name: "a", repoUrl: null, defaultBranch: "dev" })).toEqual({
+    expect(
+      projectFormValuesOf({
+        name: "a",
+        repoUrl: null,
+        defaultBranch: "dev",
+        deliveryMode: "trunk",
+      }),
+    ).toEqual({
       name: "a",
       repoUrl: "",
       defaultBranch: "dev",
+      deliveryMode: "trunk",
     });
-    expect(projectFormValuesOf(null)).toEqual({ name: "", repoUrl: "", defaultBranch: "" });
+    expect(projectFormValuesOf(null)).toEqual({
+      name: "",
+      repoUrl: "",
+      defaultBranch: "",
+      deliveryMode: "branch",
+    });
   });
 
   test("a project needs a name", () => {
-    const empty = { name: "   ", repoUrl: "", defaultBranch: "" };
+    const empty = { name: "   ", repoUrl: "", defaultBranch: "", deliveryMode: "branch" as const };
     expect(projectFormSchema.safeParse(empty).success).toBe(false);
     expect(projectFormSchema.safeParse(form).success).toBe(true);
   });
 
   test("only the fields a suggestion names are filled in", () => {
     const suggestion = suggestionFromProposal(
-      proposal("s1", { projectId: "p1", defaultBranch: "develop", proposedBy: "pa" }),
+      proposal("s1", {
+        projectId: "p1",
+        defaultBranch: "develop",
+        deliveryMode: "trunk",
+        proposedBy: "pa",
+      }),
       form,
     );
-    expect(suggestion?.values).toEqual({ defaultBranch: "develop" });
-    expect(withSuggestion(form, suggestion!)).toEqual({ ...form, defaultBranch: "develop" });
+    expect(suggestion?.values).toEqual({ defaultBranch: "develop", deliveryMode: "trunk" });
+    expect(withSuggestion(form, suggestion!)).toEqual({
+      ...form,
+      defaultBranch: "develop",
+      deliveryMode: "trunk",
+    });
   });
 
   test("a proposal that names none of the form's fields is not a suggestion", () => {

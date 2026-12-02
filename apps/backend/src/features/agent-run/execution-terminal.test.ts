@@ -255,6 +255,7 @@ describe("agent run execution terminal", () => {
           name: pid,
           repoUrl: null,
           defaultBranch: null,
+          deliveryMode: "branch",
           createdAt: Date.now(),
         });
       }
@@ -293,6 +294,7 @@ describe("agent run execution terminal", () => {
         name: "p-other",
         repoUrl: null,
         defaultBranch: null,
+        deliveryMode: "branch",
         createdAt: Date.now(),
       });
     }

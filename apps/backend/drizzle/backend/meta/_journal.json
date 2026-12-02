@@ -554,6 +554,13 @@
       "when": 1796284248779,
       "tag": "0078_proposal_conversation_link",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1796370648779,
+      "tag": "0079_project_delivery_mode",
+      "breakpoints": true
     }
   ]
 }

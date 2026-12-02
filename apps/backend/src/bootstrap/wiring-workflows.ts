@@ -14,6 +14,8 @@ import type { ArtifactService } from "../features/artifact/index.js";
 import type { ConversationPort } from "../features/conversation/index.js";
 import type { ConversationService } from "../features/conversation/service.js";
 import type { ProductToolsServiceDeps } from "../features/product-tools/index.js";
+import type { ProjectService } from "../features/project/index.js";
+import { pushProjectWorktree } from "../features/project/push.js";
 import type { ProposalService } from "../features/proposal/index.js";
 import { recall } from "../features/recall/recall.js";
 import type { ReminderService } from "../features/reminder/index.js";
@@ -48,6 +50,7 @@ export interface WorkflowWiringDeps {
   artifactService: ArtifactService;
   requirementSvc: RequirementService;
   workspaceSvc: ReturnType<typeof createWorkspaceService>;
+  projectSvc: ProjectService;
   proposalSvc: ProposalService;
   reminderSvc?: ReminderService;
   entityLabels: EntityLabelResolver;
@@ -106,6 +109,7 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
     artifactService,
     requirementSvc,
     workspaceSvc,
+    projectSvc,
     proposalSvc,
     reminderSvc,
     entityLabels,
@@ -216,6 +220,7 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
   const workflowNodeRunners = createNodeRunners({
     dataDir: config.dataDir,
     scriptsEnabled: config.workflowScriptsEnabled,
+    isApprovedScript: (workflowId) => workflowStore.isHumanApproved(workflowId),
     denyReadDirs: config.workflowScriptDenyReadDirs,
     onLog: (executionId, data) =>
       workflowPort
@@ -282,6 +287,27 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       );
       return res.hits[0]?.meta?.agentId ?? candidates[0]?.id ?? null;
     },
+    resolveWorktree: async ({ requirementId, projectId }) => {
+      const ws = await workspaceSvc.ensureForRequirement({ requirementId, projectId });
+      return ws.path;
+    },
+    publishWorktree: async ({ worktree, projectId, executionId, nodeId, message, note }) => {
+      const project = projectSvc.getById(projectId);
+      if (!project.repoUrl) {
+        throw new Error(`project "${projectId}" has no repoUrl configured for publish`);
+      }
+      return pushProjectWorktree({
+        worktree,
+        repoUrl: project.repoUrl,
+        runId: executionId,
+        message,
+        deliveryMode: project.deliveryMode,
+        ...(note !== undefined ? { note } : {}),
+        ...(config.projectPushToken !== undefined ? { token: config.projectPushToken } : {}),
+        ...(project.defaultBranch !== null ? { defaultBranch: project.defaultBranch } : {}),
+        agent: `workflow:${nodeId}`,
+      });
+    },
     onExecutionStateChange,
   });
 
@@ -334,6 +360,12 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
   const validateSemantics = async (def: WorkflowDefinition): Promise<string[]> => {
     const issues: string[] = [];
     for (const node of def.nodes) {
+      if (node.type === "script") {
+        if (node.repo && !projectSvc.exists(node.repo)) {
+          issues.push(`node "${node.id}": project "${node.repo}" does not exist`);
+        }
+        continue;
+      }
       if (node.type !== "agent") continue;
       if (node.agentId) {
         const agent = await agentSvc.getById(node.agentId).catch(() => null);

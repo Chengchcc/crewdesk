@@ -342,6 +342,7 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
           repoUrl: named.repoUrl,
           runId,
           message,
+          deliveryMode: named.deliveryMode,
           ...(note !== undefined ? { note } : {}),
           ...(config.projectPushToken !== undefined ? { token: config.projectPushToken } : {}),
           ...(named.defaultBranch !== null ? { defaultBranch: named.defaultBranch } : {}),

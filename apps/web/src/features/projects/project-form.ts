@@ -38,11 +38,18 @@ export function useProjectForm(project: ProjectRow | null): ProjectFormControlle
             name: values.name,
             repoUrl: values.repoUrl === "" ? null : values.repoUrl,
             defaultBranch: values.defaultBranch === "" ? null : values.defaultBranch,
+            deliveryMode: values.deliveryMode,
           },
         });
       } else {
-        const body: { name: string; repoUrl?: string; defaultBranch?: string } = {
+        const body: {
+          name: string;
+          repoUrl?: string;
+          defaultBranch?: string;
+          deliveryMode?: "branch" | "trunk";
+        } = {
           name: values.name,
+          deliveryMode: values.deliveryMode,
         };
         if (values.repoUrl !== "") body.repoUrl = values.repoUrl;
         if (values.defaultBranch !== "") body.defaultBranch = values.defaultBranch;

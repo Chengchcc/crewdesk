@@ -324,11 +324,12 @@ export function wireFeatureSet(deps: FeatureRoutesWiringDeps): FeatureSet {
         writeAgentSoul: async (agentId, soul) => {
           await identityStore.updateIdentity(agentId, { soul });
         },
-        createProject: async ({ name, repoUrl, defaultBranch, attachTo }) => {
+        createProject: async ({ name, repoUrl, defaultBranch, deliveryMode, attachTo }) => {
           const created = await projectSvc.createProject({
             name,
             repoUrl,
             ...(defaultBranch !== undefined ? { defaultBranch } : {}),
+            ...(deliveryMode !== undefined ? { deliveryMode } : {}),
           });
           for (const agentId of attachTo) {
             const agent = await agentSvc.getById(agentId).catch(() => null);

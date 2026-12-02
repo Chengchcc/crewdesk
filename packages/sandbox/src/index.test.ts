@@ -123,3 +123,41 @@ test("isolation wrapper does not disturb normal execution (H2)", async () => {
   expect(r.exitCode).toBe(0);
   expect(r.output).toEqual({ echo: 42 });
 });
+
+test("explicit cwd inside a denied parent dir stays writable without leaking script files", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "sbx-parent-"));
+  const worktree = join(parent, "workspaces", "req1", "proj1");
+  writeFileSync(join(parent, "secret.db"), "private");
+  const { existsSync, mkdirSync, readFileSync } = await import("node:fs");
+  mkdirSync(worktree, { recursive: true });
+  writeFileSync(join(worktree, "README.md"), "before\n");
+  try {
+    const r = await runInSandbox({
+      cwd: worktree,
+      keepCwd: true,
+      code: `export default async () => {
+  const fs = await import("node:fs");
+  const before = fs.readFileSync("./README.md", "utf8").trim();
+  fs.writeFileSync("./README.md", before + "-after\\n");
+  let siblingBlocked = false;
+  try {
+    fs.readFileSync(${JSON.stringify(join(parent, "secret.db"))}, "utf8");
+  } catch {
+    siblingBlocked = true;
+  }
+  return { before, siblingBlocked };
+};`,
+      isolation: HAS_BWRAP ? { noNetwork: true, denyReadDirs: [parent] } : undefined,
+      timeoutMs: 20_000,
+    });
+    expect(r.exitCode).toBe(0);
+    expect(readFileSync(join(worktree, "README.md"), "utf8")).toBe("before-after\n");
+    expect(existsSync(join(worktree, "script.ts"))).toBe(false);
+    expect(existsSync(join(worktree, "__sandbox_main.ts"))).toBe(false);
+    if (HAS_BWRAP) {
+      expect(r.output).toEqual({ before: "before", siblingBlocked: true });
+    }
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+}, 30_000);

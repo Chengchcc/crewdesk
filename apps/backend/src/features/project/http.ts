@@ -32,6 +32,7 @@ export function projectRoutes(svc: ProjectService, worktreeOps?: WorktreeOps) {
           name: t.String({ minLength: 1 }),
           repoUrl: t.Optional(t.String()),
           defaultBranch: t.Optional(t.String()),
+          deliveryMode: t.Optional(t.Union([t.Literal("branch"), t.Literal("trunk")])),
         }),
       },
     )
@@ -68,6 +69,7 @@ export function projectRoutes(svc: ProjectService, worktreeOps?: WorktreeOps) {
           name: t.Optional(t.String()),
           repoUrl: t.Optional(t.Union([t.String(), t.Null()])),
           defaultBranch: t.Optional(t.Union([t.String(), t.Null()])),
+          deliveryMode: t.Optional(t.Union([t.Literal("branch"), t.Literal("trunk")])),
         }),
       },
     )

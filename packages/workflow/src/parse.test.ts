@@ -277,3 +277,80 @@ describe("ADR 0084: capability routing & concurrencyPolicy", () => {
     ).toThrow(/concurrencyPolicy/);
   });
 });
+
+describe("repo-aware script nodes & host publish", () => {
+  test("accepts script node declaring repo and publish", () => {
+    const def = parseWorkflow({
+      version: 1,
+      id: "sync-docs",
+      nodes: [
+        { id: "start", type: "start" },
+        {
+          id: "sync",
+          type: "script",
+          repo: "novel-proj",
+          code: "export default async () => ({ synced: true })",
+          publish: { message: "chore: sync chapters", note: "automated" },
+        },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "sync" },
+        { from: "sync", to: "done" },
+      ],
+    });
+    const sync = def.nodes.find((n) => n.id === "sync");
+    expect(sync?.type).toBe("script");
+    if (sync?.type === "script") {
+      expect(sync.repo).toBe("novel-proj");
+      expect(sync.publish).toEqual({ message: "chore: sync chapters", note: "automated" });
+    }
+  });
+
+  test("rejects script publish without repo", () => {
+    expect(() =>
+      parseWorkflow({
+        version: 1,
+        id: "bad-publish",
+        nodes: [
+          { id: "start", type: "start" },
+          {
+            id: "sync",
+            type: "script",
+            code: "export default async () => ({})",
+            publish: { message: "chore: sync" },
+          },
+          { id: "done", type: "end", status: "success" },
+        ],
+        edges: [
+          { from: "start", to: "sync" },
+          { from: "sync", to: "done" },
+        ],
+      }),
+    ).toThrow(/publish requires repo/);
+  });
+
+  test("rejects script publish with empty message", () => {
+    expect(() =>
+      parseWorkflow({
+        version: 1,
+        id: "bad-publish-msg",
+        nodes: [
+          { id: "start", type: "start" },
+          {
+            id: "sync",
+            type: "script",
+            repo: "novel-proj",
+            code: "export default async () => ({})",
+            publish: { message: "   " },
+          },
+          { id: "done", type: "end", status: "success" },
+        ],
+        edges: [
+          { from: "start", to: "sync" },
+          { from: "sync", to: "done" },
+        ],
+      }),
+    ).toThrow(/publish\.message/);
+  });
+});

@@ -81,9 +81,10 @@ export function ProjectEditorSheet({
   function applySuggestion(): void {
     if (suggestion === null) return;
     const next = withSuggestion(form.getValues(), suggestion);
-    for (const key of PROJECT_FIELD_KEYS) {
-      form.setValue(key, next[key], { shouldDirty: true, shouldValidate: true });
-    }
+    form.setValue("name", next.name, { shouldDirty: true, shouldValidate: true });
+    form.setValue("repoUrl", next.repoUrl, { shouldDirty: true, shouldValidate: true });
+    form.setValue("defaultBranch", next.defaultBranch, { shouldDirty: true, shouldValidate: true });
+    form.setValue("deliveryMode", next.deliveryMode, { shouldDirty: true, shouldValidate: true });
     setAppliedId(suggestion.proposalId);
   }
 

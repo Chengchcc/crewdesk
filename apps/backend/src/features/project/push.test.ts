@@ -146,3 +146,74 @@ describe("ADR 0076: the scp-like remote", () => {
     expect(result.compareUrl).toBeNull();
   });
 });
+
+describe("ADR 0076 extension: trunk deliveryMode", () => {
+  test("fast-forwards defaultBranch directly and counts only new commits on subsequent pushes", () => {
+    const { origin, worktree } = fixture();
+    const first = pushProjectWorktree({
+      worktree,
+      repoUrl: `file://${origin}`,
+      runId: "run-trunk-1",
+      message: "ch01: draft complete",
+      defaultBranch: "master",
+      deliveryMode: "trunk",
+      agent: "Writer",
+    });
+    expect(first.branch).toBe("master");
+    expect(first.commits).toBe(1);
+    const log = Bun.spawnSync(["git", "-C", origin, "log", "-1", "--format=%B", "master"], {
+      stdout: "pipe",
+    }).stdout.toString();
+    expect(log).toContain("ch01: draft complete");
+    expect(log).toContain("Agent: Writer (run run-trunk-1)");
+
+    // Second push with no new changes must be refused
+    expect(() =>
+      pushProjectWorktree({
+        worktree,
+        repoUrl: `file://${origin}`,
+        runId: "run-trunk-noop",
+        message: "noop",
+        defaultBranch: "master",
+        deliveryMode: "trunk",
+      }),
+    ).toThrow(ProjectPushRefused);
+
+    // Second push with a new edit fast-forwards master again with commits = 1
+    writeFileSync(join(worktree, "README.md"), "hello world 2\n");
+    const second = pushProjectWorktree({
+      worktree,
+      repoUrl: `file://${origin}`,
+      runId: "run-trunk-2",
+      message: "ch02: draft complete",
+      defaultBranch: "master",
+      deliveryMode: "trunk",
+    });
+    expect(second.branch).toBe("master");
+    expect(second.commits).toBe(1);
+  });
+
+  test("refuses non-fast-forward trunk push (never force-pushes)", () => {
+    const { origin, worktree } = fixture();
+    // Advance remote master from a second clone to simulate divergence
+    const other = join(worktree, "..", "other");
+    sh(join(worktree, ".."), ["clone", "-q", origin, "other"]);
+    sh(other, ["config", "user.email", "o@l"]);
+    sh(other, ["config", "user.name", "o"]);
+    writeFileSync(join(other, "OTHER.md"), "remote ahead\n");
+    sh(other, ["add", "-A"]);
+    sh(other, ["commit", "-q", "-m", "remote commit"]);
+    sh(other, ["push", "-q", "origin", "HEAD:refs/heads/master"]);
+
+    expect(() =>
+      pushProjectWorktree({
+        worktree,
+        repoUrl: `file://${origin}`,
+        runId: "run-trunk-diverge",
+        message: "local diverging commit",
+        defaultBranch: "master",
+        deliveryMode: "trunk",
+      }),
+    ).toThrow(/git push failed/);
+  });
+});

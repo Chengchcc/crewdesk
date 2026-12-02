@@ -10,7 +10,7 @@
  *  "adopted" must never be a word the deployment cannot stand behind.
  */
 import { AGENT_DRAFT_ID } from "@chengchenccc/api-contract";
-import { bootstrapLocalRepoIfEmpty } from "../project/index.js";
+import { bootstrapLocalRepoIfEmpty, type ProjectDeliveryMode } from "../project/index.js";
 import type { ProposalApplyResult, ProposalKind } from "./domain.js";
 
 export interface ApplyDeps {
@@ -28,6 +28,7 @@ export interface ApplyDeps {
     name: string;
     repoUrl: string;
     defaultBranch?: string;
+    deliveryMode?: ProjectDeliveryMode;
     attachTo: readonly string[];
   }) => Promise<string>;
   /** Change the metadata of a registered project. Throws on validation, or when it is gone. */
@@ -142,6 +143,10 @@ export async function applyProposal(input: {
       : [];
     const defaultBranch =
       typeof payload.defaultBranch === "string" ? payload.defaultBranch : undefined;
+    const deliveryMode: ProjectDeliveryMode | undefined =
+      payload.deliveryMode === "trunk" || payload.deliveryMode === "branch"
+        ? payload.deliveryMode
+        : undefined;
     // Human explicitly approved this project: if it points to a new/empty
     // local `file://` path, initialize a bare initial commit so the very first
     // worker dispatch does not deadlock on `git clone --mirror` exit 128.
@@ -151,6 +156,7 @@ export async function applyProposal(input: {
       repoUrl,
       attachTo,
       ...(defaultBranch !== undefined ? { defaultBranch } : {}),
+      ...(deliveryMode !== undefined ? { deliveryMode } : {}),
     });
     return {
       action: "created",
@@ -233,6 +239,7 @@ export interface ProjectPatch {
   name?: string;
   repoUrl?: string | null;
   defaultBranch?: string | null;
+  deliveryMode?: ProjectDeliveryMode;
 }
 
 /** The changes a `project_update` payload names. A field it does not name is left alone; an
@@ -246,10 +253,13 @@ export function projectPatchFrom(payload: Record<string, unknown>): ProjectPatch
   if (typeof payload.defaultBranch === "string") {
     patch.defaultBranch = payload.defaultBranch === "" ? null : payload.defaultBranch;
   }
+  if (payload.deliveryMode === "branch" || payload.deliveryMode === "trunk") {
+    patch.deliveryMode = payload.deliveryMode;
+  }
   return patch;
 }
 
-const PROJECT_STRING_FIELDS = ["name", "repoUrl", "defaultBranch"] as const;
+const PROJECT_STRING_FIELDS = ["name", "repoUrl", "defaultBranch", "deliveryMode"] as const;
 
 /** What an adoption applies: the stored payload, or — for a project — the values the human
  *  reviewed in a form before saving. Only the fields the kind can carry come from the override,

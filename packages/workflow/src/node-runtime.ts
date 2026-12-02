@@ -5,6 +5,8 @@ export interface NodeContext {
   executionId: string;
   nodeId: string;
   workflowId: string;
+  /** Shared Requirement git worktree path when a script node declares `repo`. */
+  worktreePath?: string;
 }
 
 /** Execution-scoped store, injected into the backend's node runners. It is NOT

@@ -45,6 +45,9 @@ export interface WorkflowDefinitionStore {
   remove(workflowId: string, commit: WorkflowCommitInfo): boolean;
   /** Recent git commits touching `<workflowId>.workflow.json`, newest first. */
   history(workflowId: string, limit?: number): WorkflowHistoryEntry[];
+  /** Whether `<workflowId>.workflow.json` is cleanly committed by a human/operator
+   *  or adopted proposal in the Git-backed store (ADR 0084 D2 trust chain). */
+  isHumanApproved(workflowId: string): boolean;
   /** Read definition JSON at a specific git commit hash. */
   readAtCommit(workflowId: string, commitHash: string): string | null;
   /** Restore a prior git commit as a new validated commit on HEAD. */
@@ -70,11 +73,26 @@ export function classifyWorkflowRisk(
   prevDef: WorkflowDefinition | null,
   nextDef: WorkflowDefinition,
 ): WorkflowRiskAssessment {
-  const prevScripts = new Map<string, { code: string; runtime?: string; timeoutMs?: number }>();
+  const prevScripts = new Map<
+    string,
+    {
+      code: string;
+      runtime?: string;
+      timeoutMs?: number;
+      repo?: string;
+      publish?: { message: string; note?: string };
+    }
+  >();
   if (prevDef) {
     for (const n of prevDef.nodes) {
       if (n.type === "script") {
-        prevScripts.set(n.id, { code: n.code, runtime: n.runtime, timeoutMs: n.timeoutMs });
+        prevScripts.set(n.id, {
+          code: n.code,
+          runtime: n.runtime,
+          timeoutMs: n.timeoutMs,
+          repo: n.repo,
+          publish: n.publish,
+        });
       }
     }
   }
@@ -86,7 +104,9 @@ export function classifyWorkflowRisk(
       !prev ||
       prev.code !== n.code ||
       prev.runtime !== n.runtime ||
-      prev.timeoutMs !== n.timeoutMs
+      prev.timeoutMs !== n.timeoutMs ||
+      prev.repo !== n.repo ||
+      JSON.stringify(prev.publish ?? null) !== JSON.stringify(n.publish ?? null)
     ) {
       scriptNodes.push({
         id: n.id,
@@ -313,6 +333,36 @@ export function createFsWorkflowStore(root: string): WorkflowDefinitionStore {
         });
       }
       return entries;
+    },
+
+    isHumanApproved(workflowId) {
+      if (!gitReady) return false;
+      const filename = relFile(workflowId);
+      if (!existsSync(join(root, filename))) return false;
+      // Uncommitted local modifications on disk are not approved yet.
+      const dirty = Bun.spawnSync(["git", "status", "--porcelain", "--", filename], {
+        cwd: root,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      if (dirty.exitCode !== 0 || dirty.stdout.toString().trim() !== "") return false;
+      const current = this.readParsed(workflowId);
+      if (!current) return false;
+      const hist = this.history(workflowId, 50);
+      const lastHuman = hist.find((h) => !h.author.trim().startsWith("agent:"));
+      if (!lastHuman) return false;
+      // Latest commit itself is human/system-authored → approved.
+      if (hist[0]?.commit === lastHuman.commit) return true;
+      // Otherwise (e.g. an agent later tweaked an agent-node prompt), verify
+      // no script node's code/repo/publish changed since the last human commit.
+      const approvedRaw = this.readAtCommit(workflowId, lastHuman.commit);
+      if (approvedRaw === null) return false;
+      try {
+        const approvedDef = parseWorkflow(JSON.parse(approvedRaw));
+        return classifyWorkflowRisk(approvedDef, current).scriptNodes.length === 0;
+      } catch {
+        return false;
+      }
     },
 
     readAtCommit(workflowId, commitHash) {

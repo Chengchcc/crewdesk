@@ -3,12 +3,19 @@
 import type { UseFormReturn } from "react-hook-form";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PROJECT_FIELD_LABELS, type ProjectFormValues } from "@/features/projects/editor-model";
 import { fieldClass, overlineClass } from "@/lib/form-styles";
 
 const hintClass = "text-[10px] text-[var(--mute)]";
 
-/** The project form's three fields. The small dialog and the editor sheet render the same ones,
+/** The project form's fields. The small dialog and the editor sheet render the same ones,
  *  so they cannot accept different projects. */
 export function ProjectFields({ form }: { form: UseFormReturn<ProjectFormValues> }) {
   return (
@@ -55,6 +62,37 @@ export function ProjectFields({ form }: { form: UseFormReturn<ProjectFormValues>
             <FormControl>
               <Input {...field} placeholder="main" className={fieldClass} />
             </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+
+      <FormField
+        control={form.control}
+        name="deliveryMode"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel className={overlineClass}>{PROJECT_FIELD_LABELS.deliveryMode}</FormLabel>
+            <FormControl>
+              <Select
+                value={field.value}
+                onValueChange={(value: string | null) =>
+                  field.onChange(value === "trunk" ? "trunk" : "branch")
+                }
+              >
+                <SelectTrigger className="w-full" aria-label={PROJECT_FIELD_LABELS.deliveryMode}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="branch">Branch (agent/&lt;runId&gt; PR review)</SelectItem>
+                  <SelectItem value="trunk">Trunk (direct fast-forward push)</SelectItem>
+                </SelectContent>
+              </Select>
+            </FormControl>
+            <p className={hintClass}>
+              Branch pushes to agent/&lt;runId&gt; for review; Trunk fast-forwards the default
+              branch directly (non-force).
+            </p>
             <FormMessage />
           </FormItem>
         )}

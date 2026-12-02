@@ -93,7 +93,18 @@ export type WorkflowNode = NodeCommon &
         prompt?: string;
         repo?: string;
       }
-    | { type: "script"; code: string; runtime?: "bun"; timeoutMs?: number }
+    | {
+        type: "script";
+        code: string;
+        runtime?: "bun";
+        timeoutMs?: number;
+        /** Attached projectId: runs script with cwd set to the execution's shared
+         *  Requirement git worktree (still noNetwork inside sandbox). */
+        repo?: string;
+        /** Host-executed git commit + push after the script succeeds (requires repo).
+         *  Credentials never enter the script sandbox. */
+        publish?: { message: string; note?: string };
+      }
     | { type: "human"; question?: string; form?: Record<string, FormField>; timeoutMs?: number }
   );
 

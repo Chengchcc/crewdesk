@@ -1118,4 +1118,85 @@ describe("rework in the execution service", () => {
     expect(row.status).toBe("failure");
     expect(row.error).toContain("rejected");
   });
+
+  test("repo-aware script node resolves shared Requirement worktree and runs host publish", async () => {
+    const fake = ramPort();
+    const openedReqs: string[] = [];
+    let seenWorktree: string | undefined;
+    let published: Record<string, unknown> | null = null;
+    const svc = createWorkflowExecutionService({
+      port: fake.port,
+      nodeRunners: {
+        script: {
+          run: async (_node: unknown, ctx: { context: { worktreePath?: string } }) => {
+            seenWorktree = ctx.context.worktreePath;
+            return { output: { filesSynced: 3 } };
+          },
+        },
+      } as never,
+      idGen: () => "e-repo-script",
+      ensureRequirementForExecution: ({ projectId }) => {
+        openedReqs.push(projectId);
+        return "req-shared-1";
+      },
+      resolveWorktree: async ({ requirementId, projectId }) =>
+        `/tmp/wt/${requirementId}/${projectId}`,
+      publishWorktree: async (input) => {
+        published = input as unknown as Record<string, unknown>;
+        return {
+          branch: "main",
+          commits: 1,
+          compareUrl: "https://github.com/org/novel/commits/main",
+        };
+      },
+    });
+    const definition = parseWorkflow({
+      version: 1,
+      id: "sync-novel",
+      nodes: [
+        { id: "start", type: "start" },
+        {
+          id: "sync",
+          type: "script",
+          repo: "novel-proj",
+          code: "export default async () => ({ filesSynced: 3 })",
+          publish: { message: "chore: sync novel", note: "from workflow" },
+        },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "sync" },
+        { from: "sync", to: "done" },
+      ],
+    });
+    const result = await svc.runToCompletion("e-repo-script", {
+      workflowId: "sync-novel",
+      definition,
+      input: {},
+    });
+    expect(result.status).toBe("success");
+    expect(openedReqs).toEqual(["novel-proj"]);
+    expect(seenWorktree).toBe("/tmp/wt/req-shared-1/novel-proj");
+    expect(published).toMatchObject({
+      worktree: "/tmp/wt/req-shared-1/novel-proj",
+      projectId: "novel-proj",
+      executionId: "e-repo-script",
+      nodeId: "sync",
+      message: "chore: sync novel",
+      note: "from workflow",
+    });
+    const syncRun = (fake.nodeRuns as Array<{ nodeId: string; output?: unknown }>).find(
+      (r) => r.nodeId === "sync",
+    );
+    expect(syncRun?.output).toEqual({
+      filesSynced: 3,
+      _publish: {
+        branch: "main",
+        commits: 1,
+        compareUrl: "https://github.com/org/novel/commits/main",
+      },
+    });
+    const events = fake.events as Array<{ event: string }>;
+    expect(events.some((e) => e.event === "node_published")).toBe(true);
+  });
 });

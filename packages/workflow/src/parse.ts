@@ -142,6 +142,24 @@ function parseNode(raw: unknown, issues: string[]): WorkflowNode | undefined {
       if (code) node.code = code;
       if (raw.runtime === "bun") node.runtime = "bun";
       if (typeof raw.timeoutMs === "number" && raw.timeoutMs > 0) node.timeoutMs = raw.timeoutMs;
+      if (typeof raw.repo === "string" && raw.repo.trim() !== "") node.repo = raw.repo.trim();
+      if (raw.publish !== undefined) {
+        if (!isRecord(raw.publish)) {
+          issues.push(`node "${id}" publish must be an object`);
+        } else {
+          if (!node.repo) {
+            issues.push(`node "${id}" script publish requires repo`);
+          }
+          const msg = nonEmptyString(raw.publish.message, `node "${id}" publish.message`, issues);
+          if (msg) {
+            const pub: { message: string; note?: string } = { message: msg };
+            if (typeof raw.publish.note === "string" && raw.publish.note.trim() !== "") {
+              pub.note = raw.publish.note;
+            }
+            node.publish = pub;
+          }
+        }
+      }
       break;
     }
     case "human": {

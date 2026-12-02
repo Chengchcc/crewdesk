@@ -167,7 +167,9 @@ export function workflowRoutes(deps: {
           valid = true;
           triggers = parsed.triggers as { type: "cron"; cron: string; enabled?: boolean }[];
           scriptNodesBlocked =
-            parsed.nodes.some((n) => n.type === "script") && deps.scriptsEnabled !== true;
+            parsed.nodes.some((n) => n.type === "script") &&
+            deps.scriptsEnabled !== true &&
+            !store.isHumanApproved(workflowId);
         } catch (err) {
           valid = false;
           error = err instanceof Error ? err.message : String(err);
@@ -208,8 +210,16 @@ export function workflowRoutes(deps: {
             ? store.readParsed(body.workflowId)
             : null;
         const risk = parsed ? classifyWorkflowRisk(prev, parsed) : null;
+        const alreadyApproved = Boolean(
+          body.workflowId &&
+            WORKFLOW_ID_RE.test(body.workflowId) &&
+            store.isHumanApproved(body.workflowId) &&
+            (risk?.scriptNodes.length ?? 0) === 0,
+        );
         const scriptNodesBlocked =
-          Boolean(parsed?.nodes.some((n) => n.type === "script")) && deps.scriptsEnabled !== true;
+          Boolean(parsed?.nodes.some((n) => n.type === "script")) &&
+          deps.scriptsEnabled !== true &&
+          !alreadyApproved;
         return {
           valid: issues.length === 0,
           issues,

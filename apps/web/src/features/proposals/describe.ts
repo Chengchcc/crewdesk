@@ -79,6 +79,8 @@ function projectLines(payload: Record<string, unknown>, names: DescribeNames): s
   if (repository !== "") lines.push(`repository: ${repository}`);
   const branch = textOf(payload.defaultBranch);
   if (branch !== "") lines.push(`branch: ${branch}`);
+  const deliveryMode = textOf(payload.deliveryMode);
+  if (deliveryMode !== "") lines.push(`delivery mode: ${deliveryMode}`);
   if (payload.repoUrl === "") lines.push("repository: cleared");
   if (payload.defaultBranch === "") lines.push("branch: cleared");
   if (Array.isArray(payload.attachTo)) {

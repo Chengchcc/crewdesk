@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkflowDefinition } from "@chengchenccc/workflow";
@@ -77,6 +77,17 @@ describe("classifyWorkflowRisk (ADR 0084 D2)", () => {
       ),
     };
     expect(classifyWorkflowRisk(withScript, scriptEdited).reasons).toEqual(["script"]);
+
+    // Adding repo or publish to an existing script node also requires approval.
+    const repoAdded: WorkflowDefinition = {
+      ...withScript,
+      nodes: withScript.nodes.map((n) =>
+        n.id === "calc" && n.type === "script"
+          ? { ...n, repo: "novel", publish: { message: "chore: sync" } }
+          : n,
+      ),
+    };
+    expect(classifyWorkflowRisk(withScript, repoAdded).reasons).toEqual(["script"]);
   });
 
   test("enabled cron trigger requires cron approval; disabled or unchanged cron does not", () => {
@@ -170,5 +181,78 @@ describe("createFsWorkflowStore (ADR 0084 D1 git history & revert)", () => {
     expect(() => store.write("../escape", baseDef(), { author: "user", summary: "bad" })).toThrow(
       /invalid workflow id/,
     );
+  });
+
+  test("isHumanApproved distinguishes human/adopted commits from agent script edits and dirty files", () => {
+    const dir = makeTempDir();
+    const store = createFsWorkflowStore(dir);
+    expect(store.isHumanApproved("deploy-sop")).toBe(false);
+
+    const withScript = baseDef({
+      nodes: [
+        { id: "start", type: "start" },
+        { id: "calc", type: "script", code: "export default async () => ({ ok: 1 })" },
+        { id: "build", type: "agent", agentId: "coder", prompt: "Build v1" },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "calc" },
+        { from: "calc", to: "build" },
+        { from: "build", to: "done" },
+      ],
+    });
+
+    // Agent-only commit is never human-approved.
+    store.write("deploy-sop", baseDef(), { author: "agent:default", summary: "agent draft" });
+    expect(store.isHumanApproved("deploy-sop")).toBe(false);
+
+    // Human adoption approves the workflow including its script node.
+    store.write("deploy-sop", withScript, {
+      author: "user (adopted proposal)",
+      summary: "adopt proposal",
+    });
+    expect(store.isHumanApproved("deploy-sop")).toBe(true);
+
+    // Subsequent agent edit to an unrelated agent prompt keeps script approval intact.
+    const promptOnlyEdit: WorkflowDefinition = {
+      ...withScript,
+      nodes: withScript.nodes.map((n) =>
+        n.id === "build" && n.type === "agent" ? { ...n, prompt: "Build v2" } : n,
+      ),
+    };
+    store.write("deploy-sop", promptOnlyEdit, {
+      author: "agent:default",
+      summary: "tweak agent prompt",
+    });
+    expect(store.isHumanApproved("deploy-sop")).toBe(true);
+
+    // Any agent edit to script code invalidates approval.
+    const scriptAltered: WorkflowDefinition = {
+      ...promptOnlyEdit,
+      nodes: promptOnlyEdit.nodes.map((n) =>
+        n.id === "calc" && n.type === "script"
+          ? { ...n, code: "export default async () => ({ ok: 2 })" }
+          : n,
+      ),
+    };
+    store.write("deploy-sop", scriptAltered, {
+      author: "agent:default",
+      summary: "unapproved script edit",
+    });
+    expect(store.isHumanApproved("deploy-sop")).toBe(false);
+
+    // Human save re-approves; out-of-band dirty file invalidates approval.
+    const humanFixed: WorkflowDefinition = {
+      ...scriptAltered,
+      nodes: scriptAltered.nodes.map((n) =>
+        n.id === "calc" && n.type === "script"
+          ? { ...n, code: "export default async () => ({ ok: 3 })" }
+          : n,
+      ),
+    };
+    store.write("deploy-sop", humanFixed, { author: "user", summary: "human save" });
+    expect(store.isHumanApproved("deploy-sop")).toBe(true);
+    writeFileSync(join(dir, "deploy-sop.workflow.json"), `${JSON.stringify(baseDef())}\n`);
+    expect(store.isHumanApproved("deploy-sop")).toBe(false);
   });
 });

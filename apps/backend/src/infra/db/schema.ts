@@ -209,6 +209,9 @@ export const conversationLedger = sqliteTable(
 );
 
 // ─── project ───────────────────────────────────────────────────────
+export const PROJECT_DELIVERY_MODES = ["branch", "trunk"] as const;
+export type ProjectDeliveryMode = (typeof PROJECT_DELIVERY_MODES)[number];
+
 export const project = sqliteTable(
   "project",
   {
@@ -216,6 +219,9 @@ export const project = sqliteTable(
     name: text().notNull(),
     repoUrl: text(),
     defaultBranch: text(),
+    /** ADR 0076 extension: "branch" pushes agent/<runId> for PR review (default);
+     *  "trunk" fast-forwards <defaultBranch> directly for single-stream doc/novel repos. */
+    deliveryMode: text("delivery_mode").notNull().default("branch"),
     createdAt: integer({ mode: "number" }).notNull(),
     updatedAt: integer({ mode: "number" }).notNull(),
   },
@@ -400,7 +406,10 @@ export const conversationLedgerSelectSchema = createSelectSchema(conversationLed
   undone: (s) => s.transform((v: number) => v !== 0),
 });
 
-export const projectSelectSchema = createSelectSchema(project);
+export const projectSelectSchema = createSelectSchema(project, {
+  deliveryMode: (s) =>
+    s.transform((v): ProjectDeliveryMode => (v === "trunk" ? "trunk" : "branch")),
+});
 
 /** Convert boolean to 0|1 for integer columns. Single source of truth
 

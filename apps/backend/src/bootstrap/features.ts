@@ -535,6 +535,7 @@ export async function installFeatures(services: BackendServices): Promise<Instal
     artifactService,
     requirementSvc,
     workspaceSvc,
+    projectSvc,
     proposalSvc,
     reminderSvc,
     entityLabels,

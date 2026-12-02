@@ -79,6 +79,10 @@ export function ProjectDetailSheet({
             <DetailRow label={t("Repository")} value={project.repoUrl ?? "—"} />
             <DetailRow label={t("Default branch")} value={project.defaultBranch ?? "—"} />
             <DetailRow
+              label={t("Delivery mode")}
+              value={project.deliveryMode === "trunk" ? t("Trunk") : t("Branch")}
+            />
+            <DetailRow
               label={t("Created")}
               value={new Date(project.createdAt).toLocaleDateString()}
             />

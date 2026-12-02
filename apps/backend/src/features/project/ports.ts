@@ -1,10 +1,11 @@
-import type { ProjectRow } from "./domain.js";
+import type { ProjectDeliveryMode, ProjectRow } from "./domain.js";
 
 export interface CreateProjectRecord {
   projectId: string;
   name: string;
   repoUrl: string | null;
   defaultBranch: string | null;
+  deliveryMode: ProjectDeliveryMode;
   createdAt: number;
 }
 
@@ -12,6 +13,7 @@ export interface UpdateProjectRecord {
   name?: string;
   repoUrl?: string | null;
   defaultBranch?: string | null;
+  deliveryMode?: ProjectDeliveryMode;
   updatedAt: number;
 }
 
