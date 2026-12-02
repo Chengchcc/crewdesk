@@ -168,6 +168,11 @@ Two layers: **packages/workflow** (pure domain: `WorkflowDefinition` DSL, `compu
 - Workflow: node failures are captured per node-run; the execution terminalizes as failure (cancel unwinds the drive loop)
 - Agent: `permissionMode="ask"` tools go through the approval pipeline (`approval_request` event → `resolve_approval`; timeout denies)
 
+### Drizzle Migrations & Snapshots
+Whenever `apps/backend/src/infra/db/schema.ts` or `apps/lark-bot/src/db/schema.ts` changes, migrations AND `meta/*_snapshot.json` must stay in sync — CI runs `bash scripts/gen-drizzle.sh` (non-TTY) and fails immediately if `drizzle-kit generate` detects any schema-vs-snapshot drift:
+- Prefer generating migrations with `bash scripts/gen-drizzle.sh` (updates SQL, `meta/_journal.json`, and `meta/<NNNN>_snapshot.json` together).
+- If you hand-write a SQL migration (`00NN_*.sql`) and edit `meta/_journal.json`, you MUST also generate and commit the matching `meta/<NNNN>_snapshot.json` (with `prevId` pointing to the previous snapshot's `id`) and verify `bash scripts/gen-drizzle.sh` exits 0 with `No schema changes, nothing to migrate`.
+
 ### Web UI: use the component library, never native controls
 In `apps/web`, reach for `@/components/ui/*` before a raw HTML element:
 - Buttons → `Button` (`@/components/ui/button`); icon-only actions get a
