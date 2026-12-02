@@ -162,6 +162,28 @@ Suppose Chapter 12 passes continuity, yet the climactic dialogue feels too polit
 2. Override one knob — swap the model (say, compare Claude Sonnet vs. DeepSeek prose cadence), raise effort, or tighten a beat instruction in the prompt.
 3. Compare the forked draft against the original branch, keep whichever hits harder, and let the Archivist sync only the winning canon to your Git Wiki.
 
+## Step 5: Real Output from a Live Novel — Adding a Visual Concept Artist Worker
+
+This setup isn't hypothetical. We are actively running it on an open-source hard sci-fi novel, [**The Bubble Constant (《气泡常量》)**](https://github.com/Chengchcc/bubble-constant) (9 of 18 chapters drafted and audited in Git, complete with `STORY_BIBLE.md`, `wiki/characters/`, `wiki/threads/`, and per-chapter review reports).
+
+Because CrewDesk isolates every role via its own `SOUL.md` and skill mounts, extending the text pipeline into a **visual production studio** required zero changes to the Showrunner, Chapter Writer, Continuity Editor, or Archivist:
+
+1. Add a fifth Worker (`Visual Concept Artist`) bound to the same `ai-novel` project with a canvas-generation CLI skill mounted in its `.oma/skills/`.
+2. The Worker reads `STORY_BIBLE.md` and `wiki/characters/*.md` to generate locked **2K character sheets** (Seedream 5.5) and writes each character's canvas reference Node ID into [`wiki/visual-bible.md`](https://github.com/Chengchcc/bubble-constant/blob/main/wiki/visual-bible.md).
+3. Whenever a volume reaches a climax chapter, the Worker renders **16:9 key scene stills** by explicitly referencing those character Node IDs — locking faces, wardrobes, and visual motifs across the entire book.
+
+![Six character sheets generated from the Git Wiki Story Bible of The Bubble Constant: Lin Zhou, Su Man, Shen Huaian, Zhou Ye, Tang Tang, and Chen Jingming](../screenshots/novel-characters-sheet.jpg)
+
+Look at how the same character designs carry cleanly into multi-character key scenes directly from the manuscript:
+
+![Chapter 8 concept still: Lin Zhou and Su Man crouching before 24 mining GPUs and five monitors showing distinct latent-space topologies during a thunderstorm](../screenshots/novel-scene-ch08-topology-zoo.jpg)
+
+![Chapter 10 concept still: Zhou Ye in his Saturn tee grabbing Lin Zhou's shoulder as the flat-ring monitor turns emerald green while Su Man spins around by the server rack](../screenshots/novel-scene-ch10-flat-ring-green.jpg)
+
+![Chapter 12 concept still: Chen Jingming, Lin Zhou, Su Man, and Zhou Ye standing before the Qinghai Lenghu plateau observatory's all-sky cosmic phase-bubble map](../screenshots/novel-scene-ch12-bubble-wall.jpg)
+
+Every image is committed back to the novel's Git repository under `assets/` and cross-linked into each character's Wiki profile — turning the Story Bible into a single text-and-visual source of truth.
+
 ## Practical Tips Before You Start Chapter 1
 
 - **Keep `SOUL.md` concrete about prose taste.** "Write well" produces generic AI cadence. Give the Chapter Writer explicit negatives ("no breathy cliffhangers every paragraph, no explaining a character's emotion right after showing their action") and give the Continuity Editor a concrete cliché blacklist.

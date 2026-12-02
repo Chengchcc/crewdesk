@@ -163,6 +163,28 @@ CrewDesk 的 Wiki 本身就是提交在 Git 里的纯 Markdown 文件：每次�
 2. 调一个旋钮——比如切一个模型（对比 Claude Sonnet 和 DeepSeek 的叙事质感）、调高思考力度，或者微调某一段的情绪指令；
 3. 把分叉出来的新版本和原分支并排对照，留更有张力的那一版合并，再让档案员把定稿事实同步进 Wiki。
 
+## 第五步：真实实产案例（《气泡常量》）——加一位「美术设定」Worker
+
+上面这套架构不是纸上谈兵。我们正在用它真实连载一部开源硬科幻长篇 [**《气泡常量》（The Bubble Constant）**](https://github.com/Chengchcc/bubble-constant)（目前已走完 9 / 18 章的起草、审校与 Wiki 闸门回写，仓库里完整保留了 `STORY_BIBLE.md`、`wiki/` 伏笔状态机与逐章审稿报告）。
+
+因为 CrewDesk 用独立 `SOUL.md` 和 Skill 挂载隔离每个 Worker，把纯文字编辑部升级成**图文并行的视觉设定流水线**时，完全不需要改动总编、主笔、审校或档案员：
+
+1. 新增第五位 Worker **`美术设定`**，绑定到同一个 `ai-novel` 项目，并在其 `.oma/skills/` 下挂载即梦画布 CLI Skill；
+2. `美术设定` 直接读取 `STORY_BIBLE.md` 与 `wiki/characters/*.md`，生成 6 位核心角色的 **2K 定妆设定图**（Seedream 5.5），并把每位角色在画布中的锁定节点 ID 写进 [`wiki/visual-bible.md`](https://github.com/Chengchcc/bubble-constant/blob/main/wiki/visual-bible.md)；
+3. 每当写到关键高潮章节，`美术设定` 通过画布上游引用显式锁定角色节点，产出 **16:9 电影剧照级概念图**——跨场景人脸、穿搭与道具高度统一。
+
+![《气泡常量》6 位核心角色 2K 设定图：林舟、苏漫、沈怀安、周野、唐棠、陈景明](../screenshots/novel-characters-sheet.jpg)
+
+下面三张关键情节概念图全部直接引用上述角色节点生成，可以看到同一批角色在多人对手戏与宏大场景中保持了极高的一致性：
+
+![第二卷第 8 章概念剧照：雷雨夜城北废弃矿场 24 卡显卡阵前，林舟与苏漫面对五屏拓扑动物园](../screenshots/novel-scene-ch08-topology-zoo.jpg)
+
+![第三卷第 10 章概念剧照：全墙红警下唯独平环亮起翡翠绿屏，穿土星 T 恤的周野攥住林舟肩膀，苏漫在机架旁猛然回头](../screenshots/novel-scene-ch10-flat-ring-green.jpg)
+
+![第三卷第 12 章概念剧照：青海冷湖高原天文台黎明主控厅，陈景明、林舟、苏漫、周野站在十八亿光年宇宙相变气泡巨幕前](../screenshots/novel-scene-ch12-bubble-wall.jpg)
+
+所有图片均已自动归档到小说仓库的 `assets/` 目录并回链到对应 `wiki/characters/*.md` 人物页——活体设定集从此不再只是纯文本，而是随剧情同步演进的「文字 + 视觉」单一事实源。
+
 ## 开写第一章前的三条实在建议
 
 - **`SOUL.md` 里多写“不要什么”，少写空话。** 写“文笔优美”只会换来千篇一律的翻译腔。直接给主笔写明禁令（比如“禁止每段结尾强行升华”“动作之后不要再补一句心理旁白解释”），同时给审校配一份常见 AI 套话黑名单。
