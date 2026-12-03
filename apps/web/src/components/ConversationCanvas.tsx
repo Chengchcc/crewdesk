@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
+  Check,
   CornerLeftUp,
   Download,
   FileText,
@@ -15,6 +16,7 @@ import {
   MessageSquare,
   PanelRight,
   PanelRightClose,
+  Pencil,
   Play,
   Sparkles,
   Target,
@@ -45,13 +47,14 @@ import { fmtBytes } from "@/components/ops/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EntityLink } from "@/components/ui/entity-link";
+import { Input } from "@/components/ui/input";
 import { RoleAvatar, roleKindOf } from "@/components/ui/role-avatar";
 import { useAgentList } from "@/features/agents/hooks";
 import { useArtifacts } from "@/features/artifacts/hooks";
 import { useCodingTerminals } from "@/features/coding/hooks";
 import { resolveEditorReturn } from "@/features/conversations/editor-return";
 import { extractConversationTurns } from "@/features/conversations/golden-extract";
-import { useConversationTitle } from "@/features/conversations/hooks";
+import { useConversationTitle, useRenameConversation } from "@/features/conversations/hooks";
 import {
   buildReplayFrames,
   replayStreamableText,
@@ -179,7 +182,35 @@ export function ConversationCanvas({
   const skills: readonly SkillCommand[] = skillsQuery.data ?? [];
 
   const { data: titleRow } = useConversationTitle(conversationId);
+  const renameConversation = useRenameConversation();
   const title = titleRow ? conversationDisplayName(titleRow) : agentName;
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+
+  function beginRenameTitle() {
+    setTitleDraft(title);
+    setEditingTitle(true);
+  }
+
+  function submitRenameTitle() {
+    const trimmed = titleDraft.trim();
+    if (!trimmed || trimmed === title) {
+      setEditingTitle(false);
+      return;
+    }
+    renameConversation.mutate(
+      { conversationId, title: trimmed },
+      {
+        onSuccess: () => {
+          setEditingTitle(false);
+          toast.success(t("Session renamed"));
+        },
+        onError: (err) => {
+          toast.error(err instanceof Error ? err.message : t("Rename failed"));
+        },
+      },
+    );
+  }
   const parentConversationId =
     (titleRow &&
     "parentConversationId" in titleRow &&
@@ -809,13 +840,72 @@ export function ConversationCanvas({
 
           <RoleAvatar kind={mark} name={agentName} size="sm" />
 
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h1
-              title={title}
-              className="min-w-0 truncate text-sm font-[550] tracking-[-0.2px] text-(--ink)"
-            >
-              {title}
-            </h1>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {editingTitle ? (
+              <div className="flex min-w-0 max-w-md flex-1 items-center gap-1">
+                <Input
+                  autoFocus
+                  value={titleDraft}
+                  disabled={renameConversation.isPending}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      submitRenameTitle();
+                    } else if (e.key === "Escape") {
+                      setEditingTitle(false);
+                    }
+                  }}
+                  aria-label={t("Session title")}
+                  className="h-7 min-w-0 flex-1 border-(--hairline) bg-(--panel) px-2 text-xs text-(--ink)"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={renameConversation.isPending}
+                  onClick={submitRenameTitle}
+                  aria-label={t("Save title")}
+                  title={t("Save title")}
+                  className="shrink-0 text-(--ok) hover:text-(--ok)"
+                >
+                  <Check className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={renameConversation.isPending}
+                  onClick={() => setEditingTitle(false)}
+                  aria-label={t("Cancel")}
+                  title={t("Cancel")}
+                  className="shrink-0 text-(--mute) hover:text-(--ink)"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <div className="group flex min-w-0 items-center gap-1">
+                <h1
+                  title={t("{title} (double-click to rename)", { title })}
+                  onDoubleClick={beginRenameTitle}
+                  className="min-w-0 cursor-text truncate text-sm font-[550] tracking-[-0.2px] text-(--ink)"
+                >
+                  {title}
+                </h1>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={beginRenameTitle}
+                  aria-label={t("Rename session")}
+                  title={t("Rename session")}
+                  className="shrink-0 text-(--faint) opacity-60 transition-opacity hover:text-(--ink) hover:opacity-100 group-hover:opacity-100"
+                >
+                  <Pencil className="size-3" />
+                </Button>
+              </div>
+            )}
             {primaryAgentId ? (
               <Link
                 href={`/team/${encodeURIComponent(primaryAgentId)}`}

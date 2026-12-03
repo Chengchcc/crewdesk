@@ -3,9 +3,11 @@
 import { budgetGateSchema } from "@chengchenccc/api-contract";
 import type { AskQuestionInput } from "@chengchenccc/message";
 import { toEditorGraph, type WorkflowDefinition } from "@chengchenccc/workflow";
+import { ArrowRightLeft, ExternalLink, Loader2, MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -17,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { AskQuestionCard } from "./AskQuestionCard";
@@ -31,6 +34,7 @@ export type TraceNodeRun = {
   seq: number;
   nodeId: string;
   status: string;
+  conversationId?: string | null;
   output?: Record<string, unknown>;
   routedTo?: string[];
 };
@@ -38,6 +42,7 @@ export type TraceExecution = {
   executionId: string;
   workflowId: string;
   triggeredBy?: string | null;
+  conversationId?: string | null;
   definition: WorkflowDefinition;
   input: Record<string, unknown>;
   store: Record<string, unknown>;
@@ -76,6 +81,20 @@ function fmtDuration(createdAt: number, terminalAt: number | undefined): string 
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+function resolveAgentNodeRoom(
+  execution: Pick<TraceExecution, "workflowId" | "executionId" | "definition">,
+  nodeRuns: readonly TraceNodeRun[],
+  nodeId: string,
+): { roomId: string; hasRun: boolean } {
+  const latestRun = [...nodeRuns].reverse().find((r) => r.nodeId === nodeId);
+  const roomId =
+    latestRun?.conversationId ??
+    (execution.definition.sessionMode === "shared"
+      ? `workflow:${execution.workflowId}:${nodeId}`
+      : `workflow:${execution.executionId}:${nodeId}`);
+  return { roomId, hasRun: latestRun !== undefined };
+}
+
 export function ExecutionTraceView({
   execution,
   events,
@@ -97,7 +116,29 @@ export function ExecutionTraceView({
   const [index, setIndex] = useState(Math.max(0, events.length - 1));
   const followTail = useRef<"following" | "scrubbed">("following");
   const [liveEvents, setLiveEvents] = useState<TraceEvent[]>(events);
+  const [liveNodeRuns, setLiveNodeRuns] = useState<TraceNodeRun[]>(nodeRuns);
   useEffect(() => setLiveEvents(events), [events]);
+  useEffect(() => setLiveNodeRuns(nodeRuns), [nodeRuns]);
+  const [nodeContextMenu, setNodeContextMenu] = useState<{
+    nodeId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!nodeContextMenu) return;
+    const close = () => setNodeContextMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNodeContextMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+    };
+  }, [nodeContextMenu]);
   // Auto-scroll the pending ask card into view when a human gate opens, so
   // the reviewer never has to hunt for it above a long run log.
   const askCardRef = useRef<HTMLDivElement | null>(null);
@@ -144,6 +185,7 @@ export function ExecutionTraceView({
       const trace = await api.getWorkflowExecutionTrace(execution.executionId).catch(() => null);
       if (!trace || stopped) return;
       setLiveEvents(trace.events);
+      setLiveNodeRuns(trace.nodeRuns);
       const moved = trace.execution?.status !== execution.status;
       const before = trace.pendingHuman ?? null;
       const gate = before !== (pendingHuman ?? null);
@@ -171,6 +213,88 @@ export function ExecutionTraceView({
   );
   const [zoomApi, setZoomApi] = useState<Parameters<typeof DagStatsBar>[0]["zoom"] | null>(null);
   const [followLive, setFollowLive] = useState<"following" | "paused">("following");
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffInstruction, setHandoffInstruction] = useState("");
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [replayingNodeId, setReplayingNodeId] = useState<string | null>(null);
+
+  const replayableNodes = useMemo(() => {
+    const latestByNode = new Map<string, TraceNodeRun>();
+    for (const r of liveNodeRuns) latestByNode.set(r.nodeId, r);
+    return execution.definition.nodes
+      .filter((n) => n.type !== "start" && n.type !== "end" && latestByNode.has(n.id))
+      .map((n) => ({
+        id: n.id,
+        label: (n as { label?: string }).label ?? n.id,
+        status: latestByNode.get(n.id)?.status ?? "unknown",
+      }));
+  }, [execution.definition.nodes, liveNodeRuns]);
+
+  function handleNodeContextMenu(nodeId: string, event: ReactMouseEvent) {
+    const graphNode = graph.nodes.find((n) => n.id === nodeId);
+    if (!graphNode) return;
+    const isAgent = graphNode.type === "agent";
+    const isReplayable = replayableNodes.some((r) => r.id === nodeId);
+    if (!isAgent && !isReplayable) return;
+    event.preventDefault();
+    const menuWidth = 224;
+    const menuHeight = 148;
+    const x =
+      typeof window !== "undefined"
+        ? Math.min(event.clientX, Math.max(8, window.innerWidth - menuWidth - 8))
+        : event.clientX;
+    const y =
+      typeof window !== "undefined"
+        ? Math.min(event.clientY, Math.max(8, window.innerHeight - menuHeight - 8))
+        : event.clientY;
+    setNodeContextMenu({ nodeId, x, y });
+  }
+
+  async function handleHandoffToAgent() {
+    if (!pendingHuman) return;
+    setHandoffBusy(true);
+    try {
+      const res = await api.handoffWorkflowHumanTask(execution.executionId, {
+        nodeId: pendingHuman.nodeId,
+        ...(handoffInstruction.trim() ? { instruction: handoffInstruction.trim() } : {}),
+      });
+      toast.success(t("Handed off to agent"));
+      setHandoffInstruction("");
+      setHandoffOpen(false);
+      if (res.conversationId) {
+        router.push(`/chat/${encodeURIComponent(res.conversationId)}`);
+      } else {
+        router.refresh();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("Handoff failed"));
+    } finally {
+      setHandoffBusy(false);
+    }
+  }
+
+  async function handleReplayFrom(nodeId: string) {
+    const ok = await confirm({
+      title: t("Replay workflow from node “{node}”?", { node: nodeId }),
+      description: t(
+        "Completed upstream nodes are copied; this node and downstream will run in a new execution.",
+      ),
+      confirmText: t("Replay"),
+    });
+    if (!ok) return;
+    setReplayingNodeId(nodeId);
+    try {
+      const created = await api.replayWorkflowExecution(execution.executionId, {
+        fromNodeId: nodeId,
+      });
+      toast.success(t("Replay execution started"));
+      router.push(`/workflows/${execution.workflowId}/executions/${created.executionId}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("Replay failed"));
+    } finally {
+      setReplayingNodeId(null);
+    }
+  }
   // Stream toggle drives the same live subscription; when paused, the console
   // stops appending (the replay index stays put).
   // A finished execution has nothing left to follow: the badge said "stream
@@ -330,6 +454,8 @@ export function ExecutionTraceView({
               graph={graph}
               nodeStatus={nodeStatus}
               litEdges={litEdges}
+              onNodeContextMenu={handleNodeContextMenu}
+              onPaneClick={() => setNodeContextMenu(null)}
               pendingHuman={
                 budgetGate
                   ? { ...pendingHuman!, nodeId: budgetGate.nodeId }
@@ -455,6 +581,65 @@ export function ExecutionTraceView({
                     />
                   </>
                 )}
+                <div className="mt-3 border-t border-(--hairline)/80 pt-3">
+                  {!handoffOpen ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-(--mute)">
+                        {t("Need to diverge from the fixed DAG?")}
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={handoffBusy}
+                        onClick={() => setHandoffOpen(true)}
+                        className="gap-1.5"
+                      >
+                        <ArrowRightLeft className="size-3" />
+                        {t("Hand off to Agent")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex gap-2">
+                        <Input
+                          value={handoffInstruction}
+                          onChange={(e) => setHandoffInstruction(e.target.value)}
+                          placeholder={t("Optional instruction for the agent…")}
+                          className="h-8 flex-1 border-(--hairline) bg-(--canvas) text-xs"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !handoffBusy) void handleHandoffToAgent();
+                          }}
+                        />
+                        <Button
+                          size="sm"
+                          disabled={handoffBusy}
+                          onClick={() => void handleHandoffToAgent()}
+                          className="gap-1.5"
+                        >
+                          {handoffBusy ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <ArrowRightLeft className="size-3.5" />
+                          )}
+                          {t("Confirm handoff")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={handoffBusy}
+                          onClick={() => setHandoffOpen(false)}
+                        >
+                          {t("Cancel")}
+                        </Button>
+                      </div>
+                      <p className="text-[11px] text-(--mute)">
+                        {t(
+                          "Exits the fixed workflow cleanly and wakes the host agent with the shared workspace and context intact.",
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
             <RunConsole events={liveEvents.slice(0, index + 1)} />
@@ -490,28 +675,81 @@ export function ExecutionTraceView({
                 ))}
               </div>
             )}
+          {execution.conversationId && (
+            <div className="border-b p-3 text-xs">
+              <div className="mb-1 font-semibold">{t("Host conversation")}</div>
+              <Link
+                href={`/chat/${encodeURIComponent(execution.conversationId)}`}
+                className="flex items-center justify-between py-1 text-(--info) hover:text-(--primary)"
+              >
+                <span className="flex items-center gap-1.5 truncate font-mono text-[11px]">
+                  <MessageSquare className="size-3 shrink-0" />
+                  {execution.conversationId.slice(0, 14)}…
+                </span>
+                <span>{t("Open")} →</span>
+              </Link>
+            </div>
+          )}
           {graph.nodes.filter((n) => n.type === "agent").length > 0 && (
             <div className="border-b p-3 text-xs">
               <div className="mb-1 font-semibold">{t("Agent conversations")}</div>
               {graph.nodes
-                .filter((n) => n.type === "agent" && nodeRuns.some((r) => r.nodeId === n.id))
-                .map((n) => (
-                  <Link
-                    key={n.id}
-                    href={`/chat/${encodeURIComponent(`workflow:${execution.executionId}:${n.id}`)}`}
-                    className="flex items-center justify-between border-b py-1 text-(--info) hover:text-(--primary)"
-                  >
-                    <span>{n.label}</span>
-                    <span>{t("View")} →</span>
-                  </Link>
-                ))}
+                .filter((n) => n.type === "agent" && liveNodeRuns.some((r) => r.nodeId === n.id))
+                .map((n) => {
+                  const { roomId } = resolveAgentNodeRoom(execution, liveNodeRuns, n.id);
+                  return (
+                    <Link
+                      key={n.id}
+                      href={`/chat/${encodeURIComponent(roomId)}`}
+                      className="flex items-center justify-between border-b py-1 text-(--info) hover:text-(--primary)"
+                    >
+                      <span>{n.label}</span>
+                      <span>{t("View")} →</span>
+                    </Link>
+                  );
+                })}
               {graph.nodes.filter(
-                (n) => n.type === "agent" && !nodeRuns.some((r) => r.nodeId === n.id),
+                (n) => n.type === "agent" && !liveNodeRuns.some((r) => r.nodeId === n.id),
               ).length > 0 && (
                 <p className="pt-1 text-[10px] text-(--faint)">
                   {t("Some agent nodes never ran (not reachable) — no conversation.")}
                 </p>
               )}
+            </div>
+          )}
+          {replayableNodes.length > 0 && (
+            <div className="border-b p-3 text-xs">
+              <div className="mb-1 font-semibold">{t("Replay from node")}</div>
+              <p className="mb-2 text-[10px] text-(--faint)">
+                {t("Copies completed upstream nodes and re-runs from the selected step.")}
+              </p>
+              <div className="space-y-1">
+                {replayableNodes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex items-center justify-between gap-2 border-b py-1 last:border-b-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-mono text-[11px]">{n.label}</div>
+                      <div className="text-[10px] text-(--faint)">{t(n.status)}</div>
+                    </div>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={replayingNodeId !== null}
+                      onClick={() => void handleReplayFrom(n.id)}
+                      className="shrink-0 gap-1 text-[11px]"
+                    >
+                      {replayingNodeId === n.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <RotateCcw className="size-3" />
+                      )}
+                      {t("Replay")}
+                    </Button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           <div className="p-3 text-xs">
@@ -562,6 +800,86 @@ export function ExecutionTraceView({
           </div>
         </div>
       </div>
+
+      {nodeContextMenu &&
+        (() => {
+          const graphNode = graph.nodes.find((n) => n.id === nodeContextMenu.nodeId);
+          if (!graphNode) return null;
+          const isAgent = graphNode.type === "agent";
+          const { roomId, hasRun } = resolveAgentNodeRoom(
+            execution,
+            liveNodeRuns,
+            nodeContextMenu.nodeId,
+          );
+          const canOpenChat = isAgent && (hasRun || execution.definition.sessionMode === "shared");
+          const chatHref = `/chat/${encodeURIComponent(roomId)}`;
+          const canReplay = replayableNodes.some((r) => r.id === nodeContextMenu.nodeId);
+          return (
+            <div
+              role="menu"
+              style={{ left: nodeContextMenu.x, top: nodeContextMenu.y }}
+              className="fixed z-50 w-56 rounded-xl border border-(--hairline) bg-(--panel)/95 p-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur"
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <div className="truncate px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-(--mute)">
+                {graphNode.label}
+              </div>
+              {isAgent &&
+                (canOpenChat ? (
+                  <>
+                    <Button
+                      role="menuitem"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start gap-2 text-xs font-normal"
+                      onClick={() => {
+                        setNodeContextMenu(null);
+                        router.push(chatHref);
+                      }}
+                    >
+                      <MessageSquare className="size-3.5 text-(--info)" />
+                      <span>{t("Open conversation")}</span>
+                    </Button>
+                    <Button
+                      role="menuitem"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start gap-2 text-xs font-normal"
+                      onClick={() => {
+                        setNodeContextMenu(null);
+                        window.open(chatHref, "_blank", "noopener,noreferrer");
+                      }}
+                    >
+                      <ExternalLink className="size-3.5 text-(--mute)" />
+                      <span>{t("Open in new tab")}</span>
+                    </Button>
+                  </>
+                ) : (
+                  <div className="px-2 py-1.5 text-[11px] text-(--faint)">
+                    {t("Not run yet — no conversation")}
+                  </div>
+                ))}
+              {canReplay && (
+                <Button
+                  role="menuitem"
+                  variant="ghost"
+                  size="sm"
+                  disabled={replayingNodeId !== null}
+                  className="w-full justify-start gap-2 text-xs font-normal"
+                  onClick={() => {
+                    const id = nodeContextMenu.nodeId;
+                    setNodeContextMenu(null);
+                    void handleReplayFrom(id);
+                  }}
+                >
+                  <RotateCcw className="size-3.5 text-(--mute)" />
+                  <span>{t("Replay from this node")}</span>
+                </Button>
+              )}
+            </div>
+          );
+        })()}
 
       {confirmDialog}
     </div>

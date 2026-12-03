@@ -7,7 +7,13 @@ import { createAhpChatWriter } from "./chat-writer.js";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-function fixture(over: { projected?: unknown } = {}) {
+function fixture(
+  over: {
+    projected?: unknown;
+    projectedByTurn?: Record<string, unknown>;
+    hasActiveTurn?: () => boolean;
+  } = {},
+) {
   const sent: Array<{ uri: string; action: Record<string, unknown> }> = [];
   const invalidated: string[] = [];
   const savedImages: Array<{ mediaType: string; bytes: string }> = [];
@@ -27,7 +33,9 @@ function fixture(over: { projected?: unknown } = {}) {
         size: 3,
       };
     },
-    projectedTurn: async () => (over.projected ?? null) as never,
+    projectedTurn: async (_convId, turnId) =>
+      (over.projectedByTurn?.[turnId] ?? over.projected ?? null) as never,
+    ...(over.hasActiveTurn ? { hasActiveTurn: async () => over.hasActiveTurn!() } : {}),
     readRunTurnContext: async () => {
       reads++;
       return {
@@ -207,5 +215,63 @@ describe("the chat channel writer", () => {
     expect(f.sent[1]?.action.part).toMatchObject({
       _meta: { newConversationId: "c2", requestedByRunId: "run-1" },
     });
+  });
+
+  test("a ledger-only workflow alert is announced live when the channel is idle", async () => {
+    const f = fixture({
+      projectedByTurn: {
+        "ledger:42": {
+          startedAt: "2026-12-02T13:18:12.000Z",
+          message: {
+            text: "【Workflow 等待人工确认】novel-chapter-pipeline（执行 ex1，节点 author_review）",
+            origin: { kind: "user" },
+            _meta: { messageId: "msg:c1:system:42", authorAgentId: "system" },
+          },
+          responseParts: [],
+        },
+      },
+    });
+    await f.writer.announceLedgerTurn({ conversationId: "c1", seq: 42 });
+    expect(f.invalidated).toEqual(["ahp-chat:/c1"]);
+    expect(f.types()).toEqual(["chat/turnStarted", "chat/turnComplete"]);
+    expect(f.sent[0]?.action.turnId).toBe("ledger:42");
+  });
+
+  test("a ledger-only alert defers while an active turn is running and flushes after commit", async () => {
+    let active = true;
+    const f = fixture({
+      hasActiveTurn: () => active,
+      projectedByTurn: {
+        "run-1": {
+          startedAt: "2026-12-02T13:18:00.000Z",
+          message: { text: "go", origin: { kind: "user" } },
+          responseParts: [{ kind: "markdown", id: "run-1:text:0", content: "done" }],
+        },
+        "ledger:55": {
+          startedAt: "2026-12-02T13:18:12.000Z",
+          message: {
+            text: "【Workflow 等待人工确认】wf（执行 ex2，节点 gate）",
+            origin: { kind: "user" },
+            _meta: { messageId: "msg:c1:system:55", authorAgentId: "system" },
+          },
+          responseParts: [],
+        },
+      },
+    });
+    f.writer.onLiveEvent("run-1", { type: "text_delta", text: "streaming" });
+    await settle();
+    const sentBeforeAlert = f.sent.length;
+
+    // Channel is busy: invalidate cache, do NOT emit chat/turnStarted for ledger:55 yet.
+    await f.writer.announceLedgerTurn({ conversationId: "c1", seq: 55 });
+    expect(f.invalidated).toEqual(["ahp-chat:/c1"]);
+    expect(f.sent.length).toBe(sentBeforeAlert);
+
+    // Active run finishes: foldCommittedTurn settles run-1 and immediately flushes ledger:55.
+    active = false;
+    await f.writer.foldCommittedTurn("run-1", 500);
+    const tail = f.sent.slice(-2);
+    expect(tail.map((e) => e.action.type)).toEqual(["chat/turnStarted", "chat/turnComplete"]);
+    expect(tail[0]?.action.turnId).toBe("ledger:55");
   });
 });

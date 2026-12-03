@@ -36,6 +36,18 @@ export function useDeleteConversation() {
   return useMutation({ mutationFn: (id: string) => api.deleteConversation(id) });
 }
 
+export function useRenameConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversationId, title }: { conversationId: string; title: string }) =>
+      api.updateConversation(conversationId, { title }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: conversationKeys.all });
+      qc.invalidateQueries({ queryKey: conversationKeys.detail(vars.conversationId) });
+    },
+  });
+}
+
 export function useCreateConversation() {
   const qc = useQueryClient();
   return useMutation({

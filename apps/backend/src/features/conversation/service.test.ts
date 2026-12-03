@@ -330,6 +330,40 @@ describe("conversation service (Agent Run cutover)", () => {
     expect(enqueueCalls[0]!.defaultModel).toEqual({ backendKind: "oma", modelId: "fake/echo" });
   });
 
+  test("persisted conversation modelOverride applies to subsequent wakeups until cleared", async () => {
+    const id = "cid-mo-persist";
+    setupConv(id);
+    enqueueCalls.length = 0;
+
+    svc.setModelOverride(id, {
+      backendKind: "oma",
+      modelId: "fake/other",
+      harnessModel: "zai/glm-5.4",
+    });
+
+    // Subsequent worker-result wakeup (no per-message modelOverride) uses persisted override.
+    await svc.postMessage({
+      conversationId: id,
+      content: "worker finished",
+      authorization: "result:worker-1",
+    });
+    expect(enqueueCalls[0]!.defaultModel).toEqual({
+      backendKind: "oma",
+      modelId: "fake/other",
+      harnessModel: "zai/glm-5.4",
+    });
+
+    // Clearing override reverts to agent default.
+    svc.setModelOverride(id, null);
+    enqueueCalls.length = 0;
+    await svc.postMessage({
+      conversationId: id,
+      content: "back to default",
+      authorization: "result:worker-1",
+    });
+    expect(enqueueCalls[0]!.defaultModel).toEqual({ backendKind: "oma", modelId: "fake/echo" });
+  });
+
   test("zombie active run (DB active, no live child) -> abortStaleRun + fresh NORMAL run", async () => {
     const id = "cid-z";
     setupConv(id);

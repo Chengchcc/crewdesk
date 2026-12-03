@@ -1,7 +1,7 @@
 "use client";
 
-import type { JsonLogicRule, WorkflowDefinition } from "@chengchenccc/workflow";
-import { useMemo, useState } from "react";
+import type { JsonLogicRule, WorkflowDefinition, WorkflowNode } from "@chengchenccc/workflow";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/lib/i18n";
 
+type CondRow = { op: "==" | "!=" | ">" | "<" | "exists"; left: string; right: string };
+
 function updateEdge(
   def: WorkflowDefinition,
   edgeIndex: number,
@@ -25,6 +27,53 @@ function updateEdge(
     ...def,
     edges: def.edges.map((e, i) => (i === edgeIndex ? ({ ...e, ...patch } as typeof e) : e)),
   };
+}
+
+function parseWhenToRows(when: unknown): { combine: "and" | "or"; rows: CondRow[] } {
+  const w = when as Record<string, unknown> | undefined;
+  if (!w || Object.keys(w).length === 0) return { combine: "and", rows: [] };
+  const mapClause = (c: Record<string, unknown>): CondRow => {
+    const op = Object.keys(c)[0] ?? "==";
+    const args = (c[op] as unknown[] | undefined) ?? [];
+    const left =
+      typeof args[0] === "object" && args[0]
+        ? String((args[0] as { var?: string }).var ?? "")
+        : String(args[0] ?? "");
+    return { op: op as CondRow["op"], left, right: String(args[1] ?? "") };
+  };
+  if (Array.isArray(w.and)) {
+    return { combine: "and", rows: (w.and as Array<Record<string, unknown>>).map(mapClause) };
+  }
+  if (Array.isArray(w.or)) {
+    return { combine: "or", rows: (w.or as Array<Record<string, unknown>>).map(mapClause) };
+  }
+  return { combine: "and", rows: [mapClause(w)] };
+}
+
+/** Extract valid `var` paths declared on a node (`<nodeId>.output.<field>`). */
+function nodeOutputKeys(node: WorkflowNode): string[] {
+  const out = (node as { output?: unknown }).output;
+  if (Array.isArray(out)) {
+    return out
+      .map((f) =>
+        typeof f === "object" && f && "key" in f ? String((f as { key: unknown }).key) : "",
+      )
+      .filter(Boolean);
+  }
+  if (out && typeof out === "object") {
+    return Object.keys(out as Record<string, unknown>);
+  }
+  if (node.type === "human") {
+    const form = (node as { form?: Record<string, unknown> }).form;
+    if (!form) return [];
+    if (Array.isArray(form.questions)) {
+      return (form.questions as Array<{ id?: string }>)
+        .map((q) => (typeof q?.id === "string" ? q.id : ""))
+        .filter(Boolean);
+    }
+    return Object.keys(form).filter((k) => k !== "questions" && k !== "budgetGate");
+  }
+  return [];
 }
 
 /** Edge inspector: from/to reconnection + `when` JSONLogic condition. */
@@ -41,47 +90,53 @@ export function EdgePropertyPanel({
 }) {
   const edge = useMemo(() => definition.edges[edgeIndex], [definition, edgeIndex]);
   const [when, setWhen] = useState<string>(edge?.when ? JSON.stringify(edge.when, null, 2) : "");
-  const [combine, setCombine] = useState<"and" | "or">("and");
-  const [conditions, setConditions] = useState<
-    Array<{ op: "==" | "!=" | ">" | "<" | "exists"; left: string; right: string }>
-  >(() => {
-    const w = edge?.when as Record<string, unknown> | undefined;
-    if (!w || Object.keys(w).length === 0) return [];
-    if (w.and && Array.isArray(w.and)) {
-      return (w.and as Array<Record<string, unknown>>).map((c) => {
-        const op = Object.keys(c)[0] ?? "==";
-        const args = (c[op] as unknown[] | undefined) ?? [];
-        const left =
-          typeof args[0] === "object" && args[0]
-            ? String((args[0] as { var?: string }).var ?? "")
-            : String(args[0] ?? "");
-        return { op: op as never, left, right: String(args[1] ?? "") };
-      });
+  const [combine, setCombine] = useState<"and" | "or">(() => parseWhenToRows(edge?.when).combine);
+  const [conditions, setConditions] = useState<CondRow[]>(() => parseWhenToRows(edge?.when).rows);
+
+  useEffect(() => {
+    setWhen(edge?.when ? JSON.stringify(edge.when, null, 2) : "");
+    const parsed = parseWhenToRows(edge?.when);
+    setCombine(parsed.combine);
+    setConditions(parsed.rows);
+  }, [edge]);
+
+  const { primaryVars, otherVars } = useMemo(() => {
+    const primary: string[] = [];
+    const others: string[] = [];
+    if (!edge) return { primaryVars: primary, otherVars: others };
+    for (const n of definition.nodes) {
+      if (n.type === "start") {
+        for (const f of definition.input ?? []) {
+          others.push(`input.${f.key}`);
+        }
+        continue;
+      }
+      if (n.type === "end") continue;
+      const keys = nodeOutputKeys(n).map((k) => `${n.id}.output.${k}`);
+      if (n.id === edge.from) primary.push(...keys);
+      else others.push(...keys);
     }
-    if (w.or && Array.isArray(w.or)) {
-      return (w.or as Array<Record<string, unknown>>).map((c) => {
-        const op = Object.keys(c)[0] ?? "==";
-        const args = (c[op] as unknown[] | undefined) ?? [];
-        const left =
-          typeof args[0] === "object" && args[0]
-            ? String((args[0] as { var?: string }).var ?? "")
-            : String(args[0] ?? "");
-        return { op: op as never, left, right: String(args[1] ?? "") };
-      });
-    }
-    const op = Object.keys(w)[0] ?? "==";
-    const args = (w[op] as unknown[] | undefined) ?? [];
-    const left =
-      typeof args[0] === "object" && args[0]
-        ? String((args[0] as { var?: string }).var ?? "")
-        : String(args[0] ?? "");
-    return [{ op: op as never, left, right: String(args[1] ?? "") }];
-  });
+    return { primaryVars: primary, otherVars: others };
+  }, [definition.nodes, definition.input, edge]);
+
+  const allVarOptions = useMemo(() => [...primaryVars, ...otherVars], [primaryVars, otherVars]);
+
   if (!edge) return null;
 
   const nodeOptions = definition.nodes
     .filter((n) => n.type !== "start")
     .map((n) => ({ value: n.id, label: n.id }));
+
+  function insertVarChip(path: string) {
+    const emptyIdx = conditions.findIndex((c) => !c.left.trim());
+    if (emptyIdx >= 0) {
+      const next = [...conditions];
+      next[emptyIdx] = { ...next[emptyIdx]!, left: path };
+      setConditions(next);
+    } else {
+      setConditions([...conditions, { op: "==", left: path, right: "" }]);
+    }
+  }
 
   return (
     <div className="flex h-full flex-col overflow-auto p-4 text-(--ink)">
@@ -137,10 +192,45 @@ export function EdgePropertyPanel({
         </Select>
       </div>
 
-      <div className="mt-3 flex-1 space-y-1 overflow-auto">
+      <div className="mt-3 flex-1 space-y-2 overflow-auto">
         <Label className="text-xs text-(--mute)">
           {t("when (condition, empty = unconditional)")}
         </Label>
+
+        {allVarOptions.length > 0 && (
+          <div className="space-y-1 rounded-md border border-(--hairline) bg-(--canvas)/30 p-2">
+            <div className="text-[10px] text-(--mute)">
+              {t("Click a variable to add a condition (qualified paths required)")}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {primaryVars.map((v) => (
+                <Button
+                  key={v}
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  className="h-6 px-1.5 font-mono text-[10px] text-(--info)"
+                  onClick={() => insertVarChip(v)}
+                >
+                  {v}
+                </Button>
+              ))}
+              {otherVars.map((v) => (
+                <Button
+                  key={v}
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="h-6 border border-(--hairline) px-1.5 font-mono text-[10px] text-(--mute)"
+                  onClick={() => insertVarChip(v)}
+                >
+                  {v}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="space-y-2 rounded-md border border-(--hairline) bg-(--canvas)/50 p-2">
           <div className="flex items-center gap-1">
             <span className="text-xs text-(--mute)">{t("When")}</span>
@@ -176,31 +266,37 @@ export function EdgePropertyPanel({
                   <SelectItem value="exists">exists</SelectItem>
                 </SelectContent>
               </Select>
-              <Select
+              {allVarOptions.length > 0 && (
+                <Select
+                  value={allVarOptions.includes(c.left) ? c.left : ""}
+                  onValueChange={(v) => {
+                    const next = [...conditions];
+                    next[i] = { ...c, left: v ?? "" };
+                    setConditions(next);
+                  }}
+                >
+                  <SelectTrigger className="h-7 w-full border-(--hairline) bg-(--canvas) font-mono text-xs">
+                    <SelectValue placeholder={t("Output variable")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {allVarOptions.map((path) => (
+                      <SelectItem key={path} value={path}>
+                        {path}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Input
+                className="h-7 border-(--hairline) bg-(--canvas) font-mono text-xs"
+                placeholder={`${edge.from}.output.verdict`}
                 value={c.left}
-                onValueChange={(v) => {
+                onChange={(e) => {
                   const next = [...conditions];
-                  next[i] = { ...c, left: v ?? "" };
+                  next[i] = { ...c, left: e.target.value };
                   setConditions(next);
                 }}
-              >
-                <SelectTrigger className="h-7 w-full border-(--hairline) bg-(--canvas) font-mono text-xs">
-                  <SelectValue placeholder={t("Output variable")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {definition.nodes
-                    .filter((n) => n.type !== "start" && n.id !== edge.from)
-                    .flatMap((n) =>
-                      Object.keys((n as { output?: Record<string, unknown> }).output ?? {}).map(
-                        (k) => (
-                          <SelectItem key={`${n.id}.output.${k}`} value={`${n.id}.output.${k}`}>
-                            {n.id}.output.{k}
-                          </SelectItem>
-                        ),
-                      ),
-                    )}
-                </SelectContent>
-              </Select>
+              />
               {c.op !== "exists" && (
                 <Input
                   className="h-7 border-(--hairline) bg-(--canvas) font-mono text-xs"
@@ -229,14 +325,16 @@ export function EdgePropertyPanel({
             className="w-full"
             variant="outline"
             size="sm"
-            onClick={() => setConditions([...conditions, { op: "==", left: "", right: "" }])}
+            onClick={() =>
+              setConditions([...conditions, { op: "==", left: primaryVars[0] ?? "", right: "" }])
+            }
           >
-            + Add condition
+            + {t("Add condition")}
           </Button>
           <Button
             className="w-full"
             onClick={() => {
-              const conds = conditions.filter((c) => c.left);
+              const conds = conditions.filter((c) => c.left.trim());
               if (conds.length === 0) {
                 onChange(updateEdge(definition, edgeIndex, { when: undefined }));
                 return;
@@ -244,10 +342,10 @@ export function EdgePropertyPanel({
               const rules = conds.map(
                 (c): JsonLogicRule =>
                   c.op === "exists"
-                    ? ({ [c.op]: [{ var: c.left }] } as JsonLogicRule)
+                    ? ({ [c.op]: [{ var: c.left.trim() }] } as JsonLogicRule)
                     : ({
                         [c.op]: [
-                          { var: c.left },
+                          { var: c.left.trim() },
                           c.right.trim() === "true"
                             ? true
                             : c.right.trim() === "false"
@@ -271,7 +369,7 @@ export function EdgePropertyPanel({
           className="min-h-24 border-(--hairline) bg-(--canvas) font-mono text-xs"
           value={when}
           onChange={(e) => setWhen(e.target.value)}
-          placeholder='{ "==": [ { "var": "a.output.x" }, "high" ] }'
+          placeholder={`{ "==": [ { "var": "${edge.from}.output.verdict" }, "approve" ] }`}
         />
         <Button
           className="mt-1 w-full"
@@ -282,7 +380,7 @@ export function EdgePropertyPanel({
                 : undefined;
               onChange(updateEdge(definition, edgeIndex, { when: parsed }));
             } catch {
-              toast.error("Invalid JSONLogic format");
+              toast.error(t("Invalid JSONLogic format"));
             }
           }}
         >

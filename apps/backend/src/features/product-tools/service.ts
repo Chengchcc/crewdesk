@@ -433,9 +433,18 @@ export interface ProductToolsServiceDeps {
       input: Record<string, unknown>;
       requirementId?: string;
       projectId?: string;
+      replayFromExecutionId?: string;
+      fromNodeId?: string;
+      modelOverride?: string;
     }): Promise<unknown>;
     status(input: { executionId?: string; workflowId?: string }): Promise<unknown>;
     cancel(input: { agentId: string; executionId: string }): Promise<unknown>;
+    handoff?(input: {
+      agentId: string;
+      executionId: string;
+      nodeId?: string;
+      instruction?: string;
+    }): Promise<unknown>;
   };
   /** ADR 0059 D6: redirect a RUNNING worker in this conversation. The
    *  closure resolves the active run and steers it; "nothing running" is a
@@ -2296,6 +2305,19 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
             typeof input.args.projectId === "string" && input.args.projectId.trim()
               ? input.args.projectId.trim()
               : undefined;
+          const replayFromExecutionId =
+            typeof input.args.replayFromExecutionId === "string" &&
+            input.args.replayFromExecutionId.trim()
+              ? input.args.replayFromExecutionId.trim()
+              : undefined;
+          const fromNodeId =
+            typeof input.args.fromNodeId === "string" && input.args.fromNodeId.trim()
+              ? input.args.fromNodeId.trim()
+              : undefined;
+          const modelOverride =
+            typeof input.args.modelOverride === "string" && input.args.modelOverride.trim()
+              ? input.args.modelOverride.trim()
+              : undefined;
           const result = await deps.workflows.run({
             agentId: run.agentId,
             conversationId: run.conversationId,
@@ -2303,6 +2325,9 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
             input: wfInput,
             ...(requirementId ? { requirementId } : {}),
             ...(projectId ? { projectId } : {}),
+            ...(replayFromExecutionId ? { replayFromExecutionId } : {}),
+            ...(fromNodeId ? { fromNodeId } : {}),
+            ...(modelOverride ? { modelOverride } : {}),
           });
           return { content: JSON.stringify(result) };
         }
@@ -2343,6 +2368,34 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
           const result = await deps.workflows.cancel({
             agentId: run.agentId,
             executionId,
+          });
+          return { content: JSON.stringify(result) };
+        }
+
+        case "workflow_handoff": {
+          if (!deps.workflows?.handoff) {
+            throw new ProductToolRejectedError(
+              "workflow_handoff is not enabled in this deployment",
+            );
+          }
+          const executionId =
+            typeof input.args.executionId === "string" ? input.args.executionId.trim() : "";
+          if (!executionId) {
+            throw new ProductToolRejectedError("workflow_handoff requires executionId");
+          }
+          const nodeId =
+            typeof input.args.nodeId === "string" && input.args.nodeId.trim()
+              ? input.args.nodeId.trim()
+              : undefined;
+          const instruction =
+            typeof input.args.instruction === "string" && input.args.instruction.trim()
+              ? input.args.instruction.trim()
+              : undefined;
+          const result = await deps.workflows.handoff({
+            agentId: run.agentId,
+            executionId,
+            ...(nodeId ? { nodeId } : {}),
+            ...(instruction ? { instruction } : {}),
           });
           return { content: JSON.stringify(result) };
         }

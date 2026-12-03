@@ -118,6 +118,13 @@ export function sqliteConversationAdapter(db: Database): ConversationPort {
         .run();
     },
 
+    setConversationModelOverride(conversationId: string, modelOverride: string | null): void {
+      d.update(schema.conversation)
+        .set({ modelOverride })
+        .where(eq(schema.conversation.conversationId, conversationId))
+        .run();
+    },
+
     updateHopCount(conversationId: string, count: number): void {
       d.update(schema.conversation)
         .set({ hopCount: count })
@@ -158,6 +165,13 @@ export function sqliteConversationAdapter(db: Database): ConversationPort {
         .where(
           or(
             inArray(schema.conversation.origin, ["user", "fork", "dispatch"]),
+            // ADR 0086: workflow node rooms attached to a host PA conversation
+            // nest directly under that parent room (legacy orphan workflow rooms
+            // with parentConversationId=null stay hidden).
+            and(
+              eq(schema.conversation.origin, "workflow"),
+              isNotNull(schema.conversation.parentConversationId),
+            ),
             and(
               like(schema.conversation.origin, "editor:%"),
               or(

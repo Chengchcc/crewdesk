@@ -59,6 +59,10 @@ export const conversation = sqliteTable(
       (): AnySQLiteColumn => conversation.conversationId,
       { onDelete: "cascade" },
     ),
+    /** Per-conversation model override (JSON-encoded BackendModelRef; null = agent default).
+     *  Persisted server-side so worker result wakeups, Lark turns, and reloads honor the
+     *  model chosen in the conversation's ModelPicker instead of reverting to agent.yml. */
+    modelOverride: text("model_override"),
   },
   (table) => [
     index("idx_conversation_parent").on(table.parentConversationId),

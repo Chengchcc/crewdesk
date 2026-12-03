@@ -12,6 +12,7 @@ export const workflowKeys = {
     conversationId?: string;
     projectId?: string;
   }) => ["workflow-executions", "filtered", filter] as const,
+  trace: (executionId: string) => ["workflow-executions", executionId, "trace"] as const,
   proposal: (id: string) => ["workflow-definitions", id, "proposal"] as const,
 };
 
@@ -59,6 +60,13 @@ export function filteredWorkflowExecutionsQuery(filter: {
   return queryOptions({
     queryKey: workflowKeys.executionsFiltered(filter),
     queryFn: () => api.listWorkflowExecutions(filter),
+  });
+}
+
+export function workflowExecutionTraceQuery(executionId: string) {
+  return queryOptions({
+    queryKey: workflowKeys.trace(executionId),
+    queryFn: () => api.getWorkflowExecutionTrace(executionId),
   });
 }
 

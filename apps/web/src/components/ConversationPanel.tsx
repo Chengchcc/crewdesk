@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAgentList } from "@/features/agents/hooks";
 import { useArtifacts } from "@/features/artifacts/hooks";
 import { artifactKeys } from "@/features/artifacts/query-keys";
+import { useConversationSnapshot } from "@/features/conversations/hooks";
 import { proposalKeys } from "@/features/proposals/queries";
 import type { ConversationController } from "@/hooks/useConversation";
 import type { ArtifactMeta } from "@/lib/api";
@@ -27,6 +28,7 @@ import type { TodoItem, TransientBubble } from "@/lib/transient-reducer";
 import { ArtifactPreviewSheet } from "./ArtifactPreviewSheet";
 import { Composer, type RecommendedSkill } from "./Composer";
 import { ConversationProposalTray } from "./ConversationProposalTray";
+import { ConversationWorkflowGateTray } from "./ConversationWorkflowGateTray";
 import { useChatInspector } from "./chat-inspector-context";
 import { type ConversationDensity, ConversationDensityContext } from "./conversation-density";
 import { Timeline } from "./Timeline";
@@ -124,6 +126,7 @@ export function ConversationPanel({
   }, [conversationId, maxSeenSeq, marksSeen]);
 
   const { data: agents } = useAgentList();
+  const { data: convSnap } = useConversationSnapshot(conversationId);
   const agentDefaultModel = useMemo(() => {
     const id = agent?.agentId ?? agent?.memberId;
     if (!id) return null;
@@ -515,7 +518,10 @@ export function ConversationPanel({
                     </div>
                   )}
                   {!replayMode && (
-                    <ConversationProposalTray conversationId={conversationId} busy={busy} />
+                    <>
+                      <ConversationWorkflowGateTray conversationId={conversationId} busy={busy} />
+                      <ConversationProposalTray conversationId={conversationId} busy={busy} />
+                    </>
                   )}
                 </div>
               )}
@@ -570,6 +576,7 @@ export function ConversationPanel({
                   showSkillChips={showSkillChips}
                   draft={draft ?? starterDraft}
                   agentDefaultModel={agentDefaultModel}
+                  conversationModelOverride={convSnap?.modelOverride ?? null}
                 />
               </>
             )}

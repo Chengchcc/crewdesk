@@ -68,6 +68,7 @@ export const FRONT_ONLY_PRODUCT_TOOLS: ReadonlySet<string> = new Set([
   "workflow_delete",
   "workflow_run",
   "workflow_cancel",
+  "workflow_handoff",
   "eval_list",
   "eval_inspect",
   "eval_run",
@@ -811,14 +812,31 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
   {
     name: "workflow_run",
     description:
-      "Start a workflow SOP execution (ADR 0084, PA-only), automatically inheriting the current room's conversationId, requirementId, and projectId.",
+      "Start a workflow SOP execution (ADR 0084/0086, PA-only), automatically inheriting the current room's conversationId, requirementId, and projectId. Pass replayFromExecutionId + fromNodeId to resume/replay downstream from a specific node of a prior execution.",
     inputSchema: {
       type: "object",
       properties: {
         workflowId: { type: "string", description: "Workflow id to execute" },
-        input: { type: "object", description: "Trigger input variables" },
+        input: {
+          type: "object",
+          description: "Trigger input variables (or input overrides when replaying)",
+        },
         requirementId: { type: "string", description: "Optional explicit requirement id" },
         projectId: { type: "string", description: "Optional explicit project id" },
+        replayFromExecutionId: {
+          type: "string",
+          description:
+            "Optional prior executionId to replay from a mid-graph node (skips completed upstream nodes)",
+        },
+        fromNodeId: {
+          type: "string",
+          description:
+            "Node id to start replaying from (required when replayFromExecutionId is set)",
+        },
+        modelOverride: {
+          type: "string",
+          description: "Optional model id override for fromNodeId when replaying",
+        },
       },
       required: ["workflowId"],
     },
@@ -842,6 +860,29 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
       type: "object",
       properties: {
         executionId: { type: "string", description: "Execution id to cancel" },
+      },
+      required: ["executionId"],
+    },
+  },
+  {
+    name: "workflow_handoff",
+    description:
+      "Gracefully exit a parked waiting_human workflow execution (status=custom, exit=handed_off) while keeping its shared Requirement/Worktree and child rooms intact so you (PA) can take over freely in chat/Lark (ADR 0086, PA-only). Use when the user asks you to diverge from the fixed DAG instead of approving/revising.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        executionId: {
+          type: "string",
+          description: "Waiting execution id to hand off from fixed DAG to PA",
+        },
+        nodeId: {
+          type: "string",
+          description: "Optional waiting human node id (auto-detected if omitted)",
+        },
+        instruction: {
+          type: "string",
+          description: "Optional summary of the user's handoff instruction",
+        },
       },
       required: ["executionId"],
     },

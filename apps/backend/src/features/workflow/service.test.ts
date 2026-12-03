@@ -355,7 +355,7 @@ describe("createWorkflowExecutionService", () => {
     // agent's worktree for that project from it (resolveWorkspace), so a node
     // whose repo never reaches the conversation runs in the wrong place.
     expect(created[0]?.projectId).toBe("proj-1");
-    expect(created[0]?.conversationId).toBe("workflow:e1:a");
+    expect(created[0]?.conversationId).toMatch(/^[0-9a-f]{26}$/);
   });
 
   test("an agent node with an unattached repo fails with a usable error", async () => {
@@ -1198,5 +1198,357 @@ describe("rework in the execution service", () => {
     });
     const events = fake.events as Array<{ event: string }>;
     expect(events.some((e) => e.event === "node_published")).toBe(true);
+  });
+
+  test("ADR 0086 Phase 1: nests workflow node rooms under host conversation, posts dispatchTo breadcrumb, and records 0-token script tool calls", async () => {
+    const fake = ramPort();
+    const createdConvs: Array<{
+      conversationId: string;
+      parentConversationId?: string | null;
+      agentId: string;
+      origin: string;
+    }> = [];
+    const postedNotes: Array<{
+      conversationId: string;
+      content: unknown;
+      dispatchTo?: { conversationId: string };
+      trigger?: boolean;
+    }> = [];
+    const syntheticCalls: Array<{
+      conversationId: string;
+      toolName: string;
+      result: string;
+      isError?: boolean;
+    }> = [];
+    const existing = new Set<string>(["host-room-1"]);
+
+    const svc = createWorkflowExecutionService({
+      port: fake.port,
+      idGen: () => "id-u1",
+      nodeRunners: {
+        script: {
+          async run() {
+            return { output: { checked: true, chapters: 10 } };
+          },
+        },
+      },
+      resolveHostConversation: () => "host-room-1",
+      convPort: {
+        getConversation: (id) => (existing.has(id) ? { conversationId: id } : null),
+        createConversation: (input) => {
+          existing.add(input.conversationId);
+          createdConvs.push({
+            conversationId: input.conversationId,
+            parentConversationId: input.parentConversationId,
+            agentId: input.agentId,
+            origin: input.origin,
+          });
+          return input;
+        },
+      },
+      conversationService: {
+        async postMessage(input) {
+          postedNotes.push({
+            conversationId: input.conversationId,
+            content: input.content,
+            dispatchTo: input.dispatchTo,
+            trigger: input.trigger,
+          });
+          return { triggeredRuns: [{ runId: "run-w1", queued: false }] };
+        },
+        async recordSyntheticToolCall(input) {
+          syntheticCalls.push({
+            conversationId: input.conversationId,
+            toolName: input.toolName,
+            result: input.result,
+            isError: input.isError,
+          });
+          return { callSeq: 10, resultSeq: 11 };
+        },
+      },
+      agentRunService: {
+        async enqueueAndAcquire() {
+          return { acquired: true, run: { runId: "run-w1" } };
+        },
+        async getRun() {
+          return {
+            status: "completed",
+            terminalResult: {
+              messages: [{ role: "assistant", text: JSON.stringify({ drafted: true }) }],
+            },
+          };
+        },
+      },
+      agentRunExecution: {
+        async dispatch() {},
+      },
+      resolveDefaultModel: async () => ({ backendKind: "acp", modelId: "acp/oma" }),
+    });
+
+    const def = parseWorkflow({
+      version: 1,
+      id: "unified-wf",
+      sessionMode: "shared",
+      nodes: [
+        { id: "start", type: "start" },
+        { id: "precheck", type: "script", code: "export default async () => ({ checked: true })" },
+        { id: "draft", type: "agent", agentId: "writer-1", prompt: "write chapter" },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "precheck" },
+        { from: "precheck", to: "draft" },
+        { from: "draft", to: "done" },
+      ],
+    });
+
+    const exec = await svc.runToCompletion("exec-u1", {
+      workflowId: "unified-wf",
+      definition: def,
+      input: { chapterId: "vol3-ch11" },
+    });
+
+    expect(exec.status).toBe("success");
+    expect(exec.conversationId).toBe("host-room-1");
+    // Shared mode creates a clean URL-safe 26-char hex ID (no `%3A` colons) nested under host-room-1
+    expect(createdConvs).toHaveLength(1);
+    const createdId = createdConvs[0]!.conversationId;
+    expect(createdId).toMatch(/^[0-9a-f]{26}$/);
+    expect(createdConvs[0]).toEqual({
+      conversationId: createdId,
+      parentConversationId: "host-room-1",
+      agentId: "writer-1",
+      origin: "workflow",
+    });
+    // Host room received a ledger-only dispatchTo breadcrumb pointing to the child room
+    const breadcrumb = postedNotes.find((n) => n.conversationId === "host-room-1");
+    expect(breadcrumb).toBeDefined();
+    expect(breadcrumb?.trigger).toBe(false);
+    expect(breadcrumb?.dispatchTo).toEqual({ conversationId: createdId });
+    // Script node recorded a 0-token synthetic tool call inside host-room-1
+    expect(syntheticCalls).toHaveLength(1);
+    expect(syntheticCalls[0]).toMatchObject({
+      conversationId: "host-room-1",
+      toolName: "workflow_script:precheck",
+      result: JSON.stringify({ checked: true, chapters: 10 }),
+    });
+  });
+
+  test("ADR 0086 Decision 3: single-agent (0-worker) node owned by host agent runs in-place in host ledger", async () => {
+    const fake = ramPort();
+    const createdConvs: Array<{
+      conversationId: string;
+      parentConversationId?: string | null;
+    }> = [];
+    const postedHostNotes: Array<{
+      conversationId: string;
+      trigger?: boolean;
+      dispatchTo?: { conversationId: string };
+    }> = [];
+    const existing = new Map<string, { conversationId: string; agentId: string }>([
+      ["pa-host", { conversationId: "pa-host", agentId: "default" }],
+    ]);
+    const svc = createWorkflowExecutionService({
+      port: fake.port,
+      idGen: () => "id-self",
+      nodeRunners: {},
+      resolveHostConversation: () => "pa-host",
+      convPort: {
+        getConversation: (id) => existing.get(id) ?? null,
+        createConversation: (input) => {
+          existing.set(input.conversationId, {
+            conversationId: input.conversationId,
+            agentId: input.agentId,
+          });
+          createdConvs.push({
+            conversationId: input.conversationId,
+            parentConversationId: input.parentConversationId,
+          });
+          return input;
+        },
+      },
+      conversationService: {
+        async postMessage(input) {
+          if (input.conversationId === "pa-host") {
+            postedHostNotes.push({
+              conversationId: input.conversationId,
+              trigger: input.trigger,
+              dispatchTo: input.dispatchTo,
+            });
+          }
+          return { triggeredRuns: [{ runId: "run-self-1", queued: false }] };
+        },
+      },
+      agentRunService: {
+        async enqueueAndAcquire() {
+          return { acquired: true, run: { runId: "run-self-1" } };
+        },
+        async getRun() {
+          return {
+            status: "completed",
+            terminalResult: { messages: [{ role: "assistant", text: '{"ok":true}' }] },
+          };
+        },
+      },
+      agentRunExecution: { async dispatch() {} },
+      resolveDefaultModel: async () => ({ backendKind: "acp", modelId: "acp/oma" }),
+    });
+    const def = parseWorkflow({
+      version: 1,
+      id: "self-inplace",
+      nodes: [
+        { id: "start", type: "start" },
+        { id: "lint", type: "agent", agentId: "default", prompt: "lint" },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "lint" },
+        { from: "lint", to: "done" },
+      ],
+    });
+    const exec = await svc.runToCompletion("exec-self", {
+      workflowId: "self-inplace",
+      definition: def,
+      input: {},
+    });
+    expect(exec.status).toBe("success");
+    // No child room created — runs directly as an ordinary turn in pa-host
+    expect(createdConvs).toHaveLength(0);
+    expect(postedHostNotes).toHaveLength(1);
+    expect(postedHostNotes[0]?.dispatchTo).toBeUndefined();
+    expect(postedHostNotes[0]?.trigger).not.toBe(false);
+  });
+
+  test("ADR 0086 Decision 4: handoffToAgent exits waiting_human cleanly and wakes host Super Agent", async () => {
+    const fake = ramPort();
+    const hostPosts: Array<{ conversationId: string; content: unknown; trigger?: boolean }> = [];
+    const existing = new Set<string>(["host-room-handoff"]);
+    const svc = createWorkflowExecutionService({
+      port: fake.port,
+      idGen: () => "id-ho",
+      nodeRunners: {
+        human: { run: async () => ({ output: {} }) },
+      } as never,
+      resolveHostConversation: () => "host-room-handoff",
+      convPort: {
+        getConversation: (id) => (existing.has(id) ? { conversationId: id } : null),
+        createConversation: (input) => input,
+      },
+      conversationService: {
+        async postMessage(input) {
+          hostPosts.push({
+            conversationId: input.conversationId,
+            content: input.content,
+            trigger: input.trigger,
+          });
+          return { triggeredRuns: [{ runId: "run-wake-1", queued: false }] };
+        },
+      },
+    });
+    const def = parseWorkflow({
+      version: 1,
+      id: "handoff-wf",
+      nodes: [
+        { id: "start", type: "start" },
+        {
+          id: "review",
+          type: "human",
+          question: "Approve draft?",
+          form: { verdict: { type: "enum", options: ["approve", "revise"] } },
+        },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "review" },
+        { from: "review", to: "done" },
+      ],
+    });
+    const parked = await svc.runToCompletion("exec-ho-1", {
+      workflowId: "handoff-wf",
+      definition: def,
+      input: { chapter: 11 },
+    });
+    expect(parked.status).toBe("waiting_human");
+
+    const handed = await svc.handoffToAgent(
+      "exec-ho-1",
+      "review",
+      "Let's pivot to a divergent brainstorm on the ending.",
+    );
+    expect(handed.execution.status).toBe("custom");
+    expect(handed.execution.exit).toBe("handed_off");
+    expect(handed.conversationId).toBe("host-room-handoff");
+    expect((await svc.getPendingHuman("exec-ho-1", "review"))?.status).toBe("resolved");
+    const events = fake.events as Array<{ event: string }>;
+    expect(events.some((e) => e.event === "workflow_handed_off")).toBe(true);
+    expect(hostPosts).toHaveLength(1);
+    expect(hostPosts[0]?.conversationId).toBe("host-room-handoff");
+    expect(hostPosts[0]?.trigger).toBe(true);
+    expect(String(hostPosts[0]?.content)).toContain("divergent brainstorm");
+  });
+
+  test("ADR 0086 Decision 5: replayExecution copies completed upstream nodes and re-drives from fromNodeId", async () => {
+    const fake = ramPort();
+    let idSeq = 0;
+    const ranNodes: Array<{ nodeId: string; input: Record<string, unknown> }> = [];
+    const svc = createWorkflowExecutionService({
+      port: fake.port,
+      idGen: () => `exec-rp-${++idSeq}`,
+      nodeRunners: {
+        script: {
+          run: async (node: { id: string }, ctx: { input: Record<string, unknown> }) => {
+            ranNodes.push({ nodeId: node.id, input: ctx.input });
+            if (node.id === "step1") return { output: { draft: "v1" } };
+            if (node.id === "step2") {
+              return {
+                output: {
+                  polished: `${String(ctx.input.draft ?? "")}-${String(ctx.input.tone ?? "plain")}`,
+                },
+              };
+            }
+            return { output: {} };
+          },
+        },
+      } as never,
+    });
+    const def = parseWorkflow({
+      version: 1,
+      id: "replay-wf",
+      nodes: [
+        { id: "start", type: "start" },
+        { id: "step1", type: "script", code: "x", output: [{ key: "draft", type: "string" }] },
+        { id: "step2", type: "script", code: "x", output: [{ key: "polished", type: "string" }] },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [
+        { from: "start", to: "step1" },
+        { from: "step1", to: "step2" },
+        { from: "step2", to: "done" },
+      ],
+    });
+    const first = await svc.runToCompletion("exec-src-1", {
+      workflowId: "replay-wf",
+      definition: def,
+      input: { tone: "plain" },
+    });
+    expect(first.status).toBe("success");
+    expect(ranNodes.map((n) => n.nodeId)).toEqual(["step1", "step2"]);
+
+    ranNodes.length = 0;
+    const replayed = await svc.replayExecution({
+      sourceExecutionId: "exec-src-1",
+      fromNodeId: "step2",
+      inputOverrides: { tone: "dramatic" },
+    });
+    const settled = await waitFor(
+      async () => (await svc.getExecution(replayed.executionId))?.status === "success",
+    );
+    expect(settled).toBe(true);
+    // step1 was copied from exec-src-1 and NOT re-executed; only step2 ran
+    expect(ranNodes.map((n) => n.nodeId)).toEqual(["step2"]);
+    expect(ranNodes[0]?.input.draft).toBe("v1");
+    expect(ranNodes[0]?.input.tone).toBe("dramatic");
+    const runs = await svc.listNodeRuns(replayed.executionId);
+    expect(runs.find((r) => r.nodeId === "step2")?.output).toEqual({ polished: "v1-dramatic" });
   });
 });

@@ -103,6 +103,8 @@ interface ComposerProps {
   draft?: string;
   /** Conversation agent's default harness/model, used to detect text-only models when attaching images. */
   agentDefaultModel?: AgentDefaultModel | null;
+  /** Backend-persisted model override for this conversation (null = agent default). */
+  conversationModelOverride?: ChatModelOverride | null;
 }
 export function Composer({
   conversationId = "",
@@ -117,22 +119,44 @@ export function Composer({
   showSkillChips = false,
   draft,
   agentDefaultModel,
+  conversationModelOverride,
 }: ComposerProps) {
+  const qc = useQueryClient();
+  const isPersistedConversation = conversationId !== "";
   const modelStorageKey = `oma.chat.model:${conversationId || "draft"}`;
-  // Hydrate from localStorage after mount so SSR and initial client HTML stay
-  // identical (avoids React hydration error #418 whenever a model override is saved).
+  // For persisted conversations, the backend `conversation.model_override` row
+  // is the single source of truth so model switches survive reloads AND apply
+  // to worker-result wakeups / cross-surface turns. Draft composers (before
+  // conversation creation) fall back to localStorage.
   const [model, setModel] = useState<ChatModelOverride | null>(null);
   useEffect(() => {
+    if (isPersistedConversation) {
+      setModel(conversationModelOverride ?? null);
+      return;
+    }
     try {
       const raw = localStorage.getItem(modelStorageKey);
       setModel(raw ? (JSON.parse(raw) as ChatModelOverride) : null);
     } catch {
       setModel(null);
     }
-  }, [modelStorageKey]);
+  }, [isPersistedConversation, conversationModelOverride, modelStorageKey]);
   const pickModel = useCallback(
     (m: ChatModelOverride | null) => {
+      const prev = model;
       setModel(m);
+      if (isPersistedConversation) {
+        void api
+          .updateConversation(conversationId, { modelOverride: m })
+          .then(() => {
+            void qc.invalidateQueries({ queryKey: conversationKeys.detail(conversationId) });
+          })
+          .catch(() => {
+            setModel(prev);
+            toast.error(t("Failed to switch model"));
+          });
+        return;
+      }
       try {
         if (m) localStorage.setItem(modelStorageKey, JSON.stringify(m));
         else localStorage.removeItem(modelStorageKey);
@@ -140,7 +164,7 @@ export function Composer({
         /* storage unavailable — selection stays per-mount */
       }
     },
-    [modelStorageKey],
+    [model, isPersistedConversation, conversationId, qc, modelStorageKey],
   );
   const [value, setValue] = useState("");
   const [showSlash, setShowSlash] = useState(false);
@@ -200,7 +224,6 @@ export function Composer({
 
   // Pending input queue: backend branch_input_queue for this conversation.
   // Polls only while something is waiting; mutations refetch immediately.
-  const qc = useQueryClient();
   const inputsQuery = useConversationInputs(conversationId);
   const invalidateQueue = useCallback(() => {
     qc.invalidateQueries({ queryKey: conversationKeys.inputs(conversationId) });

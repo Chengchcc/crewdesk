@@ -46,6 +46,8 @@ export function createConversationFeature(input: {
   /** Told when a continuity record lands, so the surface layer can announce it. Optional
    *  pass-through to the service. */
   onContinuityRecorded?: (input: { conversationId: string; controlSeq: number }) => void;
+  /** Told when a ledger-only message (`trigger: false`) lands without an agent run. */
+  onLedgerMessageAppended?: (input: { conversationId: string; seq: number }) => void;
   /** Told when an undo removed rows, so a connected surface can truncate (#57). */
   onMessagesUndone?: (input: { conversationId: string }) => void | Promise<void>;
   /** Roadmap (自由文本追问): mirrors ProductToolsService.pendingTextAskFor
@@ -76,6 +78,7 @@ export function createConversationFeature(input: {
     abortStaleRun,
     contextService,
     onContinuityRecorded,
+    onLedgerMessageAppended,
     onMessagesUndone,
     answerPendingTextAsk,
     summarize,
@@ -95,6 +98,7 @@ export function createConversationFeature(input: {
     abortStaleRun,
     contextService,
     onContinuityRecorded,
+    onLedgerMessageAppended,
     onMessagesUndone,
     answerPendingTextAsk,
     summarize,

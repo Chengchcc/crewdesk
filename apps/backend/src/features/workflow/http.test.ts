@@ -50,6 +50,29 @@ const fakeService: WorkflowExecutionService = {
     exit: "success",
     createdAt: 1,
   }),
+  handoffToAgent: async (executionId, _nodeId, _instruction) => ({
+    execution: {
+      executionId,
+      workflowId: "wf",
+      definition: def,
+      input: {},
+      store: {},
+      status: "custom",
+      exit: "handed_off",
+      conversationId: "host-1",
+      createdAt: 1,
+    },
+    conversationId: "host-1",
+  }),
+  replayExecution: async (input) => ({
+    executionId: `replay-${input.sourceExecutionId}`,
+    workflowId: "wf",
+    definition: def,
+    input: input.inputOverrides ?? {},
+    store: {},
+    status: "running",
+    createdAt: 2,
+  }),
   getExecution: async (id) => ({
     executionId: id,
     workflowId: "wf",
@@ -221,6 +244,38 @@ describe("workflow http", () => {
     expect(resp.status).toBe(200);
     const body = (await resp.json()) as { status: string };
     expect(body.status).toBe("success");
+  });
+
+  test("POST human-task/handoff hands off waiting execution to host agent", async () => {
+    const resp = await app.handle(
+      new Request("http://localhost/api/workflow-executions/e1/human-task/handoff", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nodeId: "h", instruction: "take over" }),
+      }),
+    );
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as {
+      execution: { status: string; exit?: string };
+      conversationId: string | null;
+    };
+    expect(body.execution.status).toBe("custom");
+    expect(body.execution.exit).toBe("handed_off");
+    expect(body.conversationId).toBe("host-1");
+  });
+
+  test("POST replay creates a replayed execution from fromNodeId", async () => {
+    const resp = await app.handle(
+      new Request("http://localhost/api/workflow-executions/e1/replay", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ fromNodeId: "done", modelOverride: "zai/glm-5.4" }),
+      }),
+    );
+    expect(resp.status).toBe(201);
+    const body = (await resp.json()) as { executionId: string; status: string };
+    expect(body.executionId).toBe("replay-e1");
+    expect(body.status).toBe("running");
   });
 
   test("workflow definition dry-run returns exit", async () => {

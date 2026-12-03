@@ -81,6 +81,10 @@ export interface AhpChatWriterDeps {
   readonly dispatch: (uri: string, action: StateAction) => Promise<unknown>;
   /** The turn as a fresh subscriber would read it. */
   readonly projectedTurn: (conversationId: string, turnId: string) => Promise<ProjectedTurn | null>;
+  /** Whether a live turn is currently active on this conversation. When true,
+   *  ledger-only announcements defer until the active turn settles so
+   *  `chat/turnStarted` never clobbers a streaming `activeTurn`. */
+  readonly hasActiveTurn?: (conversationId: string) => Promise<boolean>;
   /** The product read behind a run's turn: its conversation and the input that started it. */
   readonly readRunTurnContext: (runId: string) => Promise<RunTurnContext | null>;
   /** Drop a channel's cached projection. Some live facts have no action to carry them -- the
@@ -109,6 +113,11 @@ export interface AhpChatWriter {
   /** A continuity record landed: a surface that is already connected has to see it (and move its
    *  binding) instead of waiting for its next snapshot. */
   announceContinuity(input: { conversationId: string; controlSeq: number }): Promise<void>;
+  /** A ledger-only message (`trigger: false`, e.g. workflow waiting_human /
+   *  failure / adjudication notices) landed without an agent run. Announce it
+   *  live so connected surfaces (Lark bot, Web) receive it immediately instead
+   *  of waiting for an unrelated future snapshot refresh. */
+  announceLedgerTurn(input: { conversationId: string; seq: number }): Promise<void>;
   /** A human answered (or the request expired): the part that asked stops reading as pending.
    *  `answered` is an ask answered with content - the *outcome* reaches a live surface here, the
    *  answer's content comes with the projection (mapping the product's answer onto upstream's
@@ -142,6 +151,9 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
    *  otherwise race their own dispatches, and a part could be announced after content written into
    *  it - which the reducer drops. One chain per run keeps the order. */
   const order = new Map<string, Promise<void>>();
+  /** Ledger-only turns that arrived while an `activeTurn` was open on the same
+   *  conversation; flushed immediately once that run folds. */
+  const pendingLedgerTurns = new Map<string, number[]>();
   const queue = (runId: string, work: () => Promise<void>): void => {
     const next = (order.get(runId) ?? Promise.resolve())
       .then(work)
@@ -154,6 +166,23 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
       await deps.dispatch(chatUri(conversationId), action).catch(() => {
         /* a surface's channel never fails a run */
       });
+    }
+  };
+
+  const emitLedgerTurn = async (conversationId: string, seq: number): Promise<void> => {
+    const turnId = `ledger:${seq}`;
+    const turn = await deps.projectedTurn(conversationId, turnId);
+    if (!turn) return;
+    await send(conversationId, actions.announceContinuity(turnId, turn));
+  };
+
+  const flushPendingLedgerTurns = async (conversationId: string): Promise<void> => {
+    const queued = pendingLedgerTurns.get(conversationId);
+    if (!queued || queued.length === 0) return;
+    if (await deps.hasActiveTurn?.(conversationId).catch(() => false)) return;
+    pendingLedgerTurns.delete(conversationId);
+    for (const seq of queued) {
+      await emitLedgerTurn(conversationId, seq);
     }
   };
 
@@ -242,11 +271,13 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
       // ahead of or land after the committed projection fold.
       const prior = order.get(runId);
       if (prior) await prior.catch(() => {});
+      let settledConversationId: string | undefined;
       try {
         // Read fresh rather than through the cache: the fold is the moment the rows exist, and a
         // context cached before them would have nothing to fold.
         const context = await deps.readRunTurnContext(runId);
         if (!context) return;
+        settledConversationId = context.conversationId;
         const turn = await deps.projectedTurn(context.conversationId, runId);
         if (!turn) return;
         const commitActions = actions.commitTurn(runId, turn, durationMs, context.status);
@@ -264,6 +295,9 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
         contexts.delete(runId);
         order.delete(runId);
       }
+      if (settledConversationId) {
+        await flushPendingLedgerTurns(settledConversationId);
+      }
     },
 
     async announceContinuity(input) {
@@ -271,6 +305,18 @@ export function createAhpChatWriter(deps: AhpChatWriterDeps): AhpChatWriter {
       const turn = await deps.projectedTurn(input.conversationId, turnId);
       if (!turn) return;
       await send(input.conversationId, actions.announceContinuity(turnId, turn));
+    },
+
+    async announceLedgerTurn(input) {
+      deps.invalidate(chatUri(input.conversationId));
+      const busy = await deps.hasActiveTurn?.(input.conversationId).catch(() => false);
+      if (busy) {
+        const list = pendingLedgerTurns.get(input.conversationId) ?? [];
+        list.push(input.seq);
+        pendingLedgerTurns.set(input.conversationId, list);
+        return;
+      }
+      await emitLedgerTurn(input.conversationId, input.seq);
     },
 
     async announceHumanInput(input) {

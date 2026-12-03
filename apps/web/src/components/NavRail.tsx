@@ -15,6 +15,7 @@ import {
   MoreHorizontalIcon,
   NetworkIcon,
   Package,
+  PencilIcon,
   PlugIcon,
   PlusIcon,
   RadioIcon,
@@ -49,6 +50,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -78,6 +80,7 @@ import {
   useAllConversations,
   useCreateConversation,
   useDeleteConversation,
+  useRenameConversation,
 } from "@/features/conversations/hooks";
 import { filterWorkConversations } from "@/features/conversations/overview";
 import { useCurrentUser } from "@/features/identity/hooks";
@@ -101,6 +104,12 @@ function NavContent() {
   // Loop/Cron conversations belong in Work, not Chat — exclude them from the rail.
   const chatConversations = filterWorkConversations(conversations ?? []);
   const deleteConversation = useDeleteConversation();
+  const renameConversation = useRenameConversation();
+  const [renameTarget, setRenameTarget] = useState<{
+    conversationId: string;
+    title: string;
+  } | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   // ADR 0076: a conversation may be BOUND to a project — then its dispatch
   // guard, its brief and its terminal all use that project. Optional on
   // purpose: ad-hoc rooms (questions, wiki upkeep) have no project.
@@ -363,11 +372,14 @@ function NavContent() {
                     >
                       <SidebarMenuItem>
                         <SidebarMenuButton
-                          isActive={pathname === `/chat/${conv.conversationId}`}
+                          isActive={
+                            pathname === `/chat/${encodeURIComponent(conv.conversationId)}` ||
+                            pathname === `/chat/${conv.conversationId}`
+                          }
                           tooltip={isChild ? `Team · ${title}` : title}
                           render={
                             <Link
-                              href={`/chat/${conv.conversationId}`}
+                              href={`/chat/${encodeURIComponent(conv.conversationId)}`}
                               onClick={() => {
                                 closeMobile();
                                 markRead(conv.conversationId, conv.lastSeq ?? 0);
@@ -443,6 +455,18 @@ function NavContent() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent side="right" align="start" className="w-44">
                             <DropdownMenuItem
+                              onClick={() => {
+                                setRenameTarget({
+                                  conversationId: conv.conversationId,
+                                  title,
+                                });
+                                setRenameDraft(title);
+                              }}
+                            >
+                              <PencilIcon />
+                              {t("Rename conversation")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
                               variant="destructive"
                               disabled={deleteConversation.isPending}
                               onClick={() => {
@@ -459,7 +483,11 @@ function NavContent() {
                                       queryClient.invalidateQueries({
                                         queryKey: conversationKeys.all,
                                       });
-                                      if (pathname === `/chat/${conv.conversationId}`) {
+                                      if (
+                                        pathname === `/chat/${conv.conversationId}` ||
+                                        pathname ===
+                                          `/chat/${encodeURIComponent(conv.conversationId)}`
+                                      ) {
                                         router.push("/today");
                                       }
                                     },
@@ -695,6 +723,72 @@ function NavContent() {
               }}
             >
               {t("Create")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("Rename conversation")}</DialogTitle>
+          </DialogHeader>
+          <div className="py-2">
+            <Input
+              autoFocus
+              value={renameDraft}
+              disabled={renameConversation.isPending}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              placeholder={t("Session title")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && renameTarget) {
+                  const trimmed = renameDraft.trim();
+                  if (!trimmed) return;
+                  renameConversation.mutate(
+                    { conversationId: renameTarget.conversationId, title: trimmed },
+                    {
+                      onSuccess: () => {
+                        setRenameTarget(null);
+                        toast.success(t("Session renamed"));
+                      },
+                      onError: (err) => {
+                        toast.error(err instanceof Error ? err.message : t("Rename failed"));
+                      },
+                    },
+                  );
+                }
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRenameTarget(null)}>
+              {t("Cancel")}
+            </Button>
+            <Button
+              disabled={renameConversation.isPending || renameDraft.trim() === ""}
+              onClick={() => {
+                if (!renameTarget) return;
+                const trimmed = renameDraft.trim();
+                if (!trimmed) return;
+                renameConversation.mutate(
+                  { conversationId: renameTarget.conversationId, title: trimmed },
+                  {
+                    onSuccess: () => {
+                      setRenameTarget(null);
+                      toast.success(t("Session renamed"));
+                    },
+                    onError: (err) => {
+                      toast.error(err instanceof Error ? err.message : t("Rename failed"));
+                    },
+                  },
+                );
+              }}
+            >
+              {t("Save")}
             </Button>
           </DialogFooter>
         </DialogContent>

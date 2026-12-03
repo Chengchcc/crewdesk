@@ -20,6 +20,8 @@ export interface ConversationRow {
   forkFromSeq: number | null;
   /** Project binding (ADR 0023): runs use the project worktree as cwd. */
   projectId: string | null;
+  /** Per-conversation model override (JSON-encoded BackendModelRef; null = agent default). */
+  modelOverride?: string | null;
 }
 
 export interface CreateConversationInput {
@@ -59,6 +61,7 @@ export interface ConversationPort {
   deleteConversation(conversationId: string): Promise<boolean>;
   getConversation(conversationId: string): ConversationRow | null;
   setConversationTitle(conversationId: string, title: string): void;
+  setConversationModelOverride?(conversationId: string, modelOverride: string | null): void;
   updateHopCount(conversationId: string, count: number): void;
   listConversations(): ConversationSummary[];
   /** C2: any conversation bound to this project (delete guard). */

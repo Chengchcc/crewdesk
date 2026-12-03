@@ -327,6 +327,16 @@ export async function installFeatures(services: BackendServices): Promise<Instal
           ),
         );
     },
+    onLedgerMessageAppended: (input) => {
+      void chatWriter
+        .announceLedgerTurn(input)
+        .catch((err) =>
+          console.error(
+            `[bootstrap] ledger turn announcement failed for ${input.conversationId}:`,
+            err,
+          ),
+        );
+    },
     onMessagesUndone: ({ conversationId }) => {
       void chatWriter.announceMessagesUndone(conversationId).catch((err) => {
         console.error(`[ahp] undo announce failed for ${conversationId}:`, err);

@@ -222,10 +222,42 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
   }
   const workflowStore = createFsWorkflowStore(workflowDir);
 
-  /** Find a room to deliver workflow lifecycle / circuit-breaker notices when
-   *  an execution has no explicit originating conversationId (e.g. cron/webhook). */
-  const resolveNotificationRoom = (conversationId: string | null): string | null => {
+  /** Resolve the explicit host PA room for parent-child conversation nesting
+   *  and 0-token script tool calls (ADR 0086). Unbound system maintenance crons
+   *  with no conversationId, notifyConversationId, or projectId return null so
+   *  they never pollute an unrelated business conversation. */
+  const resolveExplicitHostRoom = (
+    conversationId: string | null,
+    notifyConversationId?: string | null,
+    projectId?: string | null,
+  ): string | null => {
     if (conversationId && convPort.getConversation(conversationId)) return conversationId;
+    if (notifyConversationId && convPort.getConversation(notifyConversationId)) {
+      return notifyConversationId;
+    }
+    if (projectId) {
+      const byProject = db
+        .query(
+          `SELECT conversation_id FROM conversation
+            WHERE origin = 'user' AND parent_conversation_id IS NULL AND project_id = ?
+            ORDER BY created_at DESC LIMIT 1`,
+        )
+        .get(projectId) as { conversation_id: string } | null;
+      if (byProject?.conversation_id) return byProject.conversation_id;
+    }
+    return null;
+  };
+
+  /** Find a room to deliver urgent workflow lifecycle alerts (`waiting_human`,
+   *  `needsHuman`, `failed`): prefers the explicit host room, then falls back
+   *  to the latest root user conversation so alerts are never silently dropped. */
+  const resolveNotificationRoom = (
+    conversationId: string | null,
+    notifyConversationId?: string | null,
+    projectId?: string | null,
+  ): string | null => {
+    const explicit = resolveExplicitHostRoom(conversationId, notifyConversationId, projectId);
+    if (explicit) return explicit;
     const row = db
       .query(
         `SELECT conversation_id FROM conversation
@@ -239,11 +271,15 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
   const workflowPort = sqliteWorkflowExecutionAdapter(db);
 
   /** ADR 0084 D6: post workflow waiting/terminal notices back to the initiating
-   *  room (or default PA room). Ledger-only on success/cancel unless PA started
-   *  it; surfaces pending human adjudication summaries into `/today` reminders
-   *  so nightly maintenance findings never die silently inside workflow JSON. */
+   *  room (or bound notifyConversationId / project room). Ledger-only on
+   *  success/cancel unless PA started it; surfaces pending human gates and
+   *  adjudication summaries to bound Lark rooms and `/today` reminders. */
   const onExecutionStateChange = async (event: WorkflowLifecycleNotification): Promise<void> => {
-    const targetRoom = resolveNotificationRoom(event.conversationId);
+    const targetRoom = resolveNotificationRoom(
+      event.conversationId,
+      event.notifyConversationId,
+      event.projectId,
+    );
     if (!targetRoom) return;
     const execUrlPath = `/workflows/${encodeURIComponent(event.workflowId)}/executions/${encodeURIComponent(event.executionId)}`;
     let content: string;
@@ -335,6 +371,8 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
     conversationService,
     artifactService,
     resolveDefaultModel: async (agentId) => agentModelRef(await agentSvc.getById(agentId)),
+    resolveHostConversation: ({ conversationId, notifyConversationId, projectId }) =>
+      resolveExplicitHostRoom(conversationId ?? null, notifyConversationId, projectId),
     agentProjects: async (agentId) =>
       (await agentSvc.getById(agentId))?.config.runtime_config.projects ?? [],
     // ADR 0084 D5: create ONE shared Requirement for repo-aware executions so
@@ -421,6 +459,7 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       triggeredBy?: string;
     }) => workflowExecutionService.startExecution(input),
     listExecutions: (workflowId: string) => workflowExecutionService.listExecutions(workflowId),
+    isDraining: () => agentRunExecution.isDraining(),
     onCircuitOpen: async ({ workflowId, consecutiveFailures, cron }) => {
       const targetRoom = resolveNotificationRoom(null);
       if (!targetRoom) return;
@@ -453,9 +492,14 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
     }
   }
 
-  /** Semantic validation: check every explicit agentId exists and repo is attached. */
+  /** Semantic validation: check every explicit agentId, repo attachment,
+   *  and notifyConversationId existence. Same-agent nodes (agentId === host PA)
+   *  are valid — ADR 0086 executes them in-place inside the host ledger. */
   const validateSemantics = async (def: WorkflowDefinition): Promise<string[]> => {
     const issues: string[] = [];
+    if (def.notifyConversationId && !convPort.getConversation(def.notifyConversationId)) {
+      issues.push(`notifyConversationId "${def.notifyConversationId}" does not exist`);
+    }
     for (const node of def.nodes) {
       if (node.type === "script") {
         if (node.repo && !projectSvc.exists(node.repo)) {
@@ -469,6 +513,15 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
         if (!agent) {
           issues.push(`node "${node.id}": agent "${node.agentId}" does not exist`);
           continue;
+        }
+        if (agent.archivedAt !== null) {
+          issues.push(`node "${node.id}": agent "${node.agentId}" is archived`);
+          continue;
+        }
+        if (node.repo && agent.config.role !== "worker") {
+          issues.push(
+            `node "${node.id}": agent "${node.agentId}" is a front-desk PA (role=${agent.config.role ?? "front"}); repo-bound workflow nodes must target a worker agent`,
+          );
         }
         if (node.repo && !agent.config.runtime_config.projects.includes(node.repo)) {
           issues.push(
@@ -634,8 +687,40 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       return { deleted: true, workflowId };
     },
 
-    async run({ agentId, conversationId, workflowId, input, requirementId, projectId }) {
+    async run({
+      agentId,
+      conversationId,
+      workflowId,
+      input,
+      requirementId,
+      projectId,
+      replayFromExecutionId,
+      fromNodeId,
+      modelOverride,
+    }) {
       await assertFrontDesk(agentId, "workflow_run");
+      if (replayFromExecutionId) {
+        if (!fromNodeId) {
+          throw new Error("workflow_run with replayFromExecutionId requires fromNodeId");
+        }
+        const row = await workflowExecutionService.replayExecution({
+          sourceExecutionId: replayFromExecutionId,
+          fromNodeId,
+          inputOverrides: input,
+          ...(modelOverride ? { modelOverride } : {}),
+          conversationId,
+          triggeredBy: `agent:${agentId}`,
+        });
+        return {
+          executionId: row.executionId,
+          workflowId: row.workflowId,
+          status: row.status,
+          requirementId: row.requirementId,
+          projectId: row.projectId,
+          replayedFrom: replayFromExecutionId,
+          fromNodeId,
+        };
+      }
       if (!WORKFLOW_ID_RE.test(workflowId)) {
         throw new Error(`invalid workflow id: ${workflowId}`);
       }
@@ -720,6 +805,36 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
       if (!row) throw new Error(`execution not found: ${executionId}`);
       return { executionId: row.executionId, status: row.status };
     },
+
+    async handoff({ agentId, executionId, nodeId, instruction }) {
+      await assertFrontDesk(agentId, "workflow_handoff");
+      let targetNodeId = nodeId;
+      if (!targetNodeId) {
+        const runs = await workflowExecutionService.listNodeRuns(executionId);
+        const waiting = runs.find((r) => r.status === "waiting_human");
+        if (!waiting) {
+          throw new Error(`execution ${executionId} has no waiting_human node to hand off`);
+        }
+        targetNodeId = waiting.nodeId;
+      }
+      // PA is already running this turn (triggered by the user's Lark/Web message),
+      // so exit the parked workflow cleanly without posting a redundant self-wake turn.
+      const handed = await workflowExecutionService.handoffToAgent(
+        executionId,
+        targetNodeId,
+        instruction,
+        { wakeHost: false },
+      );
+      return {
+        executionId: handed.execution.executionId,
+        workflowId: handed.execution.workflowId,
+        nodeId: targetNodeId,
+        status: handed.execution.status,
+        exit: handed.execution.exit,
+        requirementId: handed.execution.requirementId ?? null,
+        conversationId: handed.conversationId,
+      };
+    },
   };
 
   /** ADR 0084 D2: adopt a `workflow_definition` proposal on the backend. */
@@ -744,6 +859,12 @@ export function wireWorkflows(deps: WorkflowWiringDeps) {
     store: workflowStore,
     validateSemantics,
     testScript,
+    resolveRunConversationId: (runId) => {
+      const row = db
+        .query(`SELECT conversation_id FROM agent_run WHERE run_id = ? LIMIT 1`)
+        .get(runId) as { conversation_id: string } | null;
+      return row?.conversation_id ?? null;
+    },
     loadWorkflow: async (ref) => {
       const file = join(workflowDir, ref.path);
       if (!resolve(file).startsWith(resolve(workflowDir))) {

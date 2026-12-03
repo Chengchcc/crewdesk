@@ -32,6 +32,10 @@ export function filterWorkConversations<
   }
   return rows.filter((row) => {
     if (isWorkConversation(row)) return true;
+    // ADR 0086: workflow node rooms attached to a host PA conversation fold
+    // directly under that parent room in Work sessions and NavRail (legacy
+    // orphan workflow rooms with no parent stay hidden).
+    if (row.origin === "workflow" && row.parentConversationId) return true;
     if (row.origin?.startsWith("editor:")) {
       return Boolean(row.currentRequirementId) || referencedParents.has(row.conversationId);
     }
@@ -79,6 +83,7 @@ export const SOURCE_WORD: Readonly<Record<string, string>> = {
   user: "Started in a chat",
   fork: "Fork",
   dispatch: "Dispatched room",
+  workflow: "Workflow node",
   "editor:workflow": "Workflow designer",
   "editor:member": "Member designer",
   "editor:project": "Project setup",

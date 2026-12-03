@@ -284,4 +284,38 @@ describe("conversationOverview · chips and summary", () => {
     ]);
     expect(folded[0]!.dispatched.map((c) => c.conversationId)).toEqual(["ed-wf-coder"]);
   });
+
+  test("ADR 0086: keeps nested workflow node rooms folded under their host PA session, hides orphan workflow rooms", () => {
+    const host = roomOf({ id: "host-pa", agentId: "pa-one", at: 600, title: "Novel host" });
+    const nestedWf = roomOf({
+      id: "wf-child-clean-id",
+      agentId: "coder",
+      at: 700,
+      parent: "host-pa",
+      origin: "workflow",
+      title: "[novel-chapter-pipeline] prepare_brief",
+    });
+    const orphanWf = roomOf({
+      id: "wf-orphan",
+      agentId: "coder",
+      at: 750,
+      origin: "workflow",
+      title: "[legacy] orphan",
+    });
+
+    const kept = filterWorkConversations([host, nestedWf, orphanWf]);
+    expect(kept.map((c) => c.conversationId)).toEqual(["host-pa", "wf-child-clean-id"]);
+
+    const { groups } = conversationOverview({
+      conversations: kept,
+      pas: [PA_ONE, WORKER],
+      projects: [],
+      awaiting: [],
+      filters: NO_FILTERS,
+    });
+    const folded = foldDispatchedUnderRoots(groups[0]!.conversations);
+    expect(folded).toHaveLength(1);
+    expect(folded[0]!.root.conversationId).toBe("host-pa");
+    expect(folded[0]!.dispatched.map((c) => c.conversationId)).toEqual(["wf-child-clean-id"]);
+  });
 });

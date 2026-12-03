@@ -17,7 +17,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type { AskQuestionInput } from "@chengchenccc/message";
 import type { EditorGraph } from "@chengchenccc/workflow";
-import { useEffect, useRef, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { WorkflowNodeCard } from "./workflow-node";
 
@@ -167,6 +167,8 @@ function buildGraph(
 export function WorkflowCanvas({
   graph,
   onSelect,
+  onNodeContextMenu,
+  onPaneClick,
   nodeStatus,
   litEdges,
   interactive = false,
@@ -182,6 +184,10 @@ export function WorkflowCanvas({
 }: {
   graph: EditorGraph;
   onSelect?: (id: string) => void;
+  /** Right-click on a node (e.g. Execution trace: open agent conversation or replay). */
+  onNodeContextMenu?: (nodeId: string, event: ReactMouseEvent) => void;
+  /** Click on empty canvas area (used to dismiss node context menus). */
+  onPaneClick?: () => void;
   nodeStatus?: Record<string, NodeStatus>;
   litEdges?: Set<string>;
   interactive?: boolean;
@@ -362,6 +368,10 @@ export function WorkflowCanvas({
         fitView
         fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
         onNodeClick={onSelect ? (_, node) => onSelect(node.id) : undefined}
+        onNodeContextMenu={
+          onNodeContextMenu ? (event, node) => onNodeContextMenu(node.id, event) : undefined
+        }
+        onPaneClick={onPaneClick}
         onConnect={
           onConnect
             ? (c) => {

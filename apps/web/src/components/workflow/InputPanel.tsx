@@ -1,7 +1,12 @@
 "use client";
 
-import type { InputHint, WorkflowDefinition } from "@chengchenccc/workflow";
-import { useState } from "react";
+import type {
+  InputHint,
+  WorkflowConcurrencyPolicy,
+  WorkflowDefinition,
+  WorkflowSessionMode,
+} from "@chengchenccc/workflow";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,9 +17,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAllConversations } from "@/features/conversations/hooks";
 import { t as translate } from "@/lib/i18n";
 
 const TYPES = ["string", "number", "boolean", "artifact"] as const;
+const DEFAULT_SENTINEL = "__default__";
+const NONE_SENTINEL = "__none__";
 
 export function InputPanel({
   definition,
@@ -25,7 +33,26 @@ export function InputPanel({
 }) {
   const [key, setKey] = useState("");
   const [type, setType] = useState<(typeof TYPES)[number]>("string");
+  const { data: conversations } = useAllConversations();
   const input = definition.input ?? [];
+
+  const rootConversations = useMemo(() => {
+    const rows = (conversations ?? []).filter(
+      (c) => !c.parentConversationId && c.origin !== "workflow",
+    );
+    const currentId = definition.notifyConversationId;
+    if (currentId && !rows.some((c) => c.conversationId === currentId)) {
+      return [
+        {
+          conversationId: currentId,
+          title: currentId,
+          agentId: "",
+        },
+        ...rows,
+      ];
+    }
+    return rows;
+  }, [conversations, definition.notifyConversationId]);
 
   function setInput(next: InputHint) {
     onChange({ ...definition, input: next.length > 0 ? next : undefined });
@@ -42,8 +69,129 @@ export function InputPanel({
     setInput(input.filter((_, idx) => idx !== i));
   }
 
+  const sessionModeValue = definition.sessionMode ?? "per_execution";
+  const sessionModeLabel =
+    sessionModeValue === "shared"
+      ? translate("Shared (reuse room per node across runs)")
+      : translate("Per execution (fresh room each run)");
+
+  const notifyValue = definition.notifyConversationId ?? NONE_SENTINEL;
+  const notifyConv = rootConversations.find((c) => c.conversationId === notifyValue);
+  const notifyLabel =
+    notifyValue === NONE_SENTINEL
+      ? translate("Auto (use triggering conversation)")
+      : notifyConv?.title
+        ? `${notifyConv.title} (${notifyConv.conversationId.slice(0, 8)})`
+        : notifyValue.slice(0, 16);
+
+  const concurrencyValue = definition.concurrencyPolicy ?? DEFAULT_SENTINEL;
+  const concurrencyLabel =
+    concurrencyValue === "per_requirement"
+      ? translate("Per requirement (serialize same requirement)")
+      : concurrencyValue === "forbid"
+        ? translate("Forbid concurrent runs")
+        : concurrencyValue === "allow"
+          ? translate("Allow concurrent runs")
+          : translate("Default (per requirement / forbid on cron)");
+
   return (
-    <div className="space-y-3 p-3">
+    <div className="space-y-4 p-3">
+      {/* Workflow-level orchestration settings (ADR 0084 / ADR 0086) */}
+      <div className="space-y-3 rounded-md border border-(--hairline) bg-(--canvas)/40 p-2.5">
+        <div className="text-[11px] font-semibold text-(--ink)">
+          {translate("Execution & session settings")}
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs text-(--mute)">
+            {translate("Session mode")}{" "}
+            <span className="ml-1 font-mono text-[10px] text-(--faint)">sessionMode</span>
+          </Label>
+          <Select
+            value={sessionModeValue}
+            onValueChange={(v) => {
+              const next = (v ?? "per_execution") as WorkflowSessionMode;
+              onChange({
+                ...definition,
+                sessionMode: next === "per_execution" ? undefined : next,
+              });
+            }}
+          >
+            <SelectTrigger className="h-8 w-full border-(--hairline) bg-(--canvas) text-xs">
+              <SelectValue render={() => sessionModeLabel} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="per_execution">
+                {translate("Per execution (fresh room each run)")}
+              </SelectItem>
+              <SelectItem value="shared">
+                {translate("Shared (reuse room per node across runs)")}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs text-(--mute)">
+            {translate("Host / notify conversation")}{" "}
+            <span className="ml-1 font-mono text-[10px] text-(--faint)">notifyConversationId</span>
+          </Label>
+          <Select
+            value={notifyValue}
+            onValueChange={(v) => {
+              const next = !v || v === NONE_SENTINEL ? undefined : v;
+              onChange({ ...definition, notifyConversationId: next });
+            }}
+          >
+            <SelectTrigger className="h-8 w-full border-(--hairline) bg-(--canvas) text-xs">
+              <SelectValue render={() => notifyLabel} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE_SENTINEL}>
+                {translate("Auto (use triggering conversation)")}
+              </SelectItem>
+              {rootConversations.map((c) => (
+                <SelectItem key={c.conversationId} value={c.conversationId}>
+                  {c.title
+                    ? `${c.title} (${c.conversationId.slice(0, 8)})`
+                    : c.conversationId.slice(0, 16)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs text-(--mute)">
+            {translate("Concurrency policy")}{" "}
+            <span className="ml-1 font-mono text-[10px] text-(--faint)">concurrencyPolicy</span>
+          </Label>
+          <Select
+            value={concurrencyValue}
+            onValueChange={(v) => {
+              const next =
+                !v || v === DEFAULT_SENTINEL ? undefined : (v as WorkflowConcurrencyPolicy);
+              onChange({ ...definition, concurrencyPolicy: next });
+            }}
+          >
+            <SelectTrigger className="h-8 w-full border-(--hairline) bg-(--canvas) text-xs">
+              <SelectValue render={() => concurrencyLabel} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DEFAULT_SENTINEL}>
+                {translate("Default (per requirement / forbid on cron)")}
+              </SelectItem>
+              <SelectItem value="per_requirement">
+                {translate("Per requirement (serialize same requirement)")}
+              </SelectItem>
+              <SelectItem value="forbid">{translate("Forbid concurrent runs")}</SelectItem>
+              <SelectItem value="allow">{translate("Allow concurrent runs")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Input parameters */}
       <div className="space-y-1">
         <Label className="text-xs text-(--mute)">
           {translate("Workflow input parameters (fillable at run time)")}
@@ -71,7 +219,7 @@ export function InputPanel({
             </SelectContent>
           </Select>
           <Button size="sm" onClick={add}>
-            Add
+            {translate("Add")}
           </Button>
         </div>
       </div>

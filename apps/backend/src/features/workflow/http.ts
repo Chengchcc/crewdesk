@@ -85,6 +85,9 @@ export function workflowRoutes(deps: {
   }>;
   /** Optional injectable rate limiter for the public webhook trigger endpoint. */
   triggerLimiter?: TokenBucketLimiter;
+  /** Resolve a workflow node run's `runId` to its `agent_run.conversation_id`
+   *  so `/trace` links straight to the exact room (clean hex ID, legacy ID, or host room). */
+  resolveRunConversationId?: (runId: string) => string | null;
   /** Emits a "changed" event on workflow writes (SSE live refresh). */
 }) {
   const svc = deps.workflowExecutionService;
@@ -301,15 +304,22 @@ export function workflowRoutes(deps: {
       async ({ params, body }) => {
         mkdirSync(dir, { recursive: true });
         workflowFile(params.workflowId);
-        // Validate BEFORE persisting: parseWorkflow is the trust boundary the
-        // trigger scheduler (and every execution) relies on.
+        // Validate BEFORE persisting: parseWorkflow + semantic rules (agent
+        // existence, worker role on repo nodes, repo attachment).
+        let parsed: WorkflowDefinition;
         try {
-          parseWorkflow(body.definition);
+          parsed = parseWorkflow(body.definition);
         } catch (err) {
           throw new HttpError(
             `invalid workflow definition: ${err instanceof Error ? err.message : String(err)}`,
             400,
           );
+        }
+        if (deps.validateSemantics) {
+          const semanticIssues = await deps.validateSemantics(parsed);
+          if (semanticIssues.length > 0) {
+            throw new HttpError(`invalid workflow definition: ${semanticIssues.join("; ")}`, 400);
+          }
         }
         const commit = store.write(params.workflowId, body.definition, {
           author: "user",
@@ -495,7 +505,14 @@ export function workflowRoutes(deps: {
       const row = await svc.getExecution(params.executionId);
       if (!row) throw new HttpError("Execution not found", 404);
       const events = await svc.listExecutionEvents(params.executionId);
-      const nodeRuns = await svc.listNodeRuns(params.executionId);
+      const rawNodeRuns = await svc.listNodeRuns(params.executionId);
+      const nodeRuns = rawNodeRuns.map((nr) => {
+        const conversationId =
+          nr.runId && deps.resolveRunConversationId
+            ? deps.resolveRunConversationId(nr.runId)
+            : null;
+        return conversationId ? { ...nr, conversationId } : nr;
+      });
       let pendingHuman = null;
       if (row.status === "waiting_human") {
         const waiting = nodeRuns.find((r) => r.status === "waiting_human");
@@ -545,6 +562,40 @@ export function workflowRoutes(deps: {
         body: t.Object({
           nodeId: t.String({ minLength: 1 }),
           answer: t.Optional(t.Record(t.String(), t.Unknown())),
+        }),
+      },
+    )
+    .post(
+      "/api/workflow-executions/:executionId/human-task/handoff",
+      async ({ params, body }) => {
+        return await svc.handoffToAgent(params.executionId, body.nodeId, body.instruction);
+      },
+      {
+        body: t.Object({
+          nodeId: t.String({ minLength: 1 }),
+          instruction: t.Optional(t.String()),
+        }),
+      },
+    )
+    .post(
+      "/api/workflow-executions/:executionId/replay",
+      async ({ params, body, set }) => {
+        set.status = 201;
+        const row = await svc.replayExecution({
+          sourceExecutionId: params.executionId,
+          fromNodeId: body.fromNodeId,
+          ...(body.inputOverrides ? { inputOverrides: body.inputOverrides } : {}),
+          ...(body.modelOverride ? { modelOverride: body.modelOverride } : {}),
+          ...(body.conversationId !== undefined ? { conversationId: body.conversationId } : {}),
+        });
+        return enrichExecution(row);
+      },
+      {
+        body: t.Object({
+          fromNodeId: t.String({ minLength: 1 }),
+          inputOverrides: t.Optional(t.Record(t.String(), t.Unknown())),
+          modelOverride: t.Optional(t.String()),
+          conversationId: t.Optional(t.Nullable(t.String())),
         }),
       },
     );

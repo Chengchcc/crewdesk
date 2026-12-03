@@ -485,4 +485,70 @@ describe("ledger turns (ADR 0040: a message that belongs to no Run still happene
     expect(turns[0]?.seq).toBe(1);
     expect(turns[0]?.input?.text).toBe("first turn");
   });
+
+  test("ADR 0086: 0-token synthetic workflow_script tool_use + tool_result pair into one completed toolCall turn", () => {
+    const turns = buildTurns({
+      ledger: [
+        userRow(1, "msg:note", "→ Workflow novel · 节点 draft"),
+        {
+          seq: 2,
+          conversationId: "c1",
+          content: JSON.stringify({
+            messageId: "wfscript:c1:call",
+            role: "assistant",
+            state: "done",
+            blocks: [
+              {
+                type: "tool_use",
+                id: "call-script-1",
+                name: "workflow_script:precheck",
+                input: { workflowId: "novel", nodeId: "precheck" },
+              },
+            ],
+            updatedAt: 2,
+          }),
+          agentRunId: null,
+          messageIndex: 0,
+        },
+        {
+          seq: 3,
+          conversationId: "c1",
+          content: JSON.stringify({
+            messageId: "wfscript:c1:result",
+            role: "tool",
+            state: "done",
+            blocks: [
+              {
+                type: "tool_result",
+                tool_use_id: "call-script-1",
+                content: JSON.stringify({ ok: true, chapters: 10 }),
+              },
+            ],
+            updatedAt: 3,
+          }),
+          agentRunId: null,
+          messageIndex: 0,
+        },
+      ],
+      queue: [],
+      runs: [],
+      pendingActions: [],
+    });
+    expect(turns).toHaveLength(2);
+    expect(turns[0]?.input?.text).toBe("→ Workflow novel · 节点 draft");
+    expect(turns[1]?.turnId).toBe("ledger:2");
+    expect(turns[1]?.parts).toHaveLength(1);
+    expect(turns[1]?.parts[0]).toMatchObject({
+      kind: "toolCall",
+      toolCall: {
+        toolCallId: "call-script-1",
+        name: "workflow_script:precheck",
+        status: "completed",
+        result: {
+          content: JSON.stringify({ ok: true, chapters: 10 }),
+          isError: false,
+        },
+      },
+    });
+  });
 });

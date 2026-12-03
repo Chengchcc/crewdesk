@@ -37,7 +37,7 @@ export type AgentRow = ApiReturn<typeof api.listAgents>[number] & {
 export type AgentRunDetail = ApiReturn<typeof api.getAgentRun>;
 export type AgentRuntimeStatus = ApiReturn<typeof api.getAgentRuntime>;
 export type SurfaceOpsItem = ApiReturn<typeof api.listSurfaces>[number];
-export type ConversationSnapshot = ApiReturn<typeof api.listConversations>[number];
+export type ConversationSnapshot = ApiReturn<typeof api.getConversation>;
 export type SavedItem = ApiReturn<typeof api.listSaved>["saved"][number];
 export type ReminderRow = ApiReturn<typeof api.listReminders>["reminders"][number];
 export type SettingsMap = ApiReturn<typeof api.getSettings>["settings"];
@@ -79,7 +79,7 @@ export type WorkflowDefinitionRow = ApiReturn<
 >["definitions"][number];
 
 /** Extract fork source ID from a conversation snapshot (null when not a fork). */
-export function getForkSourceId(conv: ConversationSnapshot): string | null {
+export function getForkSourceId(conv: { forkSource?: string | null }): string | null {
   return typeof conv.forkSource === "string" ? conv.forkSource : null;
 }
 
@@ -191,8 +191,10 @@ export const api = {
   deleteConversation: (id: string) => unwrap(client.api.conversations({ id }).delete()),
   clearConversation: (id: string) => unwrap(client.api.conversations({ id }).clear.post({})),
   compactConversation: (id: string) => unwrap(client.api.conversations({ id }).compact.post({})),
-  updateConversation: (id: string, body: { title?: string }) =>
-    unwrap(client.api.conversations({ id }).patch(body)),
+  updateConversation: (
+    id: string,
+    body: { title?: string; modelOverride?: ChatModelOverride | null },
+  ) => unwrap(client.api.conversations({ id }).patch(body)),
   searchConversations: (q: string) => unwrap(client.api.conversations.search.get({ query: { q } })),
   exportConversation: async (id: string) => {
     const resp = await fetch(`/api/bff/api/conversations/${id}/export`, { credentials: "include" });
@@ -850,6 +852,17 @@ export const api = {
     executionId: string,
     body: { nodeId: string; answer?: Record<string, unknown> },
   ) => unwrap(client.api["workflow-executions"]({ executionId })["human-task"].post(body)),
+  handoffWorkflowHumanTask: (executionId: string, body: { nodeId: string; instruction?: string }) =>
+    unwrap(client.api["workflow-executions"]({ executionId })["human-task"].handoff.post(body)),
+  replayWorkflowExecution: (
+    executionId: string,
+    body: {
+      fromNodeId: string;
+      inputOverrides?: Record<string, unknown>;
+      modelOverride?: string;
+      conversationId?: string | null;
+    },
+  ) => unwrap(client.api["workflow-executions"]({ executionId }).replay.post(body)),
   resolveProductAsk: (body: {
     runId: string;
     callId: string;

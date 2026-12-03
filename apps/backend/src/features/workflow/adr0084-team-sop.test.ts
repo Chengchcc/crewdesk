@@ -419,10 +419,11 @@ describe("ADR 0084: Shared Requirement, capability routing, concurrency policy &
     expect(result.status).toBe("success");
     // Only ONE requirement was created and shared across both nodes!
     expect(reqCounter).toBe(1);
-    expect(attachedConvs).toEqual([
-      { conversationId: "workflow:exec-shared:code", requirementId: "req-shared-1" },
-      { conversationId: "workflow:exec-shared:review", requirementId: "req-shared-1" },
-    ]);
+    expect(attachedConvs).toHaveLength(2);
+    expect(attachedConvs[0]?.conversationId).toMatch(/^[0-9a-f]{26}$/);
+    expect(attachedConvs[1]?.conversationId).toMatch(/^[0-9a-f]{26}$/);
+    expect(attachedConvs[0]?.conversationId).not.toBe(attachedConvs[1]?.conversationId);
+    expect(attachedConvs.every((c) => c.requirementId === "req-shared-1")).toBe(true);
     expect(runReqs).toEqual([
       { runId: "run-1", requirementId: "req-shared-1" },
       { runId: "run-2", requirementId: "req-shared-1" },

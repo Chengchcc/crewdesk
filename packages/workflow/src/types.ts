@@ -157,6 +157,12 @@ export type WorkflowTrigger = CronTrigger;
  *  - `allow`: unrestricted concurrent executions. */
 export type WorkflowConcurrencyPolicy = "forbid" | "per_requirement" | "allow";
 
+/** Conversation scoping for workflow agent nodes:
+ *  - `per_execution` (default): each execution gets fresh node conversations
+ *    `workflow:<executionId>:<nodeId>` (rework within the same execution still reuses it).
+ *  - `shared`: all executions of this workflow reuse `workflow:<workflowId>:<nodeId>`. */
+export type WorkflowSessionMode = "per_execution" | "shared";
+
 export interface WorkflowDefinition {
   version: 1;
   id: string;
@@ -166,6 +172,10 @@ export interface WorkflowDefinition {
   triggers?: WorkflowTrigger[];
   /** ADR 0084: execution concurrency policy (defaults to "forbid" when cron triggers exist, else "per_requirement"). */
   concurrencyPolicy?: WorkflowConcurrencyPolicy;
+  /** Node conversation scope across executions (default "per_execution"). */
+  sessionMode?: WorkflowSessionMode;
+  /** Optional conversation id (e.g. a Lark-bound room) that receives waiting_human / terminal notices. */
+  notifyConversationId?: string;
   nodes: WorkflowNode[];
   edges: EdgeDef[];
 }

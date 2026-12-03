@@ -318,8 +318,14 @@ function validateEdgeWhen(
       issues.push(`edge "${e.from}->${e.to}" when: unknown JSON-Logic operator "${op}"`);
     }
     for (const path of collectVarPaths(e.when)) {
-      const m = /^([A-Za-z0-9_-]+)\.output\.([A-Za-z0-9_-]+)$/.exec(path);
-      if (!m) continue; // store. / input. / trigger. / node.results.* — dynamic, skip
+      if (path.startsWith("store.")) continue;
+      const m = /^([A-Za-z0-9_-]+)\.output\.([A-Za-z0-9_-]+)(?:\..+)?$/.exec(path);
+      if (!m) {
+        issues.push(
+          `edge "${e.from}->${e.to}" when: var "${path}" must reference "store.<key>" or "<nodeId>.output.<field>" (bare field names never resolve at runtime)`,
+        );
+        continue;
+      }
       const nodeId = m[1]!;
       const field = m[2]!;
       const node = nodeById.get(nodeId);
@@ -482,12 +488,30 @@ export function parseWorkflow(raw: unknown): WorkflowDefinition {
       issues.push('concurrencyPolicy must be one of "forbid", "per_requirement", or "allow"');
     }
   }
+  let sessionMode: WorkflowDefinition["sessionMode"];
+  if (raw.sessionMode !== undefined) {
+    if (raw.sessionMode === "per_execution" || raw.sessionMode === "shared") {
+      sessionMode = raw.sessionMode;
+    } else {
+      issues.push('sessionMode must be "per_execution" or "shared"');
+    }
+  }
+  let notifyConversationId: string | undefined;
+  if (raw.notifyConversationId !== undefined) {
+    if (typeof raw.notifyConversationId === "string" && raw.notifyConversationId.trim() !== "") {
+      notifyConversationId = raw.notifyConversationId.trim();
+    } else {
+      issues.push("notifyConversationId must be a non-empty string");
+    }
+  }
   if (issues.length > 0) throw new WorkflowParseError(issues);
   const def: WorkflowDefinition = { version: 1, id: id!, nodes, edges };
   if (Object.keys(input).length > 0) def.input = input;
   if (Object.keys(meta).length > 0) def.meta = meta;
   if (triggers.length > 0) def.triggers = triggers;
   if (concurrencyPolicy !== undefined) def.concurrencyPolicy = concurrencyPolicy;
+  if (sessionMode !== undefined) def.sessionMode = sessionMode;
+  if (notifyConversationId !== undefined) def.notifyConversationId = notifyConversationId;
   topoSort(def); // throws GraphCycleError on cycle
   return def;
 }

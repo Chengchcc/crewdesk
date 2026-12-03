@@ -61,6 +61,10 @@ export interface ConversationServiceDeps {
    *  when one is written. Optional: without it the record is still in the ledger and in the next
    *  projection, a connected surface just learns about it later. */
   onContinuityRecorded?: (input: { conversationId: string; controlSeq: number }) => void;
+  /** Ledger-only messages (`trigger: false`, e.g. workflow waiting_human /
+   *  failure / adjudication notices) have no agent run to emit live AHP frames,
+   *  so the surface layer is notified directly when one lands. */
+  onLedgerMessageAppended?: (input: { conversationId: string; seq: number }) => void;
   /** The rows an undo removed are gone from the next projection and nothing else states that, so
    *  the surface layer is told to truncate. Optional: without it a connected surface keeps
    *  painting the undone messages until it re-subscribes (#57). */
@@ -284,6 +288,53 @@ export interface ConversationService {
   updateInput(inputId: string, text: string, conversationId?: string): Promise<boolean>;
   /** CAS a pending/delivering input to cancelled (idempotent). */
   cancelInput(inputId: string, conversationId?: string): Promise<void>;
+  /** Persist or clear the conversation-level model override (null = agent default). */
+  setModelOverride(conversationId: string, model: BackendModelRef | null): BackendModelRef | null;
+  /** ADR 0086: record a 0-token deterministic synthetic tool call (assistant
+   *  tool_use + paired tool_result) into a host conversation ledger without
+   *  creating an Agent Run or spending LLM tokens. */
+  recordSyntheticToolCall(input: {
+    conversationId: string;
+    callId: string;
+    toolName: string;
+    toolInput: Record<string, unknown>;
+    result: string;
+    isError?: boolean;
+  }): Promise<{ callSeq: number; resultSeq: number }>;
+}
+
+/** Parse the JSON-serialized `conversation.model_override` column safely.
+ *  Invalid or empty values return null (fall back to the agent's default model). */
+export function parseConversationModelOverride(
+  raw: string | null | undefined,
+): BackendModelRef | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.backendKind !== "string" ||
+      typeof parsed.modelId !== "string" ||
+      !parsed.backendKind ||
+      !parsed.modelId
+    ) {
+      return null;
+    }
+    const effort = parsed.reasoningEffort;
+    return {
+      backendKind: parsed.backendKind,
+      modelId: parsed.modelId,
+      ...(typeof parsed.harnessModel === "string" && parsed.harnessModel.length > 0
+        ? { harnessModel: parsed.harnessModel }
+        : {}),
+      ...(effort === "none" || effort === "low" || effort === "high" || effort === "max"
+        ? { reasoningEffort: effort }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Is this sender an AGENT (as opposed to the human or the system)?
@@ -308,6 +359,7 @@ class ConversationServiceImpl implements ConversationService {
   #abortStaleRun: ConversationServiceDeps["abortStaleRun"];
   #answerPendingTextAsk: ConversationServiceDeps["answerPendingTextAsk"];
   #onContinuityRecorded: ConversationServiceDeps["onContinuityRecorded"];
+  #onLedgerMessageAppended: ConversationServiceDeps["onLedgerMessageAppended"];
   #onMessagesUndone: ConversationServiceDeps["onMessagesUndone"];
   #contextService: AgentContextService;
   #resolveDefaultModel: (agentId: string) => Promise<BackendModelRef>;
@@ -329,6 +381,7 @@ class ConversationServiceImpl implements ConversationService {
     this.#abortStaleRun = deps.abortStaleRun;
     this.#answerPendingTextAsk = deps.answerPendingTextAsk;
     this.#onContinuityRecorded = deps.onContinuityRecorded;
+    this.#onLedgerMessageAppended = deps.onLedgerMessageAppended;
     this.#onMessagesUndone = deps.onMessagesUndone;
     this.#contextService = deps.contextService;
     this.#resolveDefaultModel = deps.resolveDefaultModel;
@@ -363,6 +416,68 @@ class ConversationServiceImpl implements ConversationService {
     return seq;
   }
 
+  /** Persist or clear the conversation-level model override. Subsequent runs
+   *  (including worker result wakeups and cross-surface turns) honor it until
+   *  changed or cleared back to agent default (null). */
+  setModelOverride(conversationId: string, model: BackendModelRef | null): BackendModelRef | null {
+    this.port.setConversationModelOverride?.(conversationId, model ? JSON.stringify(model) : null);
+    return model;
+  }
+
+  async recordSyntheticToolCall(input: {
+    conversationId: string;
+    callId: string;
+    toolName: string;
+    toolInput: Record<string, unknown>;
+    result: string;
+    isError?: boolean;
+  }): Promise<{ callSeq: number; resultSeq: number }> {
+    const convRow = this.port.getConversation(input.conversationId);
+    if (!convRow) throw new NotFoundError("conversation", input.conversationId);
+    const now = Date.now();
+    const callSeq = await this.#appendEntry({
+      conversationId: input.conversationId,
+      kind: "message",
+      content: {
+        messageId: `wfscript:${input.callId}:call`,
+        role: "assistant" as const,
+        state: "done" as const,
+        blocks: [
+          {
+            type: "tool_use" as const,
+            id: input.callId,
+            name: input.toolName,
+            input: input.toolInput,
+          },
+        ],
+        conversationId: input.conversationId,
+        visibility: "conversation" as const,
+        updatedAt: now,
+      },
+    });
+    const resultSeq = await this.#appendEntry({
+      conversationId: input.conversationId,
+      kind: "message",
+      content: {
+        messageId: `wfscript:${input.callId}:result`,
+        role: "tool" as const,
+        state: "done" as const,
+        blocks: [
+          {
+            type: "tool_result" as const,
+            tool_use_id: input.callId,
+            content: input.result,
+            ...(input.isError ? { is_error: true } : {}),
+          },
+        ],
+        conversationId: input.conversationId,
+        visibility: "conversation" as const,
+        updatedAt: now + 1,
+      },
+    });
+    return { callSeq, resultSeq };
+  }
+
   /** Enqueue an input for the conversation's agent and dispatch when acquired.
    *  All modes persist first (normal/steer/follow_up); never calls an
    *  in-memory session. The idempotency key makes replay safe: same
@@ -385,9 +500,15 @@ class ConversationServiceImpl implements ConversationService {
     parentRunId?: string;
   }): Promise<TriggeredRun> {
     const resolved = await this.#resolveDefaultModel(input.agentId);
+    const candidateOverride =
+      input.modelOverride ??
+      parseConversationModelOverride(
+        this.port.getConversation(input.conversationId)?.modelOverride,
+      ) ??
+      undefined;
     const defaultModel =
-      input.modelOverride && input.modelOverride.backendKind === resolved.backendKind
-        ? input.modelOverride
+      candidateOverride && candidateOverride.backendKind === resolved.backendKind
+        ? candidateOverride
         : resolved;
     const kind = defaultModel.backendKind;
     // The default branch (with any kind-switch fork, D2) is ensured by
@@ -634,6 +755,11 @@ class ConversationServiceImpl implements ConversationService {
           err instanceof Error ? err.message : String(err),
         );
       }
+    } else {
+      // Ledger-only message (no run triggered): push it to live AHP subscribers
+      // immediately so workflow human gates and system notices land in Lark/Web
+      // without waiting for an unrelated future snapshot refresh.
+      this.#onLedgerMessageAppended?.({ conversationId: input.conversationId, seq });
     }
 
     return { seq, triggeredRuns };

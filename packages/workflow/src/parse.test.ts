@@ -354,3 +354,67 @@ describe("repo-aware script nodes & host publish", () => {
     ).toThrow(/publish\.message/);
   });
 });
+
+describe("sessionMode and notifyConversationId", () => {
+  test("accepts shared sessionMode and notifyConversationId", () => {
+    const def = parseWorkflow({
+      version: 1,
+      id: "novel-pipeline",
+      sessionMode: "shared",
+      notifyConversationId: "conv-lark-group",
+      nodes: [
+        { id: "start", type: "start" },
+        { id: "done", type: "end", status: "success" },
+      ],
+      edges: [{ from: "start", to: "done" }],
+    });
+    expect(def.sessionMode).toBe("shared");
+    expect(def.notifyConversationId).toBe("conv-lark-group");
+  });
+
+  test("rejects invalid sessionMode and blank notifyConversationId", () => {
+    expect(() =>
+      parseWorkflow({
+        version: 1,
+        id: "bad-session-mode",
+        sessionMode: "global",
+        nodes: [
+          { id: "start", type: "start" },
+          { id: "done", type: "end", status: "success" },
+        ],
+        edges: [{ from: "start", to: "done" }],
+      }),
+    ).toThrow(/sessionMode/);
+
+    expect(() =>
+      parseWorkflow({
+        version: 1,
+        id: "bad-notify-conv",
+        notifyConversationId: "   ",
+        nodes: [
+          { id: "start", type: "start" },
+          { id: "done", type: "end", status: "success" },
+        ],
+        edges: [{ from: "start", to: "done" }],
+      }),
+    ).toThrow(/notifyConversationId/);
+  });
+
+  test("rejects bare var paths in edge when conditions (must use store.<k> or <nodeId>.output.<f>)", () => {
+    expect(() =>
+      parseWorkflow({
+        version: 1,
+        id: "bare-var-bug",
+        nodes: [
+          { id: "start", type: "start" },
+          { id: "audit", type: "agent", agentId: "reviewer", prompt: "audit" },
+          { id: "done", type: "end", status: "success" },
+        ],
+        edges: [
+          { from: "start", to: "audit" },
+          { from: "audit", to: "done", when: { "==": [{ var: "passed" }, true] } },
+        ],
+      }),
+    ).toThrow(/must reference "store\.<key>" or "<nodeId>\.output\.<field>"/);
+  });
+});

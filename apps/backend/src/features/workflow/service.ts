@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type BudgetGateRecord,
   budgetGateNodeId,
@@ -5,7 +6,9 @@ import {
   type CompletionRecord,
   computeNext,
   deriveRework,
+  descendantsOf,
   type EngineState,
+  forwardEdges,
   type NodeRunner,
   type NodeRunResult,
   planRework,
@@ -30,6 +33,8 @@ export interface WorkflowLifecycleNotification {
   readonly executionId: string;
   readonly workflowId: string;
   readonly conversationId: string | null;
+  readonly notifyConversationId?: string | null;
+  readonly projectId?: string | null;
   readonly requirementId: string | null;
   readonly triggeredBy: string | null;
   readonly nodeId?: string;
@@ -54,9 +59,11 @@ export interface AgentRunnerDeps {
    *  Injectable so tests can collapse the real 10 minutes. */
   agentNodeTimeoutMs?: number;
   convPort?: {
-    getConversation(id: string): unknown;
+    getConversation(id: string): { agentId?: string | null } | null | unknown;
     createConversation(input: {
       conversationId: string;
+      /** ADR 0086: nest workflow node conversations under the host PA room. */
+      parentConversationId?: string | null;
       agentId: string;
       origin: string;
       createdAt: number;
@@ -64,17 +71,39 @@ export interface AgentRunnerDeps {
        * project so dispatch resolves the agent's real worktree. */
       projectId?: string;
     }): unknown;
+    setConversationTitle?(conversationId: string, title: string): void;
   };
   conversationService?: {
     postMessage(input: {
       conversationId: string;
+      senderMemberId?: string;
+      trigger?: boolean;
       content: unknown;
       modelOverride?: unknown;
       permissionMode?: "ask" | "auto" | "deny" | "yolo";
       /** ADR 0047: engine-authored runs mark themselves "system". */
       authorization?: string;
+      dispatchTo?: { conversationId: string };
     }): Promise<{ triggeredRuns: Array<{ runId: string; queued: boolean }> }>;
+    /** ADR 0086: record a 0-token deterministic workflow script step as a
+     *  synthetic tool call inside the host conversation ledger. */
+    recordSyntheticToolCall?(input: {
+      conversationId: string;
+      callId: string;
+      toolName: string;
+      toolInput: Record<string, unknown>;
+      result: string;
+      isError?: boolean;
+    }): Promise<{ callSeq: number; resultSeq: number }>;
   };
+  /** ADR 0086: resolve the host PA conversation for a workflow execution so
+   *  child node rooms, 0-token script tool calls, and lifecycle notices all
+   *  share one parent conversation tree. */
+  resolveHostConversation?: (input: {
+    conversationId?: string | null;
+    notifyConversationId?: string | null;
+    projectId?: string | null;
+  }) => string | null;
   artifactService?: {
     exists(url: string): Promise<boolean>;
   };
@@ -154,6 +183,25 @@ export interface WorkflowExecutionService {
       answer?: Record<string, unknown>;
     }>,
   ): Promise<Array<{ executionId: string; ok: boolean; error?: string }>>;
+  /** ADR 0086: gracefully exit a waiting_human workflow (`status: "custom"`,
+   *  `exit: "handed_off"`), keep the shared Requirement/Worktree & child rooms
+   *  intact, and wake the host conversation's Super Agent / PA to take over. */
+  handoffToAgent(
+    executionId: string,
+    nodeId: string,
+    instruction?: string,
+    opts?: { wakeHost?: boolean },
+  ): Promise<{ execution: WorkflowExecutionRow; conversationId: string | null }>;
+  /** ADR 0086: fork/replay a workflow execution from `fromNodeId`, copying
+   *  completed upstream node outputs and re-driving `fromNodeId` + downstream. */
+  replayExecution(input: {
+    sourceExecutionId: string;
+    fromNodeId: string;
+    inputOverrides?: Record<string, unknown>;
+    modelOverride?: string;
+    conversationId?: string | null;
+    triggeredBy?: string;
+  }): Promise<WorkflowExecutionRow>;
   getExecution(executionId: string): Promise<WorkflowExecutionRow | null>;
   listNodeRuns(executionId: string): Promise<WorkflowNodeRunRow[]>;
   listExecutions(filter?: string | WorkflowExecutionFilter): Promise<WorkflowExecutionRow[]>;
@@ -335,30 +383,43 @@ export function createWorkflowExecutionService(
     });
   }
 
-  /** Resolve shared projectId + requirementId once per execution (ADR 0084 D5). */
+  /** Resolve shared projectId + requirementId + hostConversationId once per execution (ADR 0084 D5 + ADR 0086). */
   function resolveExecutionOwnership(input: {
     workflowId: string;
     definition: WorkflowDefinition;
     requirementId?: string | null;
     conversationId?: string | null;
     projectId?: string | null;
-  }): { projectId: string | null; requirementId: string | null } {
+  }): {
+    projectId: string | null;
+    requirementId: string | null;
+    hostConversationId: string | null;
+  } {
     const repoNode = input.definition.nodes.find(
       (n): n is Extract<WorkflowNode, { type: "agent" | "script" }> =>
         (n.type === "agent" || n.type === "script") && Boolean(n.repo),
     );
     const firstNodeRepo = repoNode?.repo ?? null;
     const projectId = input.projectId ?? firstNodeRepo;
+    const hostConversationId =
+      deps.resolveHostConversation?.({
+        conversationId: input.conversationId ?? null,
+        notifyConversationId: input.definition.notifyConversationId ?? null,
+        projectId,
+      }) ??
+      input.conversationId ??
+      input.definition.notifyConversationId ??
+      null;
     let requirementId = input.requirementId ?? null;
     if (projectId !== null && requirementId === null && deps.ensureRequirementForExecution) {
       requirementId = deps.ensureRequirementForExecution({
         workflowId: input.workflowId,
         ...(input.definition.meta?.name ? { workflowName: input.definition.meta.name } : {}),
         projectId,
-        conversationId: input.conversationId ?? null,
+        conversationId: hostConversationId,
       });
     }
-    return { projectId, requirementId };
+    return { projectId, requirementId, hostConversationId };
   }
 
   async function storeApiOf(
@@ -469,44 +530,74 @@ export function createWorkflowExecutionService(
       }
       worktreePath = resolved;
     }
-    const result = await runNodeWithRetry(node, (n) =>
-      runner.run(n, {
-        input: ready.input,
-        store: storeApi,
-        context: {
+    const recordScriptToolCall = async (payload: { result: string; isError?: boolean }) => {
+      if (!execution.conversationId || !deps.conversationService?.recordSyntheticToolCall) return;
+      const callId = `${execution.executionId}:${node.id}:${Date.now()}`;
+      await deps.conversationService
+        .recordSyntheticToolCall({
+          conversationId: execution.conversationId,
+          callId,
+          toolName: `workflow_script:${node.id}`,
+          toolInput: {
+            workflowId: execution.workflowId,
+            executionId: execution.executionId,
+            nodeId: node.id,
+            ...(node.type === "script" && node.repo ? { repo: node.repo } : {}),
+            input: ready.input,
+          },
+          result: payload.result,
+          ...(payload.isError ? { isError: true } : {}),
+        })
+        .catch(() => {});
+    };
+
+    try {
+      const result = await runNodeWithRetry(node, (n) =>
+        runner.run(n, {
+          input: ready.input,
+          store: storeApi,
+          context: {
+            executionId: execution.executionId,
+            nodeId: n.id,
+            workflowId: execution.workflowId,
+            ...(worktreePath ? { worktreePath } : {}),
+          },
+        }),
+      );
+      const output = { ...(result.output ?? {}) };
+      if (node.type === "script" && node.publish) {
+        if (!node.repo || !worktreePath) {
+          throw new Error(`script node "${node.id}" publish requires a resolved repo worktree`);
+        }
+        if (!deps.publishWorktree) {
+          throw new Error(
+            `script node "${node.id}" declares publish but host publishWorktree is not configured`,
+          );
+        }
+        const published = await deps.publishWorktree({
+          worktree: worktreePath,
+          projectId: node.repo,
           executionId: execution.executionId,
-          nodeId: n.id,
-          workflowId: execution.workflowId,
-          ...(worktreePath ? { worktreePath } : {}),
-        },
-      }),
-    );
-    const output = { ...(result.output ?? {}) };
-    if (node.type === "script" && node.publish) {
-      if (!node.repo || !worktreePath) {
-        throw new Error(`script node "${node.id}" publish requires a resolved repo worktree`);
+          nodeId: node.id,
+          message: node.publish.message,
+          ...(node.publish.note ? { note: node.publish.note } : {}),
+        });
+        emit(execution.executionId, "node_published", {
+          nodeId: node.id,
+          projectId: node.repo,
+          ...published,
+        });
+        output._publish = published;
       }
-      if (!deps.publishWorktree) {
-        throw new Error(
-          `script node "${node.id}" declares publish but host publishWorktree is not configured`,
-        );
-      }
-      const published = await deps.publishWorktree({
-        worktree: worktreePath,
-        projectId: node.repo,
-        executionId: execution.executionId,
-        nodeId: node.id,
-        message: node.publish.message,
-        ...(node.publish.note ? { note: node.publish.note } : {}),
+      await recordScriptToolCall({ result: JSON.stringify(output) });
+      return output;
+    } catch (err) {
+      await recordScriptToolCall({
+        result: err instanceof Error ? err.message : String(err),
+        isError: true,
       });
-      emit(execution.executionId, "node_published", {
-        nodeId: node.id,
-        projectId: node.repo,
-        ...published,
-      });
-      output._publish = published;
+      throw err;
     }
-    return output;
   }
 
   async function runAgentNode(
@@ -567,7 +658,34 @@ export function createWorkflowExecutionService(
         );
       }
     }
-    const conversationId = `workflow:${execution.executionId}:${node.id}`;
+    const sessionScope =
+      execution.definition.sessionMode === "shared" ? execution.workflowId : execution.executionId;
+    const rawHostId = execution.conversationId ?? null;
+    const hostConv = rawHostId
+      ? (deps.convPort.getConversation(rawHostId) as { agentId?: string | null } | null)
+      : null;
+    // ADR 0086: single Super Agent (no worker) runs directly in-place inside
+    // its host conversation ledger as an ordinary turn; a different worker
+    // agent runs in a nested child conversation (`parentConversationId = host`).
+    const runInPlace = rawHostId !== null && hostConv != null && hostConv.agentId === agentId;
+    // Clean URL-safe 26-char hex conversation ID (same shape as normal user/dispatch
+    // conversations — no `%3A` colons in URLs). Still deterministic per (scope, nodeId)
+    // so `shared` mode reuses the same room across runs; falls back to an existing
+    // legacy `workflow:<scope>:<nodeId>` row if one already exists in DB.
+    const legacyWorkflowConvId = `workflow:${sessionScope}:${node.id}`;
+    const cleanWorkflowConvId = createHash("sha256")
+      .update(legacyWorkflowConvId)
+      .digest("hex")
+      .slice(0, 26);
+    const conversationId = runInPlace
+      ? rawHostId
+      : deps.convPort.getConversation(legacyWorkflowConvId)
+        ? legacyWorkflowConvId
+        : cleanWorkflowConvId;
+    const nestHostId =
+      !runInPlace && rawHostId !== null && hostConv != null && rawHostId !== conversationId
+        ? rawHostId
+        : null;
     let prompt = buildAgentPrompt(node, ready.input, inputHintToRecord(node.output));
     if (lastError) {
       prompt += `\n\nYour previous attempt failed because:\n${lastError instanceof Error ? lastError.message : String(lastError)}\nCorrect the error and reply again with the required JSON only.`;
@@ -577,6 +695,7 @@ export function createWorkflowExecutionService(
       try {
         const conversation: Parameters<typeof deps.convPort.createConversation>[0] = {
           conversationId,
+          ...(nestHostId !== null ? { parentConversationId: nestHostId } : {}),
           agentId,
           origin: "workflow",
           createdAt: Date.now(),
@@ -584,6 +703,10 @@ export function createWorkflowExecutionService(
         const projectId = node.repo ?? execution.projectId ?? undefined;
         if (projectId !== undefined) conversation.projectId = projectId;
         deps.convPort.createConversation(conversation);
+        deps.convPort.setConversationTitle?.(
+          conversationId,
+          `[${execution.workflowId}] ${node.id}`,
+        );
       } catch {
         /* concurrent */
       }
@@ -597,13 +720,17 @@ export function createWorkflowExecutionService(
       });
     }
 
-    const defaultModel = inline
+    const resolvedDefault = inline
       ? {
           backendKind: "acp",
           modelId: "acp/oma",
           ...(node.model ? { harnessModel: node.model } : {}),
         }
       : await deps.resolveDefaultModel(agentId);
+    const defaultModel =
+      !inline && node.model && resolvedDefault && typeof resolvedDefault === "object"
+        ? { ...(resolvedDefault as Record<string, unknown>), harnessModel: node.model }
+        : resolvedDefault;
 
     // Reconnect: if this node already has a persisted agent runId, poll that
     // run instead of triggering a new one. This survives workflow/agent
@@ -638,6 +765,25 @@ export function createWorkflowExecutionService(
       }
       await deps.port.updateNodeRun(execution.executionId, node.id, { runId });
       emit(execution.executionId, "node_agent_started", { nodeId: node.id, runId });
+      // ADR 0086: record a ledger-only dispatchTo breadcrumb in the host PA
+      // conversation so Workflow node executions share the same parent-child
+      // navigation and timeline semantics as PA autonomous dispatch.
+      if (nestHostId !== null) {
+        const attemptNum =
+          typeof ready.input.attempt === "number" && ready.input.attempt > 1
+            ? `（第 ${ready.input.attempt} 轮返工）`
+            : "";
+        void deps.conversationService
+          .postMessage({
+            conversationId: nestHostId,
+            senderMemberId: "system",
+            trigger: false,
+            content: `→ Workflow ${execution.workflowId} · 节点 ${node.id}${attemptNum}`,
+            authorization: "system",
+            dispatchTo: { conversationId },
+          })
+          .catch(() => {});
+      }
       await deps.agentRunExecution.dispatch(runId);
     }
 
@@ -748,6 +894,8 @@ export function createWorkflowExecutionService(
           executionId: execution.executionId,
           workflowId: execution.workflowId,
           conversationId: execution.conversationId ?? null,
+          notifyConversationId: execution.definition.notifyConversationId ?? null,
+          projectId: execution.projectId ?? null,
           requirementId: execution.requirementId ?? null,
           triggeredBy: execution.triggeredBy ?? null,
           nodeId: node.id,
@@ -893,6 +1041,8 @@ export function createWorkflowExecutionService(
       executionId: execution.executionId,
       workflowId: execution.workflowId,
       conversationId: execution.conversationId ?? null,
+      notifyConversationId: execution.definition.notifyConversationId ?? null,
+      projectId: execution.projectId ?? null,
       requirementId: execution.requirementId ?? null,
       triggeredBy: execution.triggeredBy ?? null,
       nodeId: gateNodeId,
@@ -962,6 +1112,8 @@ export function createWorkflowExecutionService(
           executionId: execution.executionId,
           workflowId: execution.workflowId,
           conversationId: execution.conversationId ?? null,
+          notifyConversationId: execution.definition.notifyConversationId ?? null,
+          projectId: execution.projectId ?? null,
           requirementId: execution.requirementId ?? null,
           triggeredBy: execution.triggeredBy ?? null,
           exit: step.exit,
@@ -1053,6 +1205,8 @@ export function createWorkflowExecutionService(
         executionId,
         workflowId: execution.workflowId,
         conversationId: execution.conversationId ?? null,
+        notifyConversationId: execution.definition.notifyConversationId ?? null,
+        projectId: execution.projectId ?? null,
         requirementId: execution.requirementId ?? null,
         triggeredBy: execution.triggeredBy ?? null,
         error: message,
@@ -1067,7 +1221,7 @@ export function createWorkflowExecutionService(
 
   return {
     async runToCompletion(executionId, input) {
-      const { projectId, requirementId } = resolveExecutionOwnership(input);
+      const { projectId, requirementId, hostConversationId } = resolveExecutionOwnership(input);
       const row = await deps.port.createExecution({
         executionId,
         workflowId: input.workflowId,
@@ -1077,7 +1231,7 @@ export function createWorkflowExecutionService(
         status: "running",
         triggeredBy: input.triggeredBy ?? "manual",
         requirementId,
-        conversationId: input.conversationId ?? null,
+        conversationId: hostConversationId,
         projectId,
       });
       emit(executionId, "execution_started", {});
@@ -1085,7 +1239,7 @@ export function createWorkflowExecutionService(
       return (await deps.port.getExecution(executionId))!;
     },
     async startExecution(input) {
-      const { projectId, requirementId } = resolveExecutionOwnership(input);
+      const { projectId, requirementId, hostConversationId } = resolveExecutionOwnership(input);
       const policy = resolveConcurrencyPolicy(input.definition);
       const lockKey =
         policy === "forbid"
@@ -1112,7 +1266,7 @@ export function createWorkflowExecutionService(
           status: "running" as const,
           triggeredBy: input.triggeredBy ?? "manual",
           requirementId,
-          conversationId: input.conversationId ?? null,
+          conversationId: hostConversationId,
           projectId,
         };
         if (deps.port.createExecutionWithPolicy) {
@@ -1209,6 +1363,8 @@ export function createWorkflowExecutionService(
             executionId,
             workflowId: row.workflowId,
             conversationId: row.conversationId ?? null,
+            notifyConversationId: row.definition.notifyConversationId ?? null,
+            projectId: row.projectId ?? null,
             requirementId: row.requirementId ?? null,
             triggeredBy: row.triggeredBy ?? null,
             error,
@@ -1262,6 +1418,171 @@ export function createWorkflowExecutionService(
       void runWithCatch(row, () => drive(row));
       return row;
     },
+
+    async handoffToAgent(executionId, nodeId, instruction, opts) {
+      const row = await deps.port.getExecution(executionId);
+      if (!row) throw new HttpError("Execution not found", 404);
+      if (row.status !== "waiting_human") {
+        throw new HttpError("Execution is not waiting for human", 409);
+      }
+      const pending = await deps.port.getPendingHuman(executionId, nodeId);
+      if (!pending) throw new HttpError("Pending human task not found", 404);
+      if (pending.status === "resolved") throw new HttpError("Human task already resolved", 409);
+      const claimed = await deps.port.markPendingHumanResolved(executionId, nodeId);
+      if (!claimed) throw new HttpError("Human task already resolved", 409);
+
+      const now = Date.now();
+      const trimmedInstruction = instruction?.trim() ?? "";
+      await deps.port.updateNodeRun(executionId, nodeId, {
+        status: "completed",
+        output: {
+          handedOff: true,
+          ...(trimmedInstruction ? { instruction: trimmedInstruction } : {}),
+        },
+        routedTo: [],
+        terminalAt: now,
+      });
+      const updated = (await deps.port.updateExecution(executionId, {
+        status: "custom",
+        exit: "handed_off",
+        terminalAt: now,
+      })) ?? { ...row, status: "custom" as const, exit: "handed_off", terminalAt: now };
+      emit(executionId, "workflow_handed_off", {
+        nodeId,
+        conversationId: row.conversationId ?? null,
+        ...(trimmedInstruction ? { instruction: trimmedInstruction } : {}),
+      });
+
+      const hostConvId =
+        row.conversationId ??
+        deps.resolveHostConversation?.({
+          conversationId: row.conversationId ?? null,
+          notifyConversationId: row.definition.notifyConversationId ?? null,
+          projectId: row.projectId ?? null,
+        }) ??
+        null;
+
+      if (opts?.wakeHost !== false && hostConvId && deps.conversationService) {
+        const completed = (await deps.port.listNodeRuns(executionId))
+          .filter((r) => r.status === "completed" && r.nodeId !== nodeId && r.nodeId !== "start")
+          .slice(-4);
+        const summaryLines = completed.map((r) => {
+          const outText = r.output ? JSON.stringify(r.output).slice(0, 300) : "{}";
+          return `- ${r.nodeId}: ${outText}`;
+        });
+        const promptParts = [
+          `【Workflow 移交接管】工作流 \`${row.workflowId}\`（执行 \`${executionId}\`）在人工门节点 \`${nodeId}\` 已退出固定 DAG，现由你接管继续推进。`,
+          ...(row.requirementId
+            ? [`共享 Requirement：\`${row.requirementId}\`（所有子会话与 Git Worktree 均已保留）`]
+            : []),
+          ...(summaryLines.length > 0 ? [`已完成节点摘要：\n${summaryLines.join("\n")}`] : []),
+          trimmedInstruction
+            ? `人类指令：${trimmedInstruction}`
+            : "人类选择交由你自主决定后续方案；请结合当前进展说明下一步计划，或按需派发 Worker / 调用 workflow_run(replayFromExecutionId, fromNodeId) 从指定节点恢复流程。",
+        ];
+        await deps.conversationService.postMessage({
+          conversationId: hostConvId,
+          senderMemberId: "user",
+          trigger: true,
+          authorization: "user",
+          content: promptParts.join("\n\n"),
+        });
+      }
+      return { execution: updated, conversationId: hostConvId };
+    },
+
+    async replayExecution(input) {
+      const source = await deps.port.getExecution(input.sourceExecutionId);
+      if (!source) throw new HttpError("Source execution not found", 404);
+      const targetNode = source.definition.nodes.find((n) => n.id === input.fromNodeId);
+      if (!targetNode) {
+        throw new HttpError(`Node "${input.fromNodeId}" not found in workflow definition`, 400);
+      }
+      if (targetNode.type === "start" || targetNode.type === "end") {
+        throw new HttpError(
+          `Cannot replay from ${targetNode.type} node "${input.fromNodeId}"`,
+          400,
+        );
+      }
+
+      const toReRun = new Set<string>([
+        input.fromNodeId,
+        ...descendantsOf(source.definition, input.fromNodeId),
+      ]);
+      const sourceNodeRuns = await deps.port.listNodeRuns(source.executionId);
+      // Keep the latest completed attempt of every upstream node outside `toReRun`.
+      const latestCompleted = new Map<string, WorkflowNodeRunRow>();
+      for (const nr of sourceNodeRuns) {
+        if (nr.status === "completed" && !toReRun.has(nr.nodeId)) {
+          latestCompleted.set(nr.nodeId, nr);
+        }
+      }
+      const incoming = forwardEdges(source.definition).filter((e) => e.to === input.fromNodeId);
+      const hasUpstream = incoming.some((e) => latestCompleted.has(e.from));
+      if (!hasUpstream) {
+        throw new HttpError(
+          `Cannot replay from "${input.fromNodeId}": no completed upstream node found in execution ${source.executionId}`,
+          400,
+        );
+      }
+
+      const cleanModel = input.modelOverride?.trim() ?? "";
+      const replayedDefinition: WorkflowDefinition = cleanModel
+        ? {
+            ...source.definition,
+            nodes: source.definition.nodes.map((n) =>
+              n.id === input.fromNodeId && n.type === "agent" ? { ...n, model: cleanModel } : n,
+            ),
+          }
+        : source.definition;
+
+      const mergedInput = { ...source.input, ...(input.inputOverrides ?? {}) };
+      const hostConversationId =
+        input.conversationId !== undefined ? input.conversationId : (source.conversationId ?? null);
+      const executionId = deps.idGen();
+      const row = await deps.port.createExecution({
+        executionId,
+        workflowId: source.workflowId,
+        definition: replayedDefinition,
+        input: mergedInput,
+        store: { ...source.store },
+        status: "running",
+        triggeredBy: input.triggeredBy ?? `replay:${source.executionId}`,
+        requirementId: source.requirementId ?? null,
+        conversationId: hostConversationId,
+        projectId: source.projectId ?? null,
+      });
+
+      const directUpstreamIds = new Set(incoming.map((e) => e.from));
+      const copied = [...latestCompleted.values()].sort((a, b) => a.order - b.order);
+      for (const [idx, nr] of copied.entries()) {
+        const baseRouted = nr.routedTo ?? [];
+        const routedTo =
+          directUpstreamIds.has(nr.nodeId) && !baseRouted.includes(input.fromNodeId)
+            ? [...baseRouted, input.fromNodeId]
+            : baseRouted;
+        const output = nr.nodeId === "start" ? mergedInput : (nr.output ?? {});
+        await deps.port.appendNodeRun({
+          executionId,
+          nodeId: nr.nodeId,
+          status: "completed",
+          order: idx,
+          output,
+          routedTo,
+          runId: nr.runId ?? null,
+        });
+      }
+
+      emit(executionId, "execution_replayed", {
+        sourceExecutionId: source.executionId,
+        fromNodeId: input.fromNodeId,
+        copiedNodes: copied.map((c) => c.nodeId),
+        ...(cleanModel ? { modelOverride: cleanModel } : {}),
+      });
+      void runWithCatch(row, () => drive(row));
+      return row;
+    },
+
     async getExecution(id) {
       return deps.port.getExecution(id);
     },
@@ -1295,6 +1616,8 @@ export function createWorkflowExecutionService(
           executionId,
           workflowId: row.workflowId,
           conversationId: row.conversationId ?? null,
+          notifyConversationId: row.definition.notifyConversationId ?? null,
+          projectId: row.projectId ?? null,
           requirementId: row.requirementId ?? null,
           triggeredBy: row.triggeredBy ?? null,
           error: "cancelled by user",
@@ -1357,6 +1680,8 @@ export function createWorkflowExecutionService(
             executionId: execution.executionId,
             workflowId: execution.workflowId,
             conversationId: execution.conversationId ?? null,
+            notifyConversationId: execution.definition.notifyConversationId ?? null,
+            projectId: execution.projectId ?? null,
             requirementId: execution.requirementId ?? null,
             triggeredBy: execution.triggeredBy ?? null,
             nodeId: waiting.nodeId,

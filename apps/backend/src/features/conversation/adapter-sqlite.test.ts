@@ -345,4 +345,32 @@ describe("listConversations editor:* promotion", () => {
     expect(ids.has("ed-child")).toBe(true);
     expect(ids.has("ed-req")).toBe(true);
   });
+
+  test("ADR 0086: lists workflow child rooms attached to a parent while keeping orphan workflow rooms hidden", () => {
+    const now = Date.now();
+    adapter.createConversation({
+      conversationId: "wf-host",
+      agentId: "pa-1",
+      origin: "user",
+      createdAt: now,
+    });
+    adapter.createConversation({
+      conversationId: "wf-child-nested",
+      parentConversationId: "wf-host",
+      agentId: "writer-1",
+      origin: "workflow",
+      createdAt: now + 1,
+    });
+    adapter.createConversation({
+      conversationId: "wf-orphan-legacy",
+      agentId: "writer-1",
+      origin: "workflow",
+      createdAt: now + 2,
+    });
+
+    const ids = new Set(adapter.listConversations().map((row) => row.conversationId));
+    expect(ids.has("wf-host")).toBe(true);
+    expect(ids.has("wf-child-nested")).toBe(true);
+    expect(ids.has("wf-orphan-legacy")).toBe(false);
+  });
 });

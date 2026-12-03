@@ -2,7 +2,7 @@
 
 import type { InputHint, WorkflowDefinition, WorkflowNode } from "@chengchenccc/workflow";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,11 +11,15 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useAgentList } from "@/features/agents/hooks";
+import { useProjectList } from "@/features/projects/hooks";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import "@/lib/monaco-loader";
@@ -29,6 +33,7 @@ const MonacoCodeEditor = dynamic(() => import("@monaco-editor/react").then((m) =
 });
 
 type Def = WorkflowDefinition;
+const NONE_SENTINEL = "__none__";
 
 function patchNode(def: Def, nodeId: string, patch: Record<string, unknown>): Def {
   return {
@@ -71,26 +76,61 @@ export function NodePropertyPanel({
   onChange: (def: Def) => void;
 }) {
   const node = useMemo(() => definition.nodes.find((n) => n.id === nodeId), [definition, nodeId]);
-  const [agents, setAgents] = useState<Array<{ id: string; name?: string }>>([]);
+  const { data: agentRows } = useAgentList();
+  const { data: projectRes } = useProjectList();
   const [debugOpen, setDebugOpen] = useState<"open" | "closed">("closed");
   const [debugInput, setDebugInput] = useState("");
   const [debugResult, setDebugResult] = useState<string | null>(null);
   const [debugBusy, setDebugBusy] = useState<"busy" | "idle">("idle");
-  useEffect(() => {
-    api
-      .listAgents()
-      .then((rows) =>
-        setAgents((rows ?? []).map((a) => ({ id: a.id, name: (a as { name?: string }).name }))),
-      )
-      .catch(() => setAgents([]));
-  }, []);
+
+  const { workers, frontDesks, agentById } = useMemo(() => {
+    const all = (agentRows ?? []).map((a) => ({
+      id: a.id,
+      name: (a as { name?: string }).name,
+      role: (a as { role?: string }).role ?? "worker",
+      projects: ((a as { projects?: string[] }).projects ?? []) as string[],
+    }));
+    const w = all.filter((a) => a.role !== "front");
+    const f = all.filter((a) => a.role === "front");
+    return {
+      workers: w,
+      frontDesks: f,
+      agentById: new Map(all.map((a) => [a.id, a] as const)),
+    };
+  }, [agentRows]);
+
+  const projects = useMemo(() => projectRes?.projects ?? [], [projectRes]);
+
   if (!node) return null;
 
   const set = (patch: Record<string, unknown>) => onChange(patchNode(definition, nodeId, patch));
+  const selectedAgent = node.type === "agent" && node.agentId ? agentById.get(node.agentId) : null;
+  const attachedProjects = new Set(selectedAgent?.projects ?? []);
+  const projectById = new Map(projects.map((p) => [p.projectId, p] as const));
+
+  const selectedAgentLabel =
+    node.type === "agent" && node.agentId
+      ? selectedAgent?.name
+        ? `${selectedAgent.name} (${selectedAgent.id})`
+        : node.agentId
+      : t("None (inline model + prompt or capability routing)");
+
+  const repoId = node.type === "agent" || node.type === "script" ? node.repo : undefined;
+  const selectedProject = repoId ? projectById.get(repoId) : undefined;
+  const agentRepoLabel = repoId
+    ? selectedProject
+      ? `${selectedProject.name} (${selectedProject.projectId.slice(0, 8)})`
+      : repoId
+    : t("None (no repository worktree)");
+  const scriptRepoLabel = repoId
+    ? selectedProject
+      ? `${selectedProject.name} (${selectedProject.projectId.slice(0, 8)})`
+      : repoId
+    : t("None (sandbox only)");
 
   return (
     <div className="flex h-full flex-col overflow-auto p-4 text-(--ink)">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between gap-2">
         <Input
           className="min-w-0 flex-1 border-(--hairline) bg-(--canvas) font-mono text-xs text-(--info)"
           value={nodeId}
@@ -100,13 +140,15 @@ export function NodePropertyPanel({
         <Badge variant="outline" className="shrink-0 border-(--hairline) text-[10px] text-(--mute)">
           {t(TYPE_LABEL[node.type] ?? node.type)}
         </Badge>
-        <button
+        <Button
           type="button"
-          className="shrink-0 rounded-md border border-(--info)/40 bg-(--info)/10 px-2 py-1 text-[10px] text-(--info) hover:bg-(--info)/20"
+          size="xs"
+          variant="outline"
+          className="shrink-0 border-(--info)/40 bg-(--info)/10 text-[10px] text-(--info) hover:bg-(--info)/20"
           onClick={() => setDebugOpen("open")}
         >
           {node.type === "script" ? t("Test script") : t("Debug")}
-        </button>
+        </Button>
       </div>
       <div className="mb-4 space-y-1">
         <Label className="text-xs text-(--mute)">
@@ -133,21 +175,44 @@ export function NodePropertyPanel({
         <>
           <div className="space-y-1">
             <Label className="text-xs text-(--mute)">{t("Agent (select from system)")}</Label>
-            <Select value={node.agentId ?? ""} onValueChange={(v) => set({ agentId: v })}>
+            <Select
+              value={node.agentId || NONE_SENTINEL}
+              onValueChange={(v) => set({ agentId: !v || v === NONE_SENTINEL ? undefined : v })}
+            >
               <SelectTrigger className="h-8 w-full border-(--hairline) bg-(--canvas) font-mono text-xs">
-                <SelectValue
-                  placeholder={t("Select agent, or leave blank to inline model+prompt")}
-                />
+                <SelectValue render={() => selectedAgentLabel} />
               </SelectTrigger>
               <SelectContent>
-                {agents.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name ? `${a.name} (${a.id})` : a.id}
-                  </SelectItem>
-                ))}
+                <SelectItem value={NONE_SENTINEL}>
+                  {t("None (inline model + prompt or capability routing)")}
+                </SelectItem>
+                {workers.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel>{t("Workers (nested child conversation)")}</SelectLabel>
+                    {workers.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name ? `${a.name} (${a.id})` : a.id}
+                        {a.projects.length > 0 ? ` · ${a.projects.length} repo` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
+                {frontDesks.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel>
+                      {t("Front Desk / Super Agent (in-place in host room)")}
+                    </SelectLabel>
+                    {frontDesks.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name ? `${a.name} (${a.id})` : a.id}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
               </SelectContent>
             </Select>
           </div>
+
           <div className="mt-3 space-y-1">
             <Label className="text-xs text-(--mute)">
               {t("Capability (dynamic teammate routing)")}{" "}
@@ -160,6 +225,47 @@ export function NodePropertyPanel({
               onChange={(e) => set({ capability: e.target.value || undefined })}
             />
           </div>
+
+          <div className="mt-3 space-y-1">
+            <Label className="text-xs text-(--mute)">
+              {t("Project workspace")}{" "}
+              <span className="ml-1.5 font-mono text-[10px] text-(--faint)">repo</span>
+            </Label>
+            <Select
+              value={node.repo || NONE_SENTINEL}
+              onValueChange={(v) => set({ repo: !v || v === NONE_SENTINEL ? undefined : v })}
+            >
+              <SelectTrigger className="h-8 w-full border-(--hairline) bg-(--canvas) font-mono text-xs">
+                <SelectValue render={() => agentRepoLabel} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_SENTINEL}>{t("None (no repository worktree)")}</SelectItem>
+                {projects.map((p) => (
+                  <SelectItem key={p.projectId} value={p.projectId}>
+                    {p.name} ({p.projectId.slice(0, 8)})
+                    {attachedProjects.has(p.projectId) ? ` · ${t("attached")}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {node.repo && selectedAgent && selectedAgent.role === "front" && (
+              <p className="text-[11px] text-(--warn)">
+                {t(
+                  "Repo nodes require a Worker agent (front-desk agents cannot own repository worktrees).",
+                )}
+              </p>
+            )}
+            {node.repo &&
+              selectedAgent &&
+              selectedAgent.role !== "front" &&
+              attachedProjects.size > 0 &&
+              !attachedProjects.has(node.repo) && (
+                <p className="text-[11px] text-(--warn)">
+                  {t("Selected agent is not attached to this project yet.")}
+                </p>
+              )}
+          </div>
+
           <div className="mt-3 space-y-1">
             <Label className="text-xs text-(--mute)">
               {t("model")}
@@ -171,7 +277,7 @@ export function NodePropertyPanel({
               className="border-(--hairline) bg-(--canvas) font-mono text-xs"
               value={node.model ?? ""}
               placeholder="deepseek/deepseek-v4-flash"
-              onChange={(e) => set({ model: e.target.value })}
+              onChange={(e) => set({ model: e.target.value || undefined })}
             />
           </div>
           <div className="mt-3 space-y-1">
@@ -201,6 +307,85 @@ export function NodePropertyPanel({
 
       {node.type === "script" && (
         <>
+          <div className="mb-3 space-y-1">
+            <Label className="text-xs text-(--mute)">
+              {t("Project workspace")}{" "}
+              <span className="ml-1.5 font-mono text-[10px] text-(--faint)">repo</span>
+            </Label>
+            <Select
+              value={node.repo || NONE_SENTINEL}
+              onValueChange={(v) => {
+                const nextRepo = !v || v === NONE_SENTINEL ? undefined : v;
+                set({
+                  repo: nextRepo,
+                  ...(nextRepo ? {} : { publish: undefined }),
+                });
+              }}
+            >
+              <SelectTrigger className="h-8 w-full border-(--hairline) bg-(--canvas) font-mono text-xs">
+                <SelectValue render={() => scriptRepoLabel} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_SENTINEL}>{t("None (sandbox only)")}</SelectItem>
+                {projects.map((p) => (
+                  <SelectItem key={p.projectId} value={p.projectId}>
+                    {p.name} ({p.projectId.slice(0, 8)})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {node.repo && (
+            <div className="mb-3 space-y-2 rounded-md border border-(--hairline) bg-(--canvas)/40 p-2.5">
+              <div className="text-[11px] font-semibold text-(--ink)">
+                {t("Host git publish")}{" "}
+                <span className="ml-1 font-mono text-[10px] font-normal text-(--faint)">
+                  publish
+                </span>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-(--mute)">{t("Commit message")}</Label>
+                <Input
+                  className="h-8 border-(--hairline) bg-(--canvas) font-mono text-xs"
+                  value={node.publish?.message ?? ""}
+                  placeholder={t("Leave blank to skip automatic git commit & push")}
+                  onChange={(e) => {
+                    const msg = e.target.value;
+                    if (!msg.trim()) {
+                      set({ publish: undefined });
+                    } else {
+                      set({
+                        publish: {
+                          message: msg,
+                          ...(node.publish?.note ? { note: node.publish.note } : {}),
+                        },
+                      });
+                    }
+                  }}
+                />
+              </div>
+              {node.publish?.message && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-(--mute)">{t("Publish note (optional)")}</Label>
+                  <Input
+                    className="h-8 border-(--hairline) bg-(--canvas) text-xs"
+                    value={node.publish?.note ?? ""}
+                    placeholder={t("Short note recorded alongside the push")}
+                    onChange={(e) =>
+                      set({
+                        publish: {
+                          message: node.publish!.message,
+                          ...(e.target.value.trim() ? { note: e.target.value } : {}),
+                        },
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-1">
             <Label className="text-xs text-(--mute)">
               {t("code")} <span className="ml-1.5 font-mono text-[10px] text-(--faint)">code</span>
@@ -211,23 +396,7 @@ export function NodePropertyPanel({
                 defaultLanguage="javascript"
                 value={node.code ?? ""}
                 onChange={(v) => set({ code: v ?? "" })}
-                theme="workflow-dark"
-                beforeMount={(monaco) => {
-                  monaco.editor.defineTheme("workflow-dark", {
-                    base: "vs-dark",
-                    inherit: true,
-                    rules: [],
-                    colors: {
-                      "editor.background": "var(--canvas)",
-                      "editor.foreground": "var(--ink)",
-                      "editor.lineHighlightBackground": "var(--panel2)",
-                      "editorIndentGuide.background": "var(--hairline)",
-                      "editorGutter.background": "var(--canvas)",
-                      "editorCursor.foreground": "var(--primary)",
-                      "editor.selectionBackground": "var(--panel2)",
-                    },
-                  });
-                }}
+                theme="vs-dark"
                 options={{ minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false }}
               />
             </div>
@@ -244,6 +413,15 @@ export function NodePropertyPanel({
               onChange={(e) =>
                 set({ timeoutMs: e.target.value === "" ? undefined : Number(e.target.value) })
               }
+            />
+          </div>
+          <div className="mt-3 space-y-1">
+            <Label className="text-xs text-(--mute)">
+              {t("Output fields (usable in edge conditions)")}
+            </Label>
+            <OutputFieldsEditor
+              output={(node as { output?: InputHint }).output}
+              onChange={(o) => set({ output: o })}
             />
           </div>
         </>

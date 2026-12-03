@@ -5,7 +5,21 @@ import { describeAnchor, isArtifactAnchor } from "../artifact/anchor.js";
 import { parseArtifactUrl } from "../artifact/domain.js";
 import { renderRevision } from "./export-markdown.js";
 import { senderLabelOf } from "./ledger-codec.js";
-import type { ConversationService } from "./service.js";
+import { type ConversationService, parseConversationModelOverride } from "./service.js";
+
+const ModelOverrideSchema = t.Object({
+  backendKind: t.String(),
+  modelId: t.String(),
+  // The ACP kind names its harness in modelId and runs what this
+  // names (BackendModelRef.harnessModel). Validated here because
+  // t.Object silently drops what it does not declare - the
+  // caller would think it chose a model and the run would use the
+  // harness default.
+  harnessModel: t.Optional(t.String({ minLength: 1 })),
+  reasoningEffort: t.Optional(
+    t.Union([t.Literal("none"), t.Literal("low"), t.Literal("high"), t.Literal("max")]),
+  ),
+});
 
 export function conversationRoutes(
   svc: ConversationService,
@@ -40,7 +54,13 @@ export function conversationRoutes(
             const off = parseBoundedOffset(offset);
             conversations = conversations.slice(off, off + lim);
           }
-          if (!linkage?.labelResolver || conversations.length === 0) return conversations;
+          const serialize = (c: (typeof conversations)[number]) => ({
+            ...c,
+            modelOverride: parseConversationModelOverride(c.modelOverride),
+          });
+          if (!linkage?.labelResolver || conversations.length === 0) {
+            return conversations.map(serialize);
+          }
           const maps = linkage.labelResolver.resolveBatch({
             agentIds: conversations.map((c) => c.agentId),
             projectIds: conversations.map((c) => c.projectId),
@@ -54,7 +74,8 @@ export function conversationRoutes(
               { agentId: c.agentId, projectId: c.projectId, requirementId: reqId },
               maps,
             );
-            return labels ? { ...c, labels } : c;
+            const item = serialize(c);
+            return labels ? { ...item, labels } : item;
           });
         },
         {
@@ -162,6 +183,7 @@ export function conversationRoutes(
           // ADR 0070: a child room names the room that dispatched into it, so
           // its page can offer the way back.
           parentConversationId: conv.parentConversationId,
+          modelOverride: parseConversationModelOverride(conv.modelOverride),
           lastActivityAt: svc.port.getLastActivityAt?.(id) ?? null,
           lastMessagePreview: svc.port.getLastMessagePreview?.(id) ?? null,
           lastSeq: svc.port.getLastSeq?.(id) ?? null,
@@ -246,26 +268,7 @@ export function conversationRoutes(
             mode: t.Optional(
               t.Union([t.Literal("normal"), t.Literal("steer"), t.Literal("follow_up")]),
             ),
-            model: t.Optional(
-              t.Object({
-                backendKind: t.String(),
-                modelId: t.String(),
-                // The ACP kind names its harness in modelId and runs what this
-                // names (BackendModelRef.harnessModel). Validated here because
-                // t.Object silently drops what it does not declare - the
-                // caller would think it chose a model and the run would use the
-                // harness default.
-                harnessModel: t.Optional(t.String({ minLength: 1 })),
-                reasoningEffort: t.Optional(
-                  t.Union([
-                    t.Literal("none"),
-                    t.Literal("low"),
-                    t.Literal("high"),
-                    t.Literal("max"),
-                  ]),
-                ),
-              }),
-            ),
+            model: t.Optional(ModelOverrideSchema),
           }),
         },
       )
@@ -332,10 +335,21 @@ export function conversationRoutes(
           if (body.title !== undefined) {
             svc.port.setConversationTitle(id, body.title);
           }
-          return { ok: true };
+          if (body.modelOverride !== undefined) {
+            svc.setModelOverride(id, body.modelOverride ?? null);
+          }
+          return {
+            ok: true,
+            modelOverride: parseConversationModelOverride(
+              svc.port.getConversation(id)?.modelOverride,
+            ),
+          };
         },
         {
-          body: t.Object({ title: t.Optional(t.String()) }),
+          body: t.Object({
+            title: t.Optional(t.String()),
+            modelOverride: t.Optional(t.Nullable(ModelOverrideSchema)),
+          }),
         },
       )
       .get("/api/conversations/:id/export", async ({ params: { id } }) => {

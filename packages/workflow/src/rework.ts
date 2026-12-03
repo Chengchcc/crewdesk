@@ -44,14 +44,40 @@ export interface ReworkInput {
 /** The fields a reviewer's verdict usually lands in, in the order they should
  *  be read. The DSL has no field for "which of my outputs is the reason", so
  *  the convention is written down here rather than guessed per call site. */
-const REASON_KEYS = ["reason", "feedback", "error", "message", "summary"] as const;
+const REASON_KEYS = [
+  "reason",
+  "notes",
+  "feedback",
+  "revisionNotes",
+  "error",
+  "message",
+  "summary",
+] as const;
 /** A next attempt needs enough of the verdict to act on, not a transcript. */
 const REASON_MAX = 2000;
 
 function reasonOf(output: Record<string, unknown> | undefined): string {
   if (!output) return "";
+  // Human-gate forms submit `{ answers: [{ id, selectedValues, freeText }] }`.
+  // Check top-level fields first, then flattened human answers so reviewer notes
+  // arrive cleanly as plain text rather than raw `{ answers: [...] }` JSON.
+  const lookup: Record<string, unknown> = { ...output };
+  if (Array.isArray(output.answers)) {
+    for (const item of output.answers as Array<{
+      id?: string;
+      selectedValues?: string[];
+      freeText?: string;
+    }>) {
+      if (!item?.id || lookup[item.id] !== undefined) continue;
+      const val =
+        typeof item.freeText === "string" && item.freeText.trim() !== ""
+          ? item.freeText
+          : item.selectedValues?.[0];
+      if (val !== undefined) lookup[item.id] = val;
+    }
+  }
   for (const key of REASON_KEYS) {
-    const value = output[key];
+    const value = lookup[key];
     if (typeof value === "string" && value.trim() !== "") return clip(value);
   }
   const json = JSON.stringify(output) ?? "";

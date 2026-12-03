@@ -131,8 +131,8 @@ function orphanTurns(
   shownAsInput: ReadonlySet<string>,
   seqByMessage: Map<string, RowFacts>,
 ): CanonicalTurn[] {
-  const drafts: Array<{ turn: Omit<CanonicalTurn, "parts">; parts: CanonicalPart[] }> = [];
-  const open = (): { turn: Omit<CanonicalTurn, "parts">; parts: CanonicalPart[] } | undefined =>
+  const drafts: Array<{ turn: Omit<CanonicalTurn, "parts">; messages: Message[] }> = [];
+  const open = (): { turn: Omit<CanonicalTurn, "parts">; messages: Message[] } | undefined =>
     drafts.at(-1);
   for (const row of [...ledger].sort((a, b) => a.seq - b.seq)) {
     // A fork copies rows with their source Run ids; those Runs are not this
@@ -149,7 +149,12 @@ function orphanTurns(
     const messageRunId = runIdOfRunMessage(revision.messageId);
     if (messageRunId !== undefined && runIds.has(messageRunId)) continue;
     const message = revisionToMessage(revision);
-    if (message.role === "user" || open() === undefined) {
+    // ADR 0086: a 0-token synthetic workflow script tool call starts its own
+    // self-contained turn so its tool_use + tool_result pair cleanly without
+    // attaching onto an unrelated earlier ledger note.
+    const isSyntheticScriptStart =
+      message.role === "assistant" && revision.messageId.startsWith("wfscript:");
+    if (message.role === "user" || open() === undefined || isSyntheticScriptStart) {
       drafts.push({
         turn: {
           turnId: `ledger:${row.seq}`,
@@ -158,17 +163,18 @@ function orphanTurns(
           ...(message.role === "user" ? { input: message } : {}),
           status: "completed",
         },
-        parts: [],
+        messages: [],
       });
       if (message.role === "user") continue;
     }
     const current = open();
     if (current === undefined) continue;
-    for (const part of turnPartsFromMessages([message])) {
-      current.parts.push(withSeq(part, seqByMessage));
-    }
+    current.messages.push(message);
   }
-  return drafts.map(({ turn, parts }) => ({ ...turn, parts }));
+  return drafts.map(({ turn, messages }) => ({
+    ...turn,
+    parts: turnPartsFromMessages(messages).map((part) => withSeq(part, seqByMessage)),
+  }));
 }
 
 /** `run:<runId>:<kind>[:<n>]` → the run id; anything else → undefined. */

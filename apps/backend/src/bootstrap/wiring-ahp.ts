@@ -167,6 +167,10 @@ export function wireAhp(deps: AhpWiringDeps) {
       const chat = await ahpSource.chat(chatUri(conversationId)).catch(() => null);
       return chat?.turns.find((candidate) => candidate.id === turnId) ?? null;
     },
+    hasActiveTurn: async (conversationId) => {
+      const chat = await ahpSource.chat(chatUri(conversationId)).catch(() => null);
+      return chat?.activeTurn !== undefined;
+    },
     readRunTurnContext: readRunTurn,
   });
 

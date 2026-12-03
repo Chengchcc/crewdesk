@@ -4,12 +4,18 @@ import { ConversationDensityContext } from "@/components/conversation-density";
 import type { RoleKind } from "@/components/ui/role-avatar";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { parseStructuredMessage } from "@/lib/workflow-json-message";
 import { ArtifactMarkdownCard } from "./ArtifactMarkdownCard";
 import { RequirementMarkdownChip } from "./RequirementMarkdownChip";
 import { ResourceMarkdownChip } from "./ResourceMarkdownChip";
 import { StreamingMarkdown } from "./StreamingMarkdown";
+import { WorkflowJsonCard } from "./WorkflowJsonCard";
 
 function UserMessageText({ content }: { content: string }) {
+  const structured = parseStructuredMessage(content, "user");
+  if (structured) {
+    return <WorkflowJsonCard parsed={structured} />;
+  }
   const matches = extractResourceUris(content);
   if (matches.length === 0) {
     return <p className="whitespace-pre-wrap wrap-break-word">{content}</p>;
@@ -151,6 +157,8 @@ export function MessageBubble({
   role?: RoleKind;
 }) {
   const isSelf = align === "right";
+  const structuredOutput =
+    !isSelf && !isStreaming ? parseStructuredMessage(content, "assistant") : null;
   return (
     <MessageShell
       align={align}
@@ -165,6 +173,8 @@ export function MessageBubble({
     >
       {isSelf ? (
         <UserMessageText content={content} />
+      ) : structuredOutput ? (
+        <WorkflowJsonCard parsed={structuredOutput} />
       ) : (
         <StreamingMarkdown text={content} streaming={isStreaming ?? false} />
       )}
