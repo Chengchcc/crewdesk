@@ -151,7 +151,7 @@ describe("workflow trigger scheduler", () => {
       workflowDir: dir,
       isDraining: () => draining,
       startExecution: async (input) => {
-        started.push(input.workflowId);
+        started.push({ workflowId: input.workflowId });
       },
       schedule: (cron, fn) => {
         scheduled.push({ cron, fn });
@@ -166,7 +166,7 @@ describe("workflow trigger scheduler", () => {
     draining = false;
     scheduled[0]!.fn();
     await Promise.resolve();
-    expect(started).toEqual(["a"]);
+    expect(started).toEqual([{ workflowId: "a" }]);
     await sched.dispose();
   });
 });
