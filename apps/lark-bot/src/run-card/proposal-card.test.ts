@@ -96,4 +96,23 @@ describe("proposal-card", () => {
       proposalWebUrl(null, { kind: "agent_config", targetId: "new", conversationId: "c1" }),
     ).toBeNull();
   });
+
+  test("workflow_definition card without webUrl avoids pointing to a missing button and prints the Web path", () => {
+    const card = renderProposalCard(
+      {
+        id: "prop-wf-nohost",
+        kind: "workflow_definition",
+        targetId: "artifact-gc",
+        conversationId: null,
+        payload: { meta: { name: "Weekly artifact GC" }, nodes: [], edges: [] },
+        status: "pending",
+        resolutionSummary: null,
+      },
+      { webUrl: null },
+    );
+    const raw = JSON.stringify(card);
+    expect(raw).not.toContain("请点击下方按钮");
+    expect(raw).not.toContain("proposal_open_web");
+    expect(raw).toContain("/workflows/artifact-gc?edit=1");
+  });
 });

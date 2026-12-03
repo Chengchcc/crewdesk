@@ -112,22 +112,28 @@ export function proposalSummaryLines(
   return lines;
 }
 
+export function proposalWebPath(
+  proposal: Pick<LarkProposalItem, "kind" | "targetId" | "conversationId">,
+): string {
+  if (proposal.conversationId) {
+    return `/chat/${encodeURIComponent(proposal.conversationId)}`;
+  }
+  if (proposal.kind === "workflow_definition") {
+    return `/workflows/${encodeURIComponent(proposal.targetId)}?edit=1`;
+  }
+  if (proposal.kind === "agent_config") {
+    return `/team/${encodeURIComponent(proposal.targetId)}/edit`;
+  }
+  return "/requirements?tab=proposals";
+}
+
 export function proposalWebUrl(
   webBase: string | null,
   proposal: Pick<LarkProposalItem, "kind" | "targetId" | "conversationId">,
 ): string | null {
   if (!webBase) return null;
   const base = webBase.replace(/\/+$/, "");
-  if (proposal.conversationId) {
-    return `${base}/chat/${encodeURIComponent(proposal.conversationId)}`;
-  }
-  if (proposal.kind === "workflow_definition") {
-    return `${base}/workflows/${encodeURIComponent(proposal.targetId)}?edit=1`;
-  }
-  if (proposal.kind === "agent_config") {
-    return `${base}/team/${encodeURIComponent(proposal.targetId)}/edit`;
-  }
-  return `${base}/requirements?tab=proposals`;
+  return `${base}${proposalWebPath(proposal)}`;
 }
 
 export function renderProposalCard(
@@ -152,7 +158,9 @@ export function renderProposalCard(
   if (proposal.status === "pending") {
     if (!canAdoptInLarkCard(proposal)) {
       bodyParts.push(
-        "\n⚠️ 流程定义变更（含节点/脚本/定时任务）需要在 Web 端校验后再采纳，请点击下方按钮前往 Web 预览审批。",
+        jumpUrl
+          ? "\n⚠️ 流程定义变更（含节点/脚本/定时任务）需要在 Web 端校验后再采纳，请点击下方按钮前往 Web 预览审批。"
+          : `\n⚠️ 流程定义变更（含节点/脚本/定时任务）需要在 Web 端校验后再采纳，请前往 Web 控制台打开 \`${proposalWebPath(proposal)}\` 预览审批。`,
       );
     }
   } else if (proposal.resolutionSummary) {

@@ -31,9 +31,11 @@ import {
   getCommentSubscription,
   getConversationBinding,
   getConversationNotifyMode,
+  getDefaultP2pChatId,
   getInputCard,
   getProposalCardByProposalId,
   getRunCard,
+  insertRunCard,
   isApprovedAccessRequester,
   listBoundChats,
   listConversationBindings,
@@ -43,6 +45,7 @@ import {
   putProposalCard,
   putWorkflowCard,
   recordAccessRequest,
+  rememberTopicKeys,
   updateChatMode,
   updateProposalCardState,
   updateRunCard,
@@ -82,6 +85,11 @@ import {
   verifyLarkCredentials,
 } from "./lark-api.js";
 import { MergeHold, renderMergedMessages } from "./merge-hold.js";
+import {
+  type AttentionProposalItem,
+  hasNewCompletedProposalTool,
+  syncUnboundConversationsToP2p,
+} from "./p2p-fallback.js";
 import { type CardActionDeps, handleCardActionLine } from "./run-card/card-actions.js";
 import { createCardKitClient } from "./run-card/card-kit.js";
 import {
@@ -148,6 +156,7 @@ async function freshReplyModeForChat(chatId: string): Promise<LarkReplyMode> {
 }
 
 const state = await bootstrap(args);
+if (state.webUrl) cardHost = state.webUrl;
 
 const profile = args.larkProfile ?? `agent:${safeAgentId(args.agentId)}`;
 
@@ -471,8 +480,25 @@ async function handleComment(trigger: CommentTrigger): Promise<void> {
   console.log(`[lark-bot] comment ${trigger.commentId} → ${result.action}`);
 }
 
-// ─── AHP watchers: one per bound conversation (ADR 0040 surface contract) ───
+// ─── AHP watchers: one per bound (or P2P-fallback) conversation (ADR 0040) ───
 const watchers = new Map<string, WatcherHandle>();
+/** Which Lark chat each active watcher delivers to, so `/bind` seamlessly
+ *  replaces an ephemeral P2P fallback watcher with the newly bound group chat. */
+const watcherChats = new Map<string, string>();
+/** Latest AHP ChatState snapshot per watched conversation so a newly started
+ *  run card (e.g. a parked waiting approval on an unbound conversation) paints
+ *  immediately without waiting for another live AHP push. */
+const latestChatStates = new Map<string, ChatState>();
+
+function closeWatcher(conversationId: string): void {
+  const existing = watchers.get(conversationId);
+  if (existing) {
+    existing.close();
+    watchers.delete(conversationId);
+  }
+  watcherChats.delete(conversationId);
+  latestChatStates.delete(conversationId);
+}
 
 // Run cards answer runs in these same conversations, and the chat state that arrives at the
 // watcher below is where they read what their run is doing (ADR 0040 decision 4). They are
@@ -482,11 +508,11 @@ const cardWatchers = new Map<string, RunCardWatcherHandle>();
  *  the same runId (e.g. onTriggeredRun racing onChatState) from creating two cards. */
 const startingCards = new Set<string>();
 
-/** Proposal sync state: caches latest proposal shapes for in-place card updates
- *  and throttles per-conversation fetches triggered by live AHP state frames. */
+/** Proposal card state: caches latest proposal shapes for in-place card updates
+ *  and tracks completed proposal-producing tool calls for zero-I/O fast-path sync. */
 const proposalItemCache = new Map<string, LarkProposalItem>();
-const proposalSyncInFlight = new Set<string>();
-const proposalSyncLastAt = new Map<string, number>();
+const proposalCardInFlight = new Set<string>();
+const seenProposalToolCalls = new Set<string>();
 
 const workflowNoticeCache = new Map<
   string,
@@ -606,89 +632,71 @@ async function sendWorkflowNoticeCard(
   return true;
 }
 
-const ProposalListSchema = z.object({
-  proposals: z.array(
-    z.object({
-      id: z.string(),
-      kind: z.enum(["agent_config", "workflow_definition", "project_creation", "project_update"]),
-      targetId: z.string(),
-      conversationId: z.string().nullable(),
-      payload: z.unknown(),
-      status: z.enum(["pending", "adopted", "discarded"]),
-      resolutionSummary: z.string().nullable(),
-    }),
-  ),
-});
-
-async function syncConversationProposals(
-  conversationId: string,
-  larkChatId: string,
-): Promise<void> {
-  if (proposalSyncInFlight.has(conversationId)) return;
-  const now = Date.now();
-  const last = proposalSyncLastAt.get(conversationId) ?? 0;
-  if (now - last < 2_500) return;
-  proposalSyncInFlight.add(conversationId);
-  proposalSyncLastAt.set(conversationId, now);
+/** Reconcile one proposal from the unified `/api/attention` inbox:
+ *  - Pending + unseen + valid targetChatId -> create & send interactive Proposal Card
+ *  - Already sent + status changed (adopted/discarded on Web) -> update card in-place */
+async function reconcileProposalCard(
+  item: AttentionProposalItem,
+  targetChatId: string | null,
+): Promise<"sent" | "updated" | "noop"> {
+  if (proposalCardInFlight.has(item.id)) return "noop";
+  proposalCardInFlight.add(item.id);
   try {
-    const res = await fetch(
-      `${args.backendUrl}/api/conversations/${encodeURIComponent(conversationId)}/proposals`,
-      {
-        headers: { "x-auth-token": args.backendAuthToken ?? "" },
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
-    if (!res.ok) return;
-    const parsed = ProposalListSchema.safeParse(await res.json().catch(() => null));
-    if (!parsed.success) return;
-    const binding = getConversationBinding(state.db, conversationId);
-    const replyMode = await freshReplyModeForChat(larkChatId);
-    const replyInThread = binding ? replyInThreadFor(binding.chatMode, replyMode) : false;
-    const replyTo = replyInThread ? (binding?.topicRootMessageId ?? undefined) : undefined;
-
-    for (const item of parsed.data.proposals) {
-      proposalItemCache.set(item.id, item);
-      const existing = getProposalCardByProposalId(state.db, item.id);
-      if (!existing) {
-        if (item.status !== "pending") continue;
-        const created = await cardClient
-          .createCard(renderProposalCard(item, { webUrl: cardHost }))
-          .catch(() => null);
-        if (!created?.ok) continue;
-        const sent = await cardClient
-          .sendCard(larkChatId, created.cardId, {
-            ...(replyTo ? { replyTo, replyInThread } : {}),
-          })
-          .catch(() => null);
-        if (!sent?.ok) continue;
-        putProposalCard(state.db, {
-          proposalId: item.id,
-          larkMessageId: sent.messageId,
-          larkChatId,
-          cardKitId: created.cardId,
+    proposalItemCache.set(item.id, item);
+    if (proposalItemCache.size > 200) {
+      const oldest = proposalItemCache.keys().next().value;
+      if (oldest !== undefined) proposalItemCache.delete(oldest);
+    }
+    const existing = getProposalCardByProposalId(state.db, item.id);
+    if (!existing) {
+      if (item.status !== "pending" || !targetChatId || isCommentChatId(targetChatId)) {
+        return "noop";
+      }
+      const created = await cardClient
+        .createCard(renderProposalCard(item, { webUrl: cardHost }))
+        .catch(() => null);
+      if (!created?.ok) return "noop";
+      const binding = item.conversationId
+        ? getConversationBinding(state.db, item.conversationId)
+        : null;
+      const replyMode = await freshReplyModeForChat(targetChatId);
+      const replyInThread =
+        binding && binding.larkChatId === targetChatId
+          ? replyInThreadFor(binding.chatMode, replyMode)
+          : false;
+      const replyTo = replyInThread ? (binding?.topicRootMessageId ?? undefined) : undefined;
+      const sent = await cardClient
+        .sendCard(targetChatId, created.cardId, {
+          ...(replyTo ? { replyTo, replyInThread } : {}),
+        })
+        .catch(() => null);
+      if (!sent?.ok) return "noop";
+      putProposalCard(state.db, {
+        proposalId: item.id,
+        larkMessageId: sent.messageId,
+        larkChatId: targetChatId,
+        cardKitId: created.cardId,
+        status: item.status,
+        sequence: 1,
+      });
+      return "sent";
+    }
+    if (existing.status !== item.status && existing.cardKitId) {
+      const nextSeq = existing.sequence + 1;
+      const updated = await cardClient
+        .updateCard(existing.cardKitId, renderProposalCard(item, { webUrl: cardHost }), nextSeq)
+        .catch(() => null);
+      if (updated?.ok) {
+        updateProposalCardState(state.db, item.id, {
           status: item.status,
-          sequence: 1,
+          sequence: nextSeq,
         });
-      } else if (existing.status !== item.status && existing.cardKitId) {
-        const nextSeq = existing.sequence + 1;
-        const updated = await cardClient
-          .updateCard(existing.cardKitId, renderProposalCard(item, { webUrl: cardHost }), nextSeq)
-          .catch(() => null);
-        if (updated?.ok) {
-          updateProposalCardState(state.db, item.id, {
-            status: item.status,
-            sequence: nextSeq,
-          });
-        }
+        return "updated";
       }
     }
-  } catch (err) {
-    console.warn(
-      `[lark-bot] proposal sync failed for ${conversationId}:`,
-      err instanceof Error ? err.message : String(err),
-    );
+    return "noop";
   } finally {
-    proposalSyncInFlight.delete(conversationId);
+    proposalCardInFlight.delete(item.id);
   }
 }
 
@@ -702,12 +710,86 @@ function activeTurnAuthorAgentId(chat: ChatState): string | undefined {
   return undefined;
 }
 
+/** Deliver a settled run summary (e.g. a `result:*` final delivery that did not
+ *  open a live streaming card) as a finished Lark Card with room/run links and
+ *  the subtle 👍/👎 feedback footer instead of bare plain text. */
+async function sendCompletedRunCard(
+  conversationId: string,
+  larkChatId: string,
+  runId: string,
+  text: string,
+): Promise<boolean> {
+  if (isCommentChatId(larkChatId)) return false;
+  if (cardWatchers.has(runId) || startingCards.has(runId) || getRunCard(state.db, runId)) {
+    return false;
+  }
+  startingCards.add(runId);
+  try {
+    const startedAt = Date.now();
+    const cardState: RunCardState = {
+      ...initialRunCardState(),
+      phase: "streaming",
+      output: text,
+      terminal: { status: "completed", error: null },
+    };
+    const meta: RunCardMeta = {
+      runId,
+      startedAt,
+      roomUrl: roomPageUrl(cardHost, conversationId),
+      webUrl: runPageUrl(cardHost, runId),
+    };
+    const created = await cardClient.createCard(renderRunCard(cardState, meta)).catch(() => null);
+    if (!created?.ok) return false;
+
+    const binding = getConversationBinding(state.db, conversationId);
+    let chatMode = binding?.chatMode ?? null;
+    if (chatMode === null) {
+      chatMode = await cardClient.getChatMode(larkChatId).catch(() => null);
+      if (chatMode && binding) updateChatMode(state.db, conversationId, chatMode);
+    }
+    const replyMode = await freshReplyModeForChat(larkChatId);
+    const replyInThread = replyInThreadFor(chatMode, replyMode);
+    const isDirect = chatMode === "p2p" || binding?.chatType === "p2p" || !replyInThread;
+    const replyTo = isDirect ? null : ensureTopicRoot(state.db, larkChatId, conversationId);
+
+    const sent = await cardClient
+      .sendCard(larkChatId, created.cardId, { replyTo, replyInThread })
+      .catch(() => null);
+    if (!sent?.ok) return false;
+
+    insertRunCard(state.db, {
+      runId,
+      conversationId,
+      larkChatId,
+      sourceMessageId: null,
+    });
+    updateRunCard(state.db, runId, {
+      status: "completed",
+      cardKitId: created.cardId,
+      larkMessageId: sent.messageId,
+      cardSeq: 1,
+      accumulated: text,
+      streamingEnabled: false,
+    });
+    rememberSealedCard(runId, cardState, meta);
+    const keys = sent.threadId ? [sent.messageId, sent.threadId] : [sent.messageId];
+    rememberTopicKeys(state.db, larkChatId, conversationId, keys, Date.now());
+    return true;
+  } finally {
+    startingCards.delete(runId);
+  }
+}
+
 function ensureWatcher(
   conversationId: string,
   larkChatId: string,
   opts?: { skipInitialHistory?: boolean },
 ) {
-  if (watchers.has(conversationId)) return;
+  const existing = watchers.get(conversationId);
+  if (existing) {
+    if (watcherChats.get(conversationId) === larkChatId) return;
+    closeWatcher(conversationId);
+  }
   const handle = watchConversationOverAhp(conversationId, larkChatId, {
     db: state.db,
     // ADR 0060 D3: this bot speaks for ONE agent. Another member's prose in
@@ -720,6 +802,8 @@ function ensureWatcher(
     skipInitialHistory: opts?.skipInitialHistory,
     onSendWorkflowAlert: async (chatId, text) =>
       sendWorkflowNoticeCard(conversationId, chatId, text),
+    onSendRunCard: async ({ chatId, runId, text }) =>
+      sendCompletedRunCard(conversationId, chatId, runId, text),
     onSend: async (chatId, text, idempotencyKey) => {
       // A comment lane answers into its own thread (ADR 0044): the synthetic
       // chat id is where that identity travels.
@@ -751,6 +835,7 @@ function ensureWatcher(
     // One update path for the channel: a state that does not carry a card's run is a no-op
     // there, so broadcasting costs a map walk and keeps the seam free of routing tables.
     onChatState: (chat) => {
+      latestChatStates.set(conversationId, chat);
       for (const handle of cardWatchers.values()) void handle.update(chat);
       // ADR 0071: a run started from ANOTHER surface (the API, the web, a
       // workflow) has no Lark source message, so ingest never started its card
@@ -783,16 +868,15 @@ function ensureWatcher(
       // A comment line has no card to paint, so a parked run's question has to
       // go into the thread itself. The state is read through the SAME
       // projection the card uses, so the two cannot disagree about the ask.
-      if (isCommentChatId(larkChatId)) void surfaceCommentPending(conversationId, chat);
-      else void syncConversationProposals(conversationId, larkChatId);
+      if (isCommentChatId(larkChatId)) {
+        void surfaceCommentPending(conversationId, chat);
+      } else if (hasNewCompletedProposalTool(chat, seenProposalToolCalls)) {
+        void runP2pFallbackSync();
+      }
     },
     // M15.1: Handle conversation rebind from surface.control
     onRebind: (oldConvId, newConvId) => {
-      const oldWatcher = watchers.get(oldConvId);
-      if (oldWatcher) {
-        oldWatcher.close();
-        watchers.delete(oldConvId);
-      }
+      closeWatcher(oldConvId);
       ensureWatcher(newConvId, larkChatId);
     },
     // M15.1: Send text directly to Lark (not through conversation ingest).
@@ -863,10 +947,13 @@ function ensureWatcher(
     onGone: () => {
       if (watchers.get(conversationId) === handle) {
         watchers.delete(conversationId);
+        watcherChats.delete(conversationId);
+        latestChatStates.delete(conversationId);
       }
     },
   });
   watchers.set(conversationId, handle);
+  watcherChats.set(conversationId, larkChatId);
   console.log(`[lark-bot] AHP watcher started: ${conversationId} → ${larkChatId}`);
 }
 
@@ -975,6 +1062,8 @@ async function startRunCard(
       },
     });
     cardWatchers.set(runId, handle);
+    const cachedChatState = latestChatStates.get(conversationId);
+    if (cachedChatState) void handle.update(cachedChatState);
     console.log(
       `[lark-bot] run card started: ${runId} → ${larkChatId}${replyTo ? ` (topic reply → ${replyTo})` : ""}`,
     );
@@ -1018,9 +1107,55 @@ function startRestoredWatchers(): void {
       },
     });
   }
+  void runP2pFallbackSync();
 }
 
-// M16: Surface health heartbeat (every 30s)
+let p2pFallbackInflight = false;
+let p2pFallbackQueued = false;
+async function runP2pFallbackSync(): Promise<void> {
+  if (p2pFallbackInflight) {
+    p2pFallbackQueued = true;
+    return;
+  }
+  p2pFallbackInflight = true;
+  try {
+    await syncUnboundConversationsToP2p({
+      backendUrl: args.backendUrl,
+      backendAuthToken: args.backendAuthToken,
+      selfAgentId: args.agentId,
+      isFrontDesk: args.agentId === "default",
+      getDefaultP2pChatId: () => getDefaultP2pChatId(state.db),
+      isConversationBound: (cid) => getConversationBinding(state.db, cid) !== null,
+      getBoundChatId: (cid) => {
+        const binding = getConversationBinding(state.db, cid);
+        if (!binding || isCommentChatId(binding.larkChatId)) return null;
+        return binding.larkChatId;
+      },
+      hasRunCard: (rid) =>
+        cardWatchers.has(rid) || startingCards.has(rid) || getRunCard(state.db, rid) !== null,
+      ensureP2pWatcher: (cid, p2pChatId) => {
+        ensureWatcher(cid, p2pChatId, { skipInitialHistory: true });
+      },
+      startRunCard: (rid, cid, p2pChatId) => {
+        console.log(`[lark-bot] unbound attention run ${rid} (${cid}) → P2P ${p2pChatId}`);
+        void startRunCard(rid, cid, p2pChatId, null);
+      },
+      reconcileProposalCard,
+      log: (msg) => console.warn(msg),
+    });
+  } finally {
+    p2pFallbackInflight = false;
+    if (p2pFallbackQueued) {
+      p2pFallbackQueued = false;
+      void runP2pFallbackSync();
+    }
+  }
+}
+
+const p2pFallbackTimer = setInterval(() => {
+  void runP2pFallbackSync();
+}, 15_000);
+p2pFallbackTimer.unref?.();
 /** Resolve display names for newly bound chats, off the beat's critical path.
  *  One API call per chat, once an hour at most (chat-names.ts). */
 let refreshingNames = false;
@@ -1135,19 +1270,11 @@ async function runIngest(event: LarkMessageEvent): Promise<void> {
         .catch(() => {});
     },
     onForgetBinding: (oldConversationId) => {
-      const oldWatcher = watchers.get(oldConversationId);
-      if (oldWatcher) {
-        oldWatcher.close();
-        watchers.delete(oldConversationId);
-      }
+      closeWatcher(oldConversationId);
       void emitHeartbeat().catch(() => {});
     },
     onRebindBinding: (oldConversationId, newConversationId, larkChatId) => {
-      const oldWatcher = watchers.get(oldConversationId);
-      if (oldWatcher) {
-        oldWatcher.close();
-        watchers.delete(oldConversationId);
-      }
+      closeWatcher(oldConversationId);
       ensureWatcher(newConversationId, larkChatId);
       void refreshChatNames()
         .then(() => emitHeartbeat())
@@ -1462,6 +1589,7 @@ const AgentLarkConfigSchema = z.object({
   lark: z
     .object({
       enabled: z.boolean().optional(),
+      webUrl: z.string().nullable().optional(),
       allowedSenders: z.array(z.string()).optional(),
       ownerIds: z.array(z.string()).optional(),
       groupPolicy: z.enum(["open", "allowlist", "disabled"]).optional(),
@@ -1480,6 +1608,8 @@ async function fetchLarkAccessConfig(): Promise<LarkAccessConfig | null> {
     const parsed = AgentLarkConfigSchema.safeParse(resp.data);
     if (!parsed.success || !parsed.data.lark) return null;
     const lk = parsed.data.lark;
+    const configuredHost = lk.webUrl?.trim();
+    cardHost = configuredHost || args.webUrl || null;
     const cfg: LarkAccessConfig = {
       allowedSenders: lk.allowedSenders ?? [],
       ...(lk.ownerIds ? { ownerIds: lk.ownerIds } : {}),
@@ -2098,6 +2228,7 @@ const heartbeatTimer = setInterval(() => {
 // Idempotent graceful shutdown shared by SIGTERM and SIGINT.
 const cleanup = () => {
   clearInterval(heartbeatTimer);
+  clearInterval(p2pFallbackTimer);
   // Release PID lock so a new instance can start
   try {
     unlinkSync(state.pidFile);
@@ -2106,6 +2237,8 @@ const cleanup = () => {
   }
   for (const [, w] of watchers) w.close();
   watchers.clear();
+  watcherChats.clear();
+  latestChatStates.clear();
   for (const [, c] of cardWatchers) c.close();
   cardWatchers.clear();
 };

@@ -119,4 +119,11 @@ describe("bootstrap", () => {
     expect(Array.isArray(state2.restoredConversationIds)).toBe(true);
     state2.db.close();
   });
+
+  test("extracts configured lark.webUrl on startup so initial cards include Web links", async () => {
+    mockAgentResponse({ lark: { enabled: true, webUrl: "http://localhost:3001" } });
+    const state = await bootstrap(baseArgs);
+    expect(state.webUrl).toBe("http://localhost:3001");
+    state.db.close();
+  });
 });

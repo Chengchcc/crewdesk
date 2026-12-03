@@ -410,4 +410,113 @@ describe("attention-policy (P0 + P1)", () => {
       conversationId: "conv-123",
     });
   });
+
+  test("settled result:* final summaries deliver via onSendRunCard instead of plain text, and degrade cleanly on failure", async () => {
+    const target = { conversationId: "c1", larkChatId: "oc_chat_1" };
+    const cardSent: Array<{ chatId: string; runId: string; text: string }> = [];
+    const plainSent: string[] = [];
+
+    // 1. Happy path: settled result:* summary with multiple parts coalesces into one card, skipping plain text
+    const resultTurn = makeTurn({
+      id: "run-result-card",
+      authorization: "result:writer",
+      parts: [
+        {
+          kind: "markdown",
+          id: "run-result-card:text:0",
+          content: "第 58 章已通过审稿。",
+          _meta: { messageId: "run:run-result-card:assistant:0" },
+        },
+        {
+          kind: "markdown",
+          id: "run-result-card:text:1",
+          content: "核心指标均达标，可以推进第 59 章。",
+          _meta: { messageId: "run:run-result-card:assistant:1" },
+        },
+      ],
+    });
+    await deliverChatState(makeState([resultTurn]), target, {
+      db,
+      notifyMode: "quiet",
+      onSendRunCard: async (input) => {
+        cardSent.push(input);
+        return true;
+      },
+      onSend: async (_chatId, text) => {
+        plainSent.push(text);
+      },
+    });
+    expect(cardSent).toEqual([
+      {
+        chatId: "oc_chat_1",
+        runId: "run-result-card",
+        text: "第 58 章已通过审稿。\n\n核心指标均达标，可以推进第 59 章。",
+      },
+    ]);
+    expect(plainSent).toEqual([]);
+    expect(
+      getMessageDelivery(db, "c1", "run:run-result-card:assistant:0", "oc_chat_1")?.lastState,
+    ).toBe("done");
+    expect(
+      getMessageDelivery(db, "c1", "run:run-result-card:assistant:1", "oc_chat_1")?.lastState,
+    ).toBe("done");
+
+    // 2. Card send returns false -> cleanly falls back to plain text
+    const fallbackTurn = makeTurn({
+      id: "run-result-fallback",
+      authorization: "result:writer",
+      parts: [
+        {
+          kind: "markdown",
+          id: "run-result-fallback:text:0",
+          content: "卡片失败时的纯文本兜底。",
+          _meta: { messageId: "run:run-result-fallback:assistant:0" },
+        },
+      ],
+    });
+    await deliverChatState(makeState([fallbackTurn]), target, {
+      db,
+      notifyMode: "quiet",
+      onSendRunCard: async () => false,
+      onSend: async (_chatId, text) => {
+        plainSent.push(text);
+      },
+    });
+    expect(plainSent).toEqual(["卡片失败时的纯文本兜底。"]);
+
+    // 3. A run that already has a `fallback_text` run_card row skips onSendRunCard and sends plain text directly
+    insertRunCard(db, {
+      runId: "run-existing-fb",
+      conversationId: "c1",
+      larkChatId: "oc_chat_1",
+      sourceMessageId: "om_2",
+    });
+    updateRunCard(db, "run-existing-fb", { status: "fallback_text" });
+    let cardCalledForExisting = false;
+    const existingFbTurn = makeTurn({
+      id: "run-existing-fb",
+      authorization: "user",
+      parts: [
+        {
+          kind: "markdown",
+          id: "run-existing-fb:text:0",
+          content: "已有失败卡片记录，直接走文本。",
+          _meta: { messageId: "run:run-existing-fb:assistant:0" },
+        },
+      ],
+    });
+    await deliverChatState(makeState([existingFbTurn]), target, {
+      db,
+      notifyMode: "quiet",
+      onSendRunCard: async () => {
+        cardCalledForExisting = true;
+        return true;
+      },
+      onSend: async (_chatId, text) => {
+        plainSent.push(text);
+      },
+    });
+    expect(cardCalledForExisting).toBe(false);
+    expect(plainSent).toEqual(["卡片失败时的纯文本兜底。", "已有失败卡片记录，直接走文本。"]);
+  });
 });

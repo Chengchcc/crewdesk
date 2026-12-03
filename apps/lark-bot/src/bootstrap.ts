@@ -12,6 +12,7 @@ export interface BootstrapState {
   selfAgentName: string;
   restoredConversationIds: string[];
   botDisplayName: string | null;
+  webUrl: string | null;
   pidFile: string;
 }
 
@@ -20,6 +21,7 @@ const AgentBootstrapSchema = z.object({
   lark: z
     .object({
       enabled: z.boolean().optional(),
+      webUrl: z.string().nullable().optional(),
     })
     .optional(),
 });
@@ -93,6 +95,7 @@ export async function bootstrap(args: LarkBotArgs): Promise<BootstrapState> {
 
   // Fetch agent info
   let selfAgentName: string;
+  let webUrl: string | null = null;
   try {
     const { data, error, status } = await client.api.agents({ id: args.agentId }).get();
     if (status === 404) {
@@ -115,6 +118,8 @@ export async function bootstrap(args: LarkBotArgs): Promise<BootstrapState> {
     selfAgentName =
       args.agentName ??
       (typeof parsed.data.name === "string" ? parsed.data.name : String(parsed.data.name));
+    const configuredUrl = parsed.data.lark?.webUrl?.trim();
+    if (configuredUrl) webUrl = configuredUrl;
   } catch (err) {
     releasePidLock(pidFile);
     if (err instanceof TypeError) {
@@ -144,6 +149,7 @@ export async function bootstrap(args: LarkBotArgs): Promise<BootstrapState> {
     selfAgentName,
     restoredConversationIds,
     botDisplayName: args.botDisplayName,
+    webUrl,
     pidFile,
   };
 }

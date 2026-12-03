@@ -61,6 +61,14 @@ export interface AhpDeliveryDeps {
     text: string,
     idempotencyKey: string,
   ) => Promise<boolean>;
+  /** Optional CardKit renderer for settled run deliveries (e.g. `result:*`
+   *  final summaries that did not open a live streaming card). Returns `true`
+   *  if sent as a completed card; `false` degrades cleanly to plain `onSend`. */
+  readonly onSendRunCard?: (input: {
+    chatId: string;
+    runId: string;
+    text: string;
+  }) => Promise<boolean>;
   readonly onRebind?: (oldConversationId: string, newConversationId: string) => void;
   readonly sendTextOnly?: (chatId: string, text: string, conversationId?: string) => Promise<void>;
   /** A produced artifact (#65 output direction), carried to the chat by the
@@ -356,6 +364,17 @@ async function deliverSettledTurnParts(
 
     const canonical = substantive[substantive.length - 1]!;
     const combinedText = substantive.map((item) => item.text.trim()).join("\n\n");
+    if (deps.onSendRunCard && getRunCard(deps.db, unit.runId) === null) {
+      const sentAsCard = await deps
+        .onSendRunCard({ chatId: target.larkChatId, runId: unit.runId, text: combinedText })
+        .catch(() => false);
+      if (sentAsCard) {
+        for (const id of allIds) {
+          record(deps, target, id, "done");
+        }
+        continue;
+      }
+    }
     await sendOneText(canonical.messageId, combinedText, allIds, target, deps);
   }
 

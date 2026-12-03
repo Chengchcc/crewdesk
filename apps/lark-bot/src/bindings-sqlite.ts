@@ -128,6 +128,19 @@ export function listConversationBindings(db: Database): ConversationBinding[] {
   return d(db).select().from(schema.conversationBinding).all().map(toConversationBinding);
 }
 
+/** Most recent P2P DM chat bound to this bot — used as the default attention
+ *  fallback rail for unbound Web/workflow conversations. */
+export function getDefaultP2pChatId(db: Database): string | null {
+  const row = d(db)
+    .select({ larkChatId: schema.conversationBinding.larkChatId })
+    .from(schema.conversationBinding)
+    .where(eq(schema.conversationBinding.chatType, "p2p"))
+    .orderBy(desc(schema.conversationBinding.createdAt))
+    .limit(1)
+    .get();
+  return row?.larkChatId ?? null;
+}
+
 /** Insert a conversation's binding. Conflict = it already exists (restart,
  *  rebind race): keep the stored cursor, never reset it. */
 export function putConversationBinding(db: Database, binding: ConversationBinding): void {
