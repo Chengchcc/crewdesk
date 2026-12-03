@@ -214,7 +214,25 @@ export function wireFeatureSet(deps: FeatureRoutesWiringDeps): FeatureSet {
       },
     ),
     reminders: reminderRoutes(reminderSvc),
-    ops: opsRoutes(opsSvc),
+    ops: opsRoutes(opsSvc, {
+      enterDrain: (reason) => agentRunExecution.enterDrain(reason),
+      cancelDrain: () => agentRunExecution.cancelDrain(),
+      getDrainStatus: async () => {
+        const status = await agentRunExecution.getDrainStatus();
+        const runningWorkflows = (
+          db
+            .query(
+              `SELECT execution_id, workflow_id FROM workflow_execution WHERE status = 'running'`,
+            )
+            .all() as Array<{ execution_id: string; workflow_id: string }>
+        ).map((r) => ({ executionId: r.execution_id, workflowId: r.workflow_id }));
+        return {
+          ...status,
+          runningWorkflows,
+          readyForRestart: status.runningRuns.length === 0 && runningWorkflows.length === 0,
+        };
+      },
+    }),
     evals: evalRoutes(evalSvc),
     agentRuns: agentRunRoutes({
       db,

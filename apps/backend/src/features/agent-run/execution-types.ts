@@ -196,6 +196,15 @@ export interface LiveRun {
   readonly segment: BackendRunSegment;
 }
 
+export interface AgentRunDrainStatus {
+  draining: boolean;
+  reason?: string;
+  startedAt?: number;
+  inflightCount: number;
+  runningRuns: Array<{ runId: string; agentId: string; conversationId: string }>;
+  waitingRuns: Array<{ runId: string; agentId: string; conversationId: string }>;
+}
+
 export interface AgentRunExecutionService {
   dispatch(runId: string): Promise<void>;
   /** Steer injection into the live run of a branch. Explicit failure (input
@@ -221,6 +230,13 @@ export interface AgentRunExecutionService {
    *  SIGKILL every child, awaiting their exit), then drain every in-flight
    *  dispatch so the DB is only closed after all terminal settles. */
   dispose(): Promise<void>;
+  /** Enter graceful drain mode: keep accepting inputs into durable SQLite queues
+   *  but stop spawning new runs/promotions while letting running turns finish. */
+  enterDrain(reason?: string): void;
+  /** Cancel drain mode and immediately resume queued/delivering inputs. */
+  cancelDrain(): Promise<void>;
+  isDraining(): boolean;
+  getDrainStatus(): Promise<AgentRunDrainStatus>;
   recover(): Promise<void>;
   retryTerminalCommit(runId: string): Promise<void>;
   stop(runId: string): Promise<void>;

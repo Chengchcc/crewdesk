@@ -27,7 +27,7 @@ export interface ExecutionDispatchCtx {
   liveRuns: Map<string, LiveRun>;
   inflight: Set<string>;
   inflightPromises: Map<string, Promise<void>>;
-  state: { disposed: boolean };
+  state: { disposed: boolean; draining: boolean };
   /** ADR 0038: decisions for a parked run being resumed. deliverInput
    * drains (and deletes) the entry into the wire input. */
   resumeInbox: Map<string, readonly ResumeDecision[]>;
@@ -503,11 +503,13 @@ export function createExecutionDispatcher(ctx: ExecutionDispatchCtx): {
       // never a second segment). The new Run is built from the queued input's
       // OWN config snapshot - never from this settled run's config.
       stage.name = "acquire_next";
-      const next = await runPort.acquireNextRun(run.branchId);
-      if (next) {
-        void dispatchFn(next.runId).catch((err) => {
-          console.error(`[agent-run] chain dispatch failed for ${next.runId}:`, err);
-        });
+      if (!state.draining && !state.disposed) {
+        const next = await runPort.acquireNextRun(run.branchId);
+        if (next) {
+          void dispatchFn(next.runId).catch((err) => {
+            console.error(`[agent-run] chain dispatch failed for ${next.runId}:`, err);
+          });
+        }
       }
     } catch (error) {
       console.error(`[agent-run] dispatch_failed runId=${runId} stage=${stage.name}`, error);
@@ -516,7 +518,7 @@ export function createExecutionDispatcher(ctx: ExecutionDispatchCtx): {
   }
 
   const dispatchFn = async (runId: string): Promise<void> => {
-    if (state.disposed || inflight.has(runId)) return;
+    if (state.disposed || state.draining || inflight.has(runId)) return;
     inflight.add(runId);
     debugLog("agent-run", `dispatch_start runId=${runId}`);
     const promise = (async () => {

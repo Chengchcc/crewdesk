@@ -11,6 +11,7 @@ import type { ResumeDecision } from "./protocol/index.js";
 
 export { ApprovalNotApplicableError } from "./execution-service.js";
 export type {
+  AgentRunDrainStatus,
   AgentRunExecutionDeps,
   AgentRunExecutionService,
   LiveRun,
@@ -31,7 +32,12 @@ export function createAgentRunExecutionService(
    * run waited on HITL). The dispatcher drains it into the next dispatch's
    * wire input; the child completes the interrupted turn from them. */
   const resumeInbox = new Map<string, readonly ResumeDecision[]>();
-  const execState = { disposed: false };
+  const execState: {
+    disposed: boolean;
+    draining: boolean;
+    drainReason?: string;
+    drainStartedAt?: number;
+  } = { disposed: false, draining: false };
   const liveEvents = createLiveEventBus({
     ...deps,
     // Durable approvals: the bus awaits this hook BEFORE any subscriber sees

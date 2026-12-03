@@ -20,6 +20,9 @@ export interface WorkflowTriggerSchedulerDeps {
   listExecutions?: (workflowId: string) => Promise<Array<{ status: string }>>;
   /** Scheduler registry (Bun.cron wrapper). */
   schedule(cronExpr: string, fn: () => void): { stop(): void };
+  /** Optional drain predicate: when true, scheduled cron fires are skipped so
+   *  graceful restarts never race with newly launched workflows. */
+  isDraining?: () => boolean;
   /** ADR 0084 D6: notify PA / ops room once when 3 consecutive failures trip the circuit breaker. */
   onCircuitOpen?: (input: {
     workflowId: string;
@@ -65,6 +68,12 @@ export function createWorkflowTriggerScheduler(
   }
 
   async function fire(workflowId: string, cron?: string): Promise<void> {
+    if (deps.isDraining?.()) {
+      console.log(
+        `[trigger-scheduler] skipping cron fire for ${workflowId}: backend is draining for restart`,
+      );
+      return;
+    }
     if (single.has(workflowId)) return;
     single.add(workflowId);
     try {

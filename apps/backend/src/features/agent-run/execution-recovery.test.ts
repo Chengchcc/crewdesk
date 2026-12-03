@@ -393,4 +393,31 @@ describe("agent run restart resume (ADR 0038)", () => {
       { runId, callId: "c-b", outcome: "deny" },
     ]);
   }, 20_000);
+
+  test("graceful drain pauses new dispatches while keeping inputs durable, and cancelDrain resumes them", async () => {
+    const fake = createFakeAcpDaemon({ dataDir, outcomeDelayMs: 10 });
+    const execution = makeExecution(fake);
+
+    execution.enterDrain("deploy-graceful");
+    expect(execution.isDraining()).toBe(true);
+
+    const acquired = await enqueue("normal", "ikey-drain-1", "queued during drain");
+    const runId = acquired.run!.runId;
+    await execution.dispatch(runId);
+
+    // Must NOT spawn a child while draining; input stays durably persisted as delivering.
+    expect(fake.executeCalls).toHaveLength(0);
+    const statusWhileDraining = await execution.getDrainStatus();
+    expect(statusWhileDraining.draining).toBe(true);
+    expect(statusWhileDraining.reason).toBe("deploy-graceful");
+    expect(statusWhileDraining.runningRuns).toEqual([]);
+
+    // Cancelling drain immediately dispatches the durable queued run.
+    await execution.cancelDrain();
+    expect(execution.isDraining()).toBe(false);
+    const settled = await waitForTerminal(runId);
+    expect(settled.status).toBe("completed");
+    expect(fake.executeCalls).toHaveLength(1);
+    expect(fake.executeMessages).toEqual(["queued during drain"]);
+  }, 20_000);
 });

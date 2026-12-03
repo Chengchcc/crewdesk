@@ -17,7 +17,12 @@ export interface ExecutionServiceCtx {
   liveRuns: Map<string, LiveRun>;
   inflight: Set<string>;
   inflightPromises: Map<string, Promise<void>>;
-  state: { disposed: boolean };
+  state: {
+    disposed: boolean;
+    draining: boolean;
+    drainReason?: string;
+    drainStartedAt?: number;
+  };
   dispatchFn: (runId: string) => Promise<void>;
   /** ADR 0038: decisions awaiting the resume dispatch of a parked run
    * (shared with the dispatcher — deliverInput drains it into the wire). */
@@ -378,11 +383,13 @@ export function createExecutionService(ctx: ExecutionServiceCtx): AgentRunExecut
         });
         await runPort.cancelPendingActionsForRun(runId).catch(() => {});
         await runPort.cancelRunInput(runId);
-        const next = await runPort.acquireNextRun(run.branchId);
-        if (next) {
-          void dispatchFn(next.runId).catch((err) => {
-            console.error(`[agent-run] chain dispatch failed for ${next.runId}:`, err);
-          });
+        if (!state.draining && !state.disposed) {
+          const next = await runPort.acquireNextRun(run.branchId);
+          if (next) {
+            void dispatchFn(next.runId).catch((err) => {
+              console.error(`[agent-run] chain dispatch failed for ${next.runId}:`, err);
+            });
+          }
         }
       }
     },
@@ -402,6 +409,69 @@ export function createExecutionService(ctx: ExecutionServiceCtx): AgentRunExecut
       await Promise.all(Object.values(backends).map((entry) => entry.backend.dispose()));
       await Promise.allSettled([...inflightPromises.values()]);
       inflightPromises.clear();
+    },
+
+    enterDrain(reason) {
+      if (!state.draining) {
+        state.draining = true;
+        state.drainStartedAt = Date.now();
+      }
+      if (reason !== undefined && reason.trim() !== "") {
+        state.drainReason = reason.trim();
+      }
+      console.log(
+        `[agent-run] drain_entered inflight=${inflight.size}${state.drainReason ? ` reason=${state.drainReason}` : ""}`,
+      );
+    },
+
+    async cancelDrain() {
+      if (!state.draining) return;
+      state.draining = false;
+      state.drainReason = undefined;
+      state.drainStartedAt = undefined;
+      console.log("[agent-run] drain_cancelled, resuming queued inputs");
+      // Resume any inputs that were persisted as `delivering` or `pending` during drain.
+      const toDispatch = new Set<string>();
+      const delivering = await runPort.listDeliveringInputs();
+      for (const claimed of delivering) toDispatch.add(claimed.runId);
+      const idleBranches = await runPort.listIdleBranchesWithPendingInputs();
+      for (const branchId of idleBranches) {
+        const promoted = await runPort.acquireNextRun(branchId);
+        if (promoted) toDispatch.add(promoted.runId);
+      }
+      for (const runId of toDispatch) {
+        void dispatchFn(runId).catch((err) => {
+          console.error(`[agent-run] post-drain dispatch failed for ${runId}:`, err);
+        });
+      }
+    },
+
+    isDraining() {
+      return state.draining;
+    },
+
+    async getDrainStatus() {
+      const runningRuns: Array<{ runId: string; agentId: string; conversationId: string }> = [];
+      const waitingRuns: Array<{ runId: string; agentId: string; conversationId: string }> = [];
+      for (const runId of inflight) {
+        const run = await runPort.getRun(runId).catch(() => null);
+        if (!run) continue;
+        const item = {
+          runId: run.runId,
+          agentId: run.agentId,
+          conversationId: run.conversationId,
+        };
+        if (run.status === "waiting") waitingRuns.push(item);
+        else if (run.status === "running") runningRuns.push(item);
+      }
+      return {
+        draining: state.draining,
+        ...(state.drainReason ? { reason: state.drainReason } : {}),
+        ...(state.drainStartedAt !== undefined ? { startedAt: state.drainStartedAt } : {}),
+        inflightCount: inflight.size,
+        runningRuns,
+        waitingRuns,
+      };
     },
 
     async abortStaleRun(runId) {

@@ -143,6 +143,32 @@ describe("workflow trigger scheduler", () => {
     expect(calls).toBe(1);
     await sched.dispose();
   });
+
+  test("cron tick is skipped while backend is draining", async () => {
+    writeFileSync(join(dir, "a.workflow.json"), JSON.stringify(cronDef("a", "* * * * *")));
+    let draining = true;
+    const sched = createWorkflowTriggerScheduler({
+      workflowDir: dir,
+      isDraining: () => draining,
+      startExecution: async (input) => {
+        started.push(input.workflowId);
+      },
+      schedule: (cron, fn) => {
+        scheduled.push({ cron, fn });
+        return { stop() {} };
+      },
+    });
+    await sched.sync();
+    scheduled[0]!.fn();
+    await Promise.resolve();
+    expect(started).toEqual([]);
+
+    draining = false;
+    scheduled[0]!.fn();
+    await Promise.resolve();
+    expect(started).toEqual(["a"]);
+    await sched.dispose();
+  });
 });
 
 describe("trigger circuit breaker", () => {
