@@ -54,16 +54,15 @@ function git(cwd: string, args: readonly string[]): { code: number; out: string;
 /** Default hosts permitted to receive PROJECT_PUSH_TOKEN over HTTPS. */
 const DEFAULT_PUSH_TOKEN_HOSTS = ["github.com", "gitlab.com", "bitbucket.org"] as const;
 
-/** Build git push args for `repoUrl`: HTTPS remotes send the bearer via
+/** Build git auth `-c` prefix for `repoUrl`: HTTPS remotes send the bearer via
  *  `http.extraHeader` (never embedded in the URL) and only to allowlisted hosts. */
-function buildPushArgs(
+function buildRemoteAuthPrefix(
   repoUrl: string,
   token: string | undefined,
-  branch: string,
   allowedHosts?: readonly string[],
-): { args: string[]; secrets: string[] } {
+): { prefix: string[]; secrets: string[] } {
   if (!repoUrl.startsWith("https://")) {
-    return { args: ["push", "--", repoUrl, `HEAD:refs/heads/${branch}`], secrets: [] };
+    return { prefix: [], secrets: [] };
   }
   if (token === undefined || token === "") {
     throw new ProjectPushRefused(
@@ -88,15 +87,22 @@ function buildPushArgs(
   }
   const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
   return {
-    args: [
-      "-c",
-      `http.extraHeader=AUTHORIZATION: Basic ${basic}`,
-      "push",
-      "--",
-      repoUrl,
-      `HEAD:refs/heads/${branch}`,
-    ],
+    prefix: ["-c", `http.extraHeader=AUTHORIZATION: Basic ${basic}`],
     secrets: [token, encodeURIComponent(token), basic],
+  };
+}
+
+function buildPushArgs(
+  repoUrl: string,
+  token: string | undefined,
+  branch: string,
+  allowedHosts?: readonly string[],
+): { args: string[]; fetchArgs: string[]; secrets: string[] } {
+  const { prefix, secrets } = buildRemoteAuthPrefix(repoUrl, token, allowedHosts);
+  return {
+    args: [...prefix, "push", "--", repoUrl, `HEAD:refs/heads/${branch}`],
+    fetchArgs: [...prefix, "fetch", "--", repoUrl, `refs/heads/${branch}`],
+    secrets,
   };
 }
 
@@ -216,13 +222,34 @@ export function pushProjectWorktree(input: ProjectPushInput): ProjectPushResult 
     throw new ProjectPushRefused("nothing to push: no commits ahead of the remote");
   }
 
-  const { args: pushArgs, secrets } = buildPushArgs(
-    input.repoUrl,
-    input.token,
-    branch,
-    input.allowedHosts,
-  );
-  const push = git(worktree, pushArgs);
+  const {
+    args: pushArgs,
+    fetchArgs,
+    secrets,
+  } = buildPushArgs(input.repoUrl, input.token, branch, input.allowedHosts);
+  let push = git(worktree, pushArgs);
+  if (push.code !== 0 && deliveryMode === "trunk") {
+    const firstSaid = `${push.out}${push.err}`;
+    if (/non-fast-forward|fetch first|\[rejected\]/i.test(firstSaid)) {
+      const fetched = git(worktree, fetchArgs);
+      if (fetched.code === 0) {
+        const rebased = git(worktree, ["rebase", "FETCH_HEAD"]);
+        if (rebased.code !== 0) {
+          git(worktree, ["rebase", "--abort"]);
+          const rebaseDetail = `${rebased.out}${rebased.err}`.trim();
+          throw new ProjectPushRefused(
+            `git push failed (trunk rebase conflict against ${branch}; never force-pushes): ${redactSecrets(rebaseDetail, secrets).slice(0, 260)}`,
+          );
+        }
+        const reCount = git(worktree, ["rev-list", "--count", "HEAD", "--not", "FETCH_HEAD"]);
+        if (reCount.code === 0) {
+          const parsed = Number.parseInt(reCount.out.trim(), 10);
+          if (Number.isFinite(parsed) && parsed > 0) commits = parsed;
+        }
+        push = git(worktree, pushArgs);
+      }
+    }
+  }
   if (push.code !== 0) {
     const said = `${push.out}${push.err}`.trim();
     throw new ProjectPushRefused(`git push failed: ${redactSecrets(said, secrets).slice(0, 300)}`);

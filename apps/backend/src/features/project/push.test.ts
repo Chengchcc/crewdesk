@@ -193,9 +193,9 @@ describe("ADR 0076 extension: trunk deliveryMode", () => {
     expect(second.commits).toBe(1);
   });
 
-  test("refuses non-fast-forward trunk push (never force-pushes)", () => {
+  test("auto-rebases and fast-forwards trunk push when remote advanced on disjoint files", () => {
     const { origin, worktree } = fixture();
-    // Advance remote master from a second clone to simulate divergence
+    // Advance remote master from a second clone on an unrelated file
     const other = join(worktree, "..", "other");
     sh(join(worktree, ".."), ["clone", "-q", origin, "other"]);
     sh(other, ["config", "user.email", "o@l"]);
@@ -205,15 +205,53 @@ describe("ADR 0076 extension: trunk deliveryMode", () => {
     sh(other, ["commit", "-q", "-m", "remote commit"]);
     sh(other, ["push", "-q", "origin", "HEAD:refs/heads/master"]);
 
+    const res = pushProjectWorktree({
+      worktree,
+      repoUrl: `file://${origin}`,
+      runId: "run-trunk-rebase-ok",
+      message: "local disjoint commit",
+      defaultBranch: "master",
+      deliveryMode: "trunk",
+    });
+    expect(res.branch).toBe("master");
+    expect(res.commits).toBe(1);
+    // Both commits must now be present on origin master (linear history, no force push)
+    const count = Bun.spawnSync(["git", "-C", origin, "rev-list", "--count", "master"], {
+      stdout: "pipe",
+    })
+      .stdout.toString()
+      .trim();
+    expect(Number.parseInt(count, 10)).toBe(3);
+  });
+
+  test("aborts rebase and refuses trunk push on real merge conflict (never force-pushes)", () => {
+    const { origin, worktree } = fixture();
+    // Advance remote master on the SAME file (README.md) to force a conflict
+    const other = join(worktree, "..", "other-conflict");
+    sh(join(worktree, ".."), ["clone", "-q", origin, "other-conflict"]);
+    sh(other, ["config", "user.email", "o@l"]);
+    sh(other, ["config", "user.name", "o"]);
+    writeFileSync(join(other, "README.md"), "remote conflicting line\n");
+    sh(other, ["add", "-A"]);
+    sh(other, ["commit", "-q", "-m", "remote conflict commit"]);
+    sh(other, ["push", "-q", "origin", "HEAD:refs/heads/master"]);
+
     expect(() =>
       pushProjectWorktree({
         worktree,
         repoUrl: `file://${origin}`,
-        runId: "run-trunk-diverge",
-        message: "local diverging commit",
+        runId: "run-trunk-conflict",
+        message: "local conflicting commit",
         defaultBranch: "master",
         deliveryMode: "trunk",
       }),
-    ).toThrow(/git push failed/);
+    ).toThrow(/trunk rebase conflict/);
+    // Worktree must be left clean (rebase aborted)
+    const porcelain = Bun.spawnSync(["git", "-C", worktree, "status", "--porcelain"], {
+      stdout: "pipe",
+    })
+      .stdout.toString()
+      .trim();
+    expect(porcelain).toBe("");
   });
 });
