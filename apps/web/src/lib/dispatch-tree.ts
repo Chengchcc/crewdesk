@@ -4,15 +4,26 @@
  *  file holds the derivation only; rendering lives in the component, so the
  *  grouping is testable without a query client. */
 
+export interface DispatchRunUsage {
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
+  readonly costUsd?: number;
+  readonly llmDurationMs?: number;
+}
+
 export interface DispatchRunRow {
   readonly runId: string;
   readonly agentId: string;
   readonly status: string;
   readonly createdAt: number;
+  readonly terminalAt?: number | null;
   readonly parentRunId: string | null;
   readonly verdict?: "pass" | "fail" | "unknown" | null;
   /** The tracked work this run advances, when it has one. */
   readonly goal?: string | null;
+  readonly usage?: DispatchRunUsage | null;
 }
 
 export interface DispatchNode {
@@ -20,8 +31,10 @@ export interface DispatchNode {
   readonly agentId: string;
   readonly status: string;
   readonly createdAt: number;
+  readonly terminalAt?: number | null;
   readonly verdict?: "pass" | "fail" | "unknown" | null;
   readonly goal?: string | null;
+  readonly usage?: DispatchRunUsage | null;
   readonly children: readonly DispatchNode[];
 }
 
@@ -48,8 +61,10 @@ export function buildDispatchTree(
       agentId: r.agentId,
       status: r.status,
       createdAt: r.createdAt,
+      terminalAt: r.terminalAt ?? null,
       verdict: r.verdict ?? null,
       goal: r.goal ?? null,
+      usage: r.usage ?? null,
       children: buildDispatchTree(runs, r.runId, depth + 1, new Set([...seen, r.runId])),
     }));
 }

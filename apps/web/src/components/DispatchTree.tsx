@@ -11,6 +11,59 @@ import { agentRunsQuery } from "@/features/ops/queries";
 import { buildDispatchTree, type DispatchNode } from "@/lib/dispatch-tree";
 import { t } from "@/lib/i18n";
 import { badgeVariantFor, executionStatus } from "@/lib/status";
+import {
+  cacheHitRatePct,
+  cacheHitToneClass,
+  fmtTokens,
+  fmtTokPerSec,
+  totalUsageTokens,
+} from "./UsagePanel";
+
+function DispatchNodeUsage({ node }: { node: DispatchNode }) {
+  const u = node.usage;
+  if (!u) return null;
+  const totals = {
+    runs: 1,
+    inputTokens: u.inputTokens ?? 0,
+    outputTokens: u.outputTokens ?? 0,
+    cacheReadTokens: u.cacheReadTokens ?? 0,
+    cacheWriteTokens: u.cacheWriteTokens ?? 0,
+    costUsd: u.costUsd ?? 0,
+  };
+  const total = totalUsageTokens(totals);
+  if (total <= 0) return null;
+  const hitPct = cacheHitRatePct(totals);
+  const durationMs =
+    u.llmDurationMs && u.llmDurationMs > 0
+      ? u.llmDurationMs
+      : node.terminalAt && node.terminalAt > node.createdAt
+        ? node.terminalAt - node.createdAt
+        : 0;
+  const speed =
+    durationMs > 0 && totals.outputTokens > 0
+      ? fmtTokPerSec(totals.outputTokens / (durationMs / 1000))
+      : null;
+
+  return (
+    <span className="inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-(--mute)">
+      <span className="text-(--ink)">{fmtTokens(total)} tok</span>
+      {hitPct !== null && (
+        <>
+          <span className="text-(--faint)">·</span>
+          <span className={cacheHitToneClass(hitPct)}>
+            {t("Cache")} {hitPct.toFixed(0)}%
+          </span>
+        </>
+      )}
+      {speed && (
+        <>
+          <span className="text-(--faint)">·</span>
+          <span className="text-(--ink)">{speed}</span>
+        </>
+      )}
+    </span>
+  );
+}
 
 /** The execution side of one dispatched request, folded under the message that
  *  caused it (ADR 0060 D3).
@@ -106,6 +159,7 @@ function DispatchBlock({
                   <span className="text-(--ok)">{t("checks passed")}</span>
                 ) : null}
                 <span className="ml-auto flex items-center gap-2">
+                  <DispatchNodeUsage node={n} />
                   <span className="text-(--faint)">
                     {new Date(n.createdAt).toLocaleTimeString()}
                   </span>

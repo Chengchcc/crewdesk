@@ -75,6 +75,7 @@ export async function streamModelTurn(
   );
 
   await emit({ type: "message_start" });
+  const modelStartMs = Date.now();
   const stream = retryStream(
     (signal) => opts.modelStream(messages, signal, [...toolMapRef.current.values()]),
     {
@@ -148,7 +149,11 @@ export async function streamModelTurn(
     // Attach this call's accumulated API usage so live surfaces (TUI status
     // bar) can tick up context/token counters on every step instead of staying
     // frozen until the entire multi-step Run finishes.
-    await emit({ type: "message_end", ...(turnUsage ? { usage: turnUsage } : {}) });
+    await emit({
+      type: "message_end",
+      ...(turnUsage ? { usage: turnUsage } : {}),
+      durationMs: Math.max(0, Date.now() - modelStartMs),
+    });
   }
   state.runUsage = runUsage;
   debugLog(

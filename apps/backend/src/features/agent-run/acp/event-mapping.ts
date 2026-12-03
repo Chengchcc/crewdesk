@@ -319,6 +319,35 @@ export function mapOmaUpdate<K extends string>(envelope: unknown, kind: K): Back
   if (event.type === "heartbeat") {
     return [{ type: "status", status: "heartbeat" }];
   }
+  if (event.type === "message_end") {
+    const rawUsage =
+      typeof data.usage === "object" && data.usage !== null
+        ? (data.usage as Record<string, unknown>)
+        : undefined;
+    if (!rawUsage) return [];
+    const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+    const inputTokens = num(rawUsage.inputTokens) ? rawUsage.inputTokens : 0;
+    const outputTokens = num(rawUsage.outputTokens) ? rawUsage.outputTokens : 0;
+    const cacheReadTokens = num(rawUsage.cacheReadTokens) ? rawUsage.cacheReadTokens : 0;
+    const cacheWriteTokens = num(rawUsage.cacheWriteTokens) ? rawUsage.cacheWriteTokens : 0;
+    if (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens <= 0) return [];
+    const llmDurationMs =
+      typeof data.durationMs === "number" && Number.isFinite(data.durationMs) && data.durationMs > 0
+        ? data.durationMs
+        : undefined;
+    return [
+      {
+        type: "usage_delta",
+        usage: {
+          inputTokens,
+          outputTokens,
+          cacheReadTokens,
+          cacheWriteTokens,
+          ...(llmDurationMs !== undefined ? { llmDurationMs } : {}),
+        },
+      },
+    ];
+  }
   if (event.type === "delegation_batch_started") {
     return [
       {

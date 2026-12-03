@@ -1,6 +1,14 @@
 import { TELEMETRY_EVENT_TYPES } from "./execution-input.js";
 import type { BackendEvent, BackendRunSegment } from "./protocol/index.js";
 
+export interface LiveUsageAccumulator {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  llmDurationMs: number;
+}
+
 export interface LiveEventBus {
   /** One live event on its way out: the durable telemetry sink (best effort), the observation
    *  hooks, and then whatever a surface does with it. */
@@ -19,6 +27,8 @@ export interface LiveEventBus {
   /** True while a tool call has started and not finished: the child is
    *  working, not mute, so the silence watchdog must stand down. */
   hasOpenToolCall(runId: string): boolean;
+  /** Accumulated per-turn usage seen so far for an active run (undefined if none yet). */
+  liveUsageOf(runId: string): Readonly<LiveUsageAccumulator> | undefined;
 }
 
 export function createLiveEventBus(deps: {
@@ -43,6 +53,7 @@ export function createLiveEventBus(deps: {
 }): LiveEventBus {
   const lastEventByRun = new Map<string, number>();
   const openCallsByRun = new Map<string, number>();
+  const usageByRun = new Map<string, LiveUsageAccumulator>();
   // ADR 0085 D2: per-turn TTFT tracker (works uniformly across all ACP harnesses).
   const turnClockByRun = new Map<string, { turn: number; startedAt: number; recorded: boolean }>();
 
@@ -142,6 +153,20 @@ export function createLiveEventBus(deps: {
         kind: event.type === "approval_requested" ? "approval" : "ask",
         callId: event.payload.callId,
       });
+    } else if (event.type === "usage_delta") {
+      const acc = usageByRun.get(runId) ?? {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        llmDurationMs: 0,
+      };
+      acc.inputTokens += event.usage.inputTokens ?? 0;
+      acc.outputTokens += event.usage.outputTokens ?? 0;
+      acc.cacheReadTokens += event.usage.cacheReadTokens ?? 0;
+      acc.cacheWriteTokens += event.usage.cacheWriteTokens ?? 0;
+      acc.llmDurationMs += event.usage.llmDurationMs ?? 0;
+      usageByRun.set(runId, acc);
     }
     // Durable telemetry: persist the normalized event log (tool calls,
     // status, workflow steps). Transient text/thinking deltas are skipped, and
@@ -192,6 +217,7 @@ export function createLiveEventBus(deps: {
     lastEventByRun.delete(runId);
     openCallsByRun.delete(runId);
     turnClockByRun.delete(runId);
+    usageByRun.delete(runId);
   }
 
   /** Drain the segment's live events through `broadcast`. A closing event stream is not a run
@@ -215,5 +241,6 @@ export function createLiveEventBus(deps: {
     forwardEvents,
     lastEventAt: (runId: string) => lastEventByRun.get(runId),
     hasOpenToolCall: (runId: string) => (openCallsByRun.get(runId) ?? 0) > 0,
+    liveUsageOf: (runId: string) => usageByRun.get(runId),
   };
 }

@@ -490,5 +490,31 @@ export function createExecutionService(ctx: ExecutionServiceCtx): AgentRunExecut
       // inside the bus itself.
       void liveEvents.broadcast(runId, event);
     },
+
+    getLiveUsage() {
+      const out = [];
+      for (const [runId, entry] of liveRuns) {
+        const meta = entry.run;
+        if (!meta) continue;
+        const u = liveEvents.liveUsageOf(runId);
+        if (!u) continue;
+        if (u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens <= 0) {
+          continue;
+        }
+        out.push({
+          runId: meta.runId,
+          conversationId: meta.conversationId,
+          agentId: meta.agentId,
+          modelRef: meta.modelRef,
+          createdAt: meta.createdAt,
+          inputTokens: u.inputTokens,
+          outputTokens: u.outputTokens,
+          cacheReadTokens: u.cacheReadTokens,
+          cacheWriteTokens: u.cacheWriteTokens,
+          llmDurationMs: u.llmDurationMs,
+        });
+      }
+      return out;
+    },
   };
 }

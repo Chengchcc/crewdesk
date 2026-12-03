@@ -25,7 +25,7 @@ export type OmaLoopEvent =
   | { type: "message_start" }
   | { type: "message_update"; text: string }
   | { type: "thinking_update"; text: string }
-  | { type: "message_end"; usage?: TurnUsage }
+  | { type: "message_end"; usage?: TurnUsage; durationMs?: number }
   | {
       type: "tool_execution_start";
       toolName: string;

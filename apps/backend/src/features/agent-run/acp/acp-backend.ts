@@ -818,6 +818,14 @@ function createActiveRun(runId: string): ActiveRun {
   const queue: BackendEvent<"acp">[] = [];
   const waiters: Array<() => void> = [];
   let eventsClosed = false;
+  const streamedUsage = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    llmDurationMs: 0,
+    hasTokens: false,
+  };
 
   const outcome = new Promise<BackendRunOutcome>((resolve) => {
     settleOutcome = resolve;
@@ -838,12 +846,53 @@ function createActiveRun(runId: string): ActiveRun {
       // promise nor a live fail-closed timer behind.
       for (const held of this.held.values()) held.cancel();
       this.held.clear();
-      settleOutcome?.(o);
+      let enriched = o;
+      if (streamedUsage.hasTokens) {
+        if (o.usage) {
+          if (o.usage.llmDurationMs === undefined && streamedUsage.llmDurationMs > 0) {
+            enriched = {
+              ...o,
+              usage: { ...o.usage, llmDurationMs: streamedUsage.llmDurationMs },
+            };
+          }
+        } else {
+          enriched = {
+            ...o,
+            usage: {
+              inputTokens: streamedUsage.inputTokens,
+              outputTokens: streamedUsage.outputTokens,
+              cacheReadTokens: streamedUsage.cacheReadTokens,
+              cacheWriteTokens: streamedUsage.cacheWriteTokens,
+              ...(streamedUsage.llmDurationMs > 0
+                ? { llmDurationMs: streamedUsage.llmDurationMs }
+                : {}),
+            },
+          };
+        }
+      }
+      settleOutcome?.(enriched);
       for (const w of waiters.splice(0)) w();
     },
     outcome,
     pushEvent(event) {
       if (eventsClosed) return;
+      if (event.type === "usage_delta") {
+        const u = event.usage;
+        streamedUsage.inputTokens += u.inputTokens ?? 0;
+        streamedUsage.outputTokens += u.outputTokens ?? 0;
+        streamedUsage.cacheReadTokens += u.cacheReadTokens ?? 0;
+        streamedUsage.cacheWriteTokens += u.cacheWriteTokens ?? 0;
+        streamedUsage.llmDurationMs += u.llmDurationMs ?? 0;
+        if (
+          streamedUsage.inputTokens +
+            streamedUsage.outputTokens +
+            streamedUsage.cacheReadTokens +
+            streamedUsage.cacheWriteTokens >
+          0
+        ) {
+          streamedUsage.hasTokens = true;
+        }
+      }
       queue.push(event);
       for (const w of waiters.splice(0)) w();
     },

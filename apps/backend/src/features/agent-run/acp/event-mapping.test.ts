@@ -397,6 +397,42 @@ describe("ADR 0063 the oma-private rail", () => {
     expect(mapped[0]).toMatchObject({ type: "backend.acp.job_state" });
   });
 
+  test("message_end with usage maps to usage_delta with llmDurationMs", () => {
+    const mapped = mapOmaUpdate(
+      {
+        id: 200,
+        type: "message_end",
+        data: {
+          type: "message_end",
+          usage: {
+            inputTokens: 1200,
+            outputTokens: 300,
+            cacheReadTokens: 8000,
+            cacheWriteTokens: 0,
+          },
+          durationMs: 2500,
+        },
+      },
+      "acp",
+    );
+    expect(mapped).toEqual([
+      {
+        type: "usage_delta",
+        usage: {
+          inputTokens: 1200,
+          outputTokens: 300,
+          cacheReadTokens: 8000,
+          cacheWriteTokens: 0,
+          llmDurationMs: 2500,
+        },
+      },
+    ]);
+    // message_end without usage stays dropped
+    expect(
+      mapOmaUpdate({ id: 201, type: "message_end", data: { type: "message_end" } }, "acp"),
+    ).toEqual([]);
+  });
+
   test("anything else on that rail stays dropped, malformed included", () => {
     expect(mapOmaUpdate({ id: 1, type: "delegation_start", data: {} }, "acp")).toEqual([]);
     expect(mapOmaUpdate({ id: 2, type: "job_state", data: { type: "job_state" } }, "acp")).toEqual(

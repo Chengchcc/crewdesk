@@ -41,11 +41,14 @@ export function useSurfaces() {
   return useQuery(surfacesQuery());
 }
 
-export function useUsageSummary(scope: { conversationId?: string; agentId?: string }) {
+export function useUsageSummary(
+  scope: { conversationId?: string; agentId?: string },
+  opts?: { refetchInterval?: number },
+) {
   return useQuery({
     queryKey: opsKeys.usageSummary(scope),
     queryFn: () => api.getUsageSummary(scope),
-    refetchInterval: 15_000,
+    refetchInterval: opts?.refetchInterval ?? 15_000,
   });
 }
 

@@ -5,6 +5,7 @@ import { api, setupTestApp, type TestApp } from "../../testing/app-harness.js";
 import { createAgentContextService, sqliteAgentContextAdapter } from "../agent-context/index.js";
 import { sqliteConversationAdapter } from "../conversation/adapter-sqlite.js";
 import { sqliteAgentRunAdapter } from "./adapter-sqlite.js";
+import { agentRunRoutes } from "./http.js";
 import type { BackendRunOutcome } from "./protocol/index.js";
 import { createAgentRunService } from "./service.js";
 
@@ -293,6 +294,52 @@ describe("agent-run routes over seeded runs", () => {
     expect(bodySpeed.conversation!.durationMs).toBe(200);
     expect(bodySpeed.conversation!.outputTokensPerSec).toBeCloseTo(50, 1);
     expect(bodySpeed.latestRunTokPerSec).toBeCloseTo(50, 1);
+
+    // Historical run with a resolved pending_action subtracts approval wait time
+    // instead of wiping tok/s to null: 200ms wall - 100ms approval = 100ms active -> 100 tok/s.
+    const paRow = db
+      .query("SELECT created_at FROM agent_run WHERE run_id = ?")
+      .get(runPass.runId) as { created_at: number };
+    db.query(
+      `INSERT INTO pending_action (action_id, run_id, kind, payload, status, created_at, resolved_at)
+       VALUES (?, ?, 'approval', '{}', 'resolved', ?, ?)`,
+    ).run(`${runPass.runId}:hist-pa`, runPass.runId, paRow.created_at + 20, paRow.created_at + 120);
+    const resAfterPa = await api(
+      harness,
+      "GET",
+      `/api/usage/summary?conversationId=${runPass.conversationId}`,
+    );
+    const bodyAfterPa = (await resAfterPa.json()) as typeof bodySpeed;
+    expect(bodyAfterPa.conversation!.durationMs).toBe(100);
+    expect(bodyAfterPa.conversation!.outputTokensPerSec).toBeCloseTo(100, 1);
+    expect(bodyAfterPa.latestRunTokPerSec).toBeCloseTo(100, 1);
+
+    // Explicit llmDurationMs takes precedence over wall-clock + pending_action math.
+    const updatedOutcome = {
+      status: "completed",
+      usage: {
+        inputTokens: 100,
+        outputTokens: 10,
+        cacheReadTokens: 0,
+        costUsd: 0.5,
+        llmDurationMs: 50,
+      },
+    };
+    db.query("UPDATE agent_run SET terminal_result = ? WHERE run_id = ?").run(
+      JSON.stringify(updatedOutcome),
+      runPass.runId,
+    );
+    const resLlmDur = await api(
+      harness,
+      "GET",
+      `/api/usage/summary?conversationId=${runPass.conversationId}`,
+    );
+    const bodyLlmDur = (await resLlmDur.json()) as typeof bodySpeed;
+    expect(bodyLlmDur.conversation!.durationMs).toBe(50);
+    expect(bodyLlmDur.conversation!.outputTokensPerSec).toBeCloseTo(200, 1);
+    expect(bodyLlmDur.latestRunTokPerSec).toBeCloseTo(200, 1);
+    // Clean up temporary pending_action fixture row.
+    db.query("DELETE FROM pending_action WHERE action_id = ?").run(`${runPass.runId}:hist-pa`);
   });
 
   test("ADR 0061 attention: the three debts, and seen only advances read marks", async () => {
@@ -369,6 +416,55 @@ describe("agent-run routes over seeded runs", () => {
     );
     const stale = (await (await api(harness, "GET", path)).json()) as { body: string | null };
     expect(stale.body).toBeNull();
+  });
+
+  test("unified /api/attention exposes pendingProposals (with conversation agentId) and recentProposalDecisions", async () => {
+    const seeded = await seedRun("completed", false);
+    const p1 = harness.proposalSvc.propose(
+      "agent_config",
+      "writer",
+      { name: "Writer" },
+      { conversationId: seeded.conversationId },
+    );
+    const p2 = harness.proposalSvc.propose(
+      "project_update",
+      "proj-1",
+      { name: "Novel" },
+      { conversationId: seeded.conversationId },
+    );
+    harness.proposalSvc.resolve(p2.id, "adopted", { name: "Novel" }, "updated project Novel");
+
+    type AttentionProposals = {
+      pendingProposals: Array<{
+        id: string;
+        kind: string;
+        targetId: string;
+        status: string;
+        conversationId: string | null;
+        agentId: string | null;
+      }>;
+      recentProposalDecisions: Array<{
+        id: string;
+        status: string;
+        resolutionSummary: string | null;
+      }>;
+    };
+    const body = (await (await api(harness, "GET", "/api/attention")).json()) as AttentionProposals;
+    const pending = body.pendingProposals.find((p) => p.id === p1.id);
+    expect(pending).toMatchObject({
+      id: p1.id,
+      kind: "agent_config",
+      targetId: "writer",
+      status: "pending",
+      conversationId: seeded.conversationId,
+      agentId: seeded.agentId,
+    });
+    const resolved = body.recentProposalDecisions.find((p) => p.id === p2.id);
+    expect(resolved).toMatchObject({
+      id: p2.id,
+      status: "adopted",
+      resolutionSummary: "updated project Novel",
+    });
   });
 
   test("ADR 0066: runs can be listed by the run that dispatched them", async () => {
@@ -454,5 +550,72 @@ describe("agent-run routes over seeded runs", () => {
 
     const after = await runPort.getRun(stuck.runId);
     expect(after?.status).toBe("completed");
+  });
+
+  test("usage summary merges in-flight live usage without double-counting once committed", async () => {
+    const runningChild = await seedRun("completed", false, true);
+    const liveEntry = {
+      runId: runningChild.runId,
+      conversationId: runningChild.conversationId,
+      agentId: runningChild.agentId,
+      modelRef: { backendKind: "oma", modelId: "fake/echo" },
+      createdAt: Date.now(),
+      inputTokens: 500,
+      outputTokens: 200,
+      cacheReadTokens: 4500,
+      cacheWriteTokens: 0,
+      llmDurationMs: 2000,
+    };
+    const router = agentRunRoutes({
+      db,
+      agentRunService: backend,
+      agentRunExecution: {
+        getLiveUsage: () => [liveEntry],
+      } as never,
+      modelCosts: Promise.resolve(
+        new Map([["fake/echo", { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 0 }]]),
+      ),
+    });
+
+    // While runningChild has no terminal_result, live usage shows immediately.
+    const liveRes = await router.handle(
+      new Request(`http://test/api/usage/summary?conversationId=${runningChild.conversationId}`),
+    );
+    expect(liveRes.status).toBe(200);
+    const liveBody = (await liveRes.json()) as {
+      conversation: {
+        runs: number;
+        inputTokens: number;
+        outputTokens: number;
+        cacheReadTokens: number;
+        outputTokensPerSec: number | null;
+      } | null;
+      latestRunTokPerSec: number | null;
+    };
+    expect(liveBody.conversation!.runs).toBe(1);
+    expect(liveBody.conversation!.inputTokens).toBe(500);
+    expect(liveBody.conversation!.outputTokens).toBe(200);
+    expect(liveBody.conversation!.cacheReadTokens).toBe(4500);
+    expect(liveBody.conversation!.outputTokensPerSec).toBeCloseTo(100, 1);
+    expect(liveBody.latestRunTokPerSec).toBeCloseTo(100, 1);
+
+    // Once committed to terminal_result (even before liveRuns clears), no double-count occurs.
+    await runPort.finalizeRun(runningChild.runId, {
+      status: "completed",
+      usage: {
+        inputTokens: 500,
+        outputTokens: 200,
+        cacheReadTokens: 4500,
+        cacheWriteTokens: 0,
+        llmDurationMs: 2000,
+      },
+    });
+    const settledRes = await router.handle(
+      new Request(`http://test/api/usage/summary?conversationId=${runningChild.conversationId}`),
+    );
+    const settledBody = (await settledRes.json()) as typeof liveBody;
+    expect(settledBody.conversation!.runs).toBe(1);
+    expect(settledBody.conversation!.inputTokens).toBe(500);
+    expect(settledBody.conversation!.cacheReadTokens).toBe(4500);
   });
 });

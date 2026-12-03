@@ -245,7 +245,10 @@ export function ConversationCanvas({
   const proposalsQuery = useQuery(pendingProposalsQuery());
   const surfacesRes = useQuery(surfacesQuery());
   const queryClient = useQueryClient();
-  const { data: usageSummary } = useUsageSummary({ conversationId });
+  const { data: usageSummary } = useUsageSummary(
+    { conversationId },
+    { refetchInterval: busy ? 5_000 : 15_000 },
+  );
   const prevBusyRef = useRef(busy);
   useEffect(() => {
     if (prevBusyRef.current && !busy) {
@@ -1005,7 +1008,7 @@ export function ConversationCanvas({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {headerTotalTokens > 0 && (
+          {(headerTotalTokens > 0 || busy) && (
             <Button
               variant="outline"
               size="xs"
@@ -1017,37 +1020,45 @@ export function ConversationCanvas({
                   setAsideVisible(true);
                 }
               }}
-              title={headerUsageTitle}
+              title={headerUsageTitle || t("Token & Cache Usage")}
               aria-label={t("Token & Cache Usage")}
               className="mr-1 hidden gap-1.5 font-mono text-[11px] tabular-nums sm:inline-flex"
             >
-              <Gauge className="size-3 shrink-0 text-(--mute)" />
-              <span className="text-(--ink)">{fmtTokens(headerTotalTokens)}</span>
-              {headerCacheHitPct !== null && (
+              <Gauge
+                className={`size-3 shrink-0 ${busy ? "animate-pulse text-(--primary)" : "text-(--mute)"}`}
+              />
+              {headerTotalTokens > 0 ? (
                 <>
-                  <span className="text-(--faint)">·</span>
-                  <span className={cacheHitToneClass(headerCacheHitPct)}>
-                    {t("Cache")} {headerCacheHitPct.toFixed(1)}%
-                  </span>
+                  <span className="text-(--ink)">{fmtTokens(headerTotalTokens)}</span>
+                  {headerCacheHitPct !== null && (
+                    <>
+                      <span className="text-(--faint)">·</span>
+                      <span className={cacheHitToneClass(headerCacheHitPct)}>
+                        {t("Cache")} {headerCacheHitPct.toFixed(1)}%
+                      </span>
+                    </>
+                  )}
+                  {headerSpeedLabel && (
+                    <>
+                      <span className="text-(--faint)">·</span>
+                      <span className="text-(--ink)">{headerSpeedLabel}</span>
+                    </>
+                  )}
+                  {teamUsage && totalUsageTokens(teamUsage) > headerTotalTokens && (
+                    <>
+                      <span className="hidden text-(--faint) xl:inline">|</span>
+                      <span className="hidden text-(--mute) xl:inline">
+                        {t("Team total")} {fmtTokens(totalUsageTokens(teamUsage))}
+                        {(() => {
+                          const teamHit = cacheHitRatePct(teamUsage);
+                          return teamHit !== null ? ` (${teamHit.toFixed(0)}%)` : "";
+                        })()}
+                      </span>
+                    </>
+                  )}
                 </>
-              )}
-              {headerSpeedLabel && (
-                <>
-                  <span className="text-(--faint)">·</span>
-                  <span className="text-(--ink)">{headerSpeedLabel}</span>
-                </>
-              )}
-              {teamUsage && totalUsageTokens(teamUsage) > headerTotalTokens && (
-                <>
-                  <span className="hidden text-(--faint) xl:inline">|</span>
-                  <span className="hidden text-(--mute) xl:inline">
-                    {t("Team total")} {fmtTokens(totalUsageTokens(teamUsage))}
-                    {(() => {
-                      const teamHit = cacheHitRatePct(teamUsage);
-                      return teamHit !== null ? ` (${teamHit.toFixed(0)}%)` : "";
-                    })()}
-                  </span>
-                </>
+              ) : (
+                <span className="text-(--mute)">… tok</span>
               )}
             </Button>
           )}

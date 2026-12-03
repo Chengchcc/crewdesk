@@ -5,6 +5,9 @@ export interface Usage {
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
   readonly costUsd?: number;
+  /** Pure LLM streaming duration (ms) summed across model calls in this run,
+   *  excluding tool execution and human approval wait time. */
+  readonly llmDurationMs?: number;
 }
 
 /** A pending approval request, exactly the object persisted as
@@ -91,6 +94,10 @@ export type CoreBackendEvent =
   | { readonly type: "approval_requested"; readonly payload: ApprovalRequestedPayload }
   | { readonly type: "ask_requested"; readonly payload: AskRequestedPayload }
   | { readonly type: "status"; readonly status: string; readonly error?: string }
+  /** Incremental per-LLM-call token usage and pure model latency, emitted as
+   *  each model turn finishes so live sessions (especially single-run worker
+   *  sub-sessions) report real-time token, cache hit, and tok/s telemetry. */
+  | { readonly type: "usage_delta"; readonly usage: Usage }
   | {
       readonly type: "delegation_batch_started";
       readonly batchId: string;

@@ -262,7 +262,7 @@ export function createExecutionDispatcher(ctx: ExecutionDispatchCtx): {
       ),
     );
     resumeInbox.delete(runId);
-    liveRuns.set(runId, { segment });
+    liveRuns.set(runId, { segment, run });
     debugLog("agent-run", `backend_accepted runId=${runId}`);
 
     await runPort.markInputAccepted(input.inputId);

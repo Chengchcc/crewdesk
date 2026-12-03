@@ -192,8 +192,26 @@ export interface AgentRunExecutionDeps {
   }) => void;
 }
 
+export interface LiveRunUsage {
+  readonly runId: string;
+  readonly conversationId: string;
+  readonly agentId: string;
+  readonly modelRef: {
+    readonly backendKind: string;
+    readonly modelId: string;
+    readonly harnessModel?: string;
+  };
+  readonly createdAt: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly llmDurationMs: number;
+}
+
 export interface LiveRun {
   readonly segment: BackendRunSegment;
+  readonly run?: Pick<AgentRun, "runId" | "conversationId" | "agentId" | "modelRef" | "createdAt">;
 }
 
 export interface AgentRunDrainStatus {
@@ -259,4 +277,6 @@ export interface AgentRunExecutionService {
   /** Push a run-scoped event onto the live bus: the observer hooks see it, and whatever is
    *  keeping a durable log keeps it. */
   broadcastRunEvent(runId: string, event: BackendEvent): void;
+  /** Accumulated in-flight usage for currently active runs not yet committed to terminal_result. */
+  getLiveUsage?(): readonly LiveRunUsage[];
 }

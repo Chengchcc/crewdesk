@@ -131,9 +131,71 @@ export function agentRunRoutes(input: {
     outputTokensPerSec: number | null;
   };
 
-  /** Token sums per model_ref, priced via the catalog. Falls back to the
+  /** Active execution duration (ms) for tok/s calculation:
+   *  1) Prefer pure LLM streaming duration (`$.usage.llmDurationMs`) when recorded.
+   *  2) For historical runs without `llmDurationMs`, use wall-clock minus resolved
+   *     pending_action wait time so human approval pauses never distort or erase tok/s. */
+  const ACTIVE_DURATION_SQL = `CASE
+    WHEN CAST(json_extract(ar.terminal_result, '$.usage.llmDurationMs') AS REAL) > 0
+      THEN CAST(json_extract(ar.terminal_result, '$.usage.llmDurationMs') AS REAL)
+    WHEN ar.terminal_at > ar.created_at
+     AND NOT EXISTS (
+       SELECT 1 FROM pending_action pa
+        WHERE pa.run_id = ar.run_id AND pa.resolved_at IS NULL
+     )
+      THEN MAX(
+        0,
+        (ar.terminal_at - ar.created_at) - COALESCE(
+          (SELECT SUM(MAX(0, pa.resolved_at - pa.created_at))
+             FROM pending_action pa
+            WHERE pa.run_id = ar.run_id AND pa.resolved_at IS NOT NULL),
+          0
+        )
+      )
+    ELSE 0
+  END`;
+
+  function liveUsageForRun(runId: string): NonNullable<BackendRunOutcome["usage"]> | null {
+    const entry = agentRunExecution.getLiveUsage?.().find((e) => e.runId === runId);
+    if (!entry) return null;
+    return {
+      inputTokens: entry.inputTokens,
+      outputTokens: entry.outputTokens,
+      cacheReadTokens: entry.cacheReadTokens,
+      cacheWriteTokens: entry.cacheWriteTokens,
+      ...(entry.llmDurationMs > 0 ? { llmDurationMs: entry.llmDurationMs } : {}),
+    };
+  }
+
+  /** Return live in-flight usage entries that have NOT yet been committed to
+   *  `agent_run.terminal_result` in SQLite (prevents any double-count window). */
+  function uncommittedLiveUsage() {
+    const entries = agentRunExecution.getLiveUsage?.() ?? [];
+    if (entries.length === 0) return [];
+    const placeholders = entries.map(() => "?").join(", ");
+    const committedRows = db
+      .query(
+        `SELECT run_id FROM agent_run WHERE run_id IN (${placeholders}) AND terminal_result IS NOT NULL`,
+      )
+      .all(...entries.map((e) => e.runId)) as Array<{ run_id: string }>;
+    if (committedRows.length === 0) return entries;
+    const committed = new Set(committedRows.map((r) => r.run_id));
+    return entries.filter((e) => !committed.has(e.runId));
+  }
+
+  /** Token sums per model_ref, priced via the catalog, merged with uncommitted
+   *  in-flight runs matching `livePredicate`. Falls back to the
    *  backend-reported usage.costUsd when a model has no catalog price. */
-  async function usageTotals(where: string, args: (string | number)[]): Promise<UsageTotals> {
+  async function usageTotals(
+    where: string,
+    args: (string | number)[],
+    livePredicate?: (entry: {
+      runId: string;
+      conversationId: string;
+      agentId: string;
+      createdAt: number;
+    }) => boolean,
+  ): Promise<UsageTotals> {
     const groups = db
       .query(
         `SELECT ar.model_ref, COUNT(*) AS runs,
@@ -143,14 +205,12 @@ export function agentRunRoutes(input: {
                 COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.cacheWriteTokens') AS REAL)), 0) AS cacheWriteTokens,
                 COALESCE(SUM(CAST(json_extract(ar.terminal_result, '$.usage.costUsd') AS REAL)), 0) AS reportedCostUsd,
                 COALESCE(SUM(CASE
-                  WHEN ar.terminal_at > ar.created_at
+                  WHEN (${ACTIVE_DURATION_SQL}) > 0
                    AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
-                   AND NOT EXISTS (SELECT 1 FROM pending_action pa WHERE pa.run_id = ar.run_id)
-                  THEN ar.terminal_at - ar.created_at ELSE 0 END), 0) AS durationMs,
+                  THEN (${ACTIVE_DURATION_SQL}) ELSE 0 END), 0) AS durationMs,
                 COALESCE(SUM(CASE
-                  WHEN ar.terminal_at > ar.created_at
+                  WHEN (${ACTIVE_DURATION_SQL}) > 0
                    AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
-                   AND NOT EXISTS (SELECT 1 FROM pending_action pa WHERE pa.run_id = ar.run_id)
                   THEN CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) ELSE 0 END), 0) AS speedOutputTokens
            FROM agent_run ar
           WHERE ar.terminal_result IS NOT NULL ${where}
@@ -180,6 +240,27 @@ export function agentRunRoutes(input: {
       durationMs: 0,
       outputTokensPerSec: null,
     };
+    const priceUsage = (
+      ref: { backendKind: string; modelId: string; harnessModel?: string },
+      u: {
+        inputTokens: number;
+        outputTokens: number;
+        cacheReadTokens: number;
+        cacheWriteTokens: number;
+        reportedCostUsd?: number;
+      },
+    ): number => {
+      const bareKey = resolveModelAlias(ref.harnessModel || ref.modelId);
+      const c =
+        costs.get(bareKey) ?? costs.get(`${ref.backendKind}/${resolveModelAlias(ref.modelId)}`);
+      return c
+        ? (u.inputTokens * c.input +
+            u.outputTokens * c.output +
+            u.cacheReadTokens * c.cacheRead +
+            u.cacheWriteTokens * c.cacheWrite) /
+            1e6
+        : (u.reportedCostUsd ?? 0);
+    };
     for (const g of groups) {
       t.runs += g.runs;
       t.inputTokens += g.inputTokens;
@@ -193,16 +274,22 @@ export function agentRunRoutes(input: {
         modelId: string;
         harnessModel?: string;
       };
-      const bareKey = resolveModelAlias(ref.harnessModel || ref.modelId);
-      const c =
-        costs.get(bareKey) ?? costs.get(`${ref.backendKind}/${resolveModelAlias(ref.modelId)}`);
-      t.costUsd += c
-        ? (g.inputTokens * c.input +
-            g.outputTokens * c.output +
-            g.cacheReadTokens * c.cacheRead +
-            g.cacheWriteTokens * c.cacheWrite) /
-          1e6
-        : g.reportedCostUsd;
+      t.costUsd += priceUsage(ref, g);
+    }
+    if (livePredicate) {
+      for (const live of uncommittedLiveUsage()) {
+        if (!livePredicate(live)) continue;
+        t.runs += 1;
+        t.inputTokens += live.inputTokens;
+        t.outputTokens += live.outputTokens;
+        t.cacheReadTokens += live.cacheReadTokens;
+        t.cacheWriteTokens += live.cacheWriteTokens;
+        t.costUsd += priceUsage(live.modelRef, live);
+        if (live.llmDurationMs > 0 && live.outputTokens > 0) {
+          t.durationMs += live.llmDurationMs;
+          speedOutputTokens += live.outputTokens;
+        }
+      }
     }
     if (t.durationMs > 0 && speedOutputTokens > 0) {
       t.outputTokensPerSec = Number((speedOutputTokens / (t.durationMs / 1000)).toFixed(1));
@@ -293,7 +380,7 @@ export function agentRunRoutes(input: {
                 model: JSON.parse(r.model_ref) as { backendKind: string; modelId: string },
                 createdAt: r.created_at,
                 terminalAt: r.terminal_at,
-                usage: outcome?.usage ?? null,
+                usage: outcome?.usage ?? liveUsageForRun(r.run_id),
                 error: (outcome as { error?: string } | null)?.error ?? null,
                 verdict: deriveVerdict(outcome),
                 // ADR 0047/0051: the legitimacy chain the authority ledger reads.
@@ -436,6 +523,59 @@ export function agentRunRoutes(input: {
           requirement_id: string | null;
           project_id: string | null;
         }>;
+        const parseProposalPayload = (raw: string): unknown => {
+          try {
+            return JSON.parse(raw);
+          } catch {
+            return null;
+          }
+        };
+        const pendingProposals = db
+          .query(
+            `SELECT p.id, p.kind, p.target_id, p.payload, p.status, p.conversation_id,
+                    p.created_at, p.resolved_at, p.resolution_summary,
+                    c.agent_id
+               FROM proposal p
+               LEFT JOIN conversation c ON c.conversation_id = p.conversation_id
+              WHERE p.status = 'pending'
+              ORDER BY p.created_at DESC
+              LIMIT 50`,
+          )
+          .all() as Array<{
+          id: string;
+          kind: string;
+          target_id: string;
+          payload: string;
+          status: string;
+          conversation_id: string | null;
+          created_at: number;
+          resolved_at: number | null;
+          resolution_summary: string | null;
+          agent_id: string | null;
+        }>;
+        const recentProposalDecisions = db
+          .query(
+            `SELECT p.id, p.kind, p.target_id, p.payload, p.status, p.conversation_id,
+                    p.created_at, p.resolved_at, p.resolution_summary,
+                    c.agent_id
+               FROM proposal p
+               LEFT JOIN conversation c ON c.conversation_id = p.conversation_id
+              WHERE p.status IN ('adopted', 'discarded')
+              ORDER BY COALESCE(p.resolved_at, p.created_at) DESC
+              LIMIT 50`,
+          )
+          .all() as Array<{
+          id: string;
+          kind: string;
+          target_id: string;
+          payload: string;
+          status: string;
+          conversation_id: string | null;
+          created_at: number;
+          resolved_at: number | null;
+          resolution_summary: string | null;
+          agent_id: string | null;
+        }>;
         return {
           awaitingYou: awaitingYou.map((r) => ({
             actionId: r.action_id,
@@ -487,6 +627,32 @@ export function agentRunRoutes(input: {
             conversationId: w.conversation_id,
             requirementId: w.requirement_id,
             projectId: w.project_id,
+          })),
+          // Unified proposal inbox so surfaces (Lark/Web) never poll per-conversation
+          // `/api/conversations/:id/proposals` on every streaming frame.
+          pendingProposals: pendingProposals.map((p) => ({
+            id: p.id,
+            kind: p.kind,
+            targetId: p.target_id,
+            payload: parseProposalPayload(p.payload),
+            status: p.status,
+            conversationId: p.conversation_id,
+            agentId: p.agent_id,
+            createdAt: p.created_at,
+            resolvedAt: p.resolved_at,
+            resolutionSummary: p.resolution_summary,
+          })),
+          recentProposalDecisions: recentProposalDecisions.map((p) => ({
+            id: p.id,
+            kind: p.kind,
+            targetId: p.target_id,
+            payload: parseProposalPayload(p.payload),
+            status: p.status,
+            conversationId: p.conversation_id,
+            agentId: p.agent_id,
+            createdAt: p.created_at,
+            resolvedAt: p.resolved_at,
+            resolutionSummary: p.resolution_summary,
           })),
         };
       })
@@ -613,48 +779,76 @@ export function agentRunRoutes(input: {
         async ({ query }) => {
           const startOfDay = new Date();
           startOfDay.setHours(0, 0, 0, 0);
+          const startOfDayMs = startOfDay.getTime();
           let conversationWithChildren: UsageTotals | null = null;
           let latestRunTokPerSec: number | null = null;
           if (query.conversationId) {
+            const convId = query.conversationId;
             const childRows = db
               .query("SELECT conversation_id FROM conversation WHERE parent_conversation_id = ?")
-              .all(query.conversationId) as Array<{ conversation_id: string }>;
+              .all(convId) as Array<{ conversation_id: string }>;
             if (childRows.length > 0) {
-              const ids = [query.conversationId, ...childRows.map((r) => r.conversation_id)];
+              const ids = [convId, ...childRows.map((r) => r.conversation_id)];
+              const idSet = new Set(ids);
               const placeholders = ids.map(() => "?").join(", ");
               conversationWithChildren = await usageTotals(
                 `AND ar.conversation_id IN (${placeholders})`,
                 ids,
+                (live) => idSet.has(live.conversationId),
               );
             }
-            const latestRow = db
-              .query(
-                `SELECT (ar.terminal_at - ar.created_at) AS durationMs,
-                        CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) AS outputTokens
-                   FROM agent_run ar
-                  WHERE ar.conversation_id = ?
-                    AND ar.terminal_result IS NOT NULL
-                    AND ar.terminal_at > ar.created_at
-                    AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
-                    AND NOT EXISTS (SELECT 1 FROM pending_action pa WHERE pa.run_id = ar.run_id)
-                  ORDER BY ar.created_at DESC
-                  LIMIT 1`,
+            const activeConvLive = uncommittedLiveUsage()
+              .filter(
+                (e) => e.conversationId === convId && e.outputTokens > 0 && e.llmDurationMs > 0,
               )
-              .get(query.conversationId) as { durationMs: number; outputTokens: number } | null;
-            if (latestRow && latestRow.durationMs > 0 && latestRow.outputTokens > 0) {
+              .sort((a, b) => b.createdAt - a.createdAt)[0];
+            if (activeConvLive) {
               latestRunTokPerSec = Number(
-                (latestRow.outputTokens / (latestRow.durationMs / 1000)).toFixed(1),
+                (activeConvLive.outputTokens / (activeConvLive.llmDurationMs / 1000)).toFixed(1),
               );
+            } else {
+              const latestRow = db
+                .query(
+                  `SELECT (${ACTIVE_DURATION_SQL}) AS durationMs,
+                          CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) AS outputTokens
+                     FROM agent_run ar
+                    WHERE ar.conversation_id = ?
+                      AND ar.terminal_result IS NOT NULL
+                      AND (${ACTIVE_DURATION_SQL}) > 0
+                      AND CAST(json_extract(ar.terminal_result, '$.usage.outputTokens') AS REAL) > 0
+                    ORDER BY ar.created_at DESC
+                    LIMIT 1`,
+                )
+                .get(convId) as { durationMs: number; outputTokens: number } | null;
+              if (latestRow && latestRow.durationMs > 0 && latestRow.outputTokens > 0) {
+                latestRunTokPerSec = Number(
+                  (latestRow.outputTokens / (latestRow.durationMs / 1000)).toFixed(1),
+                );
+              }
             }
           }
           return {
             conversation: query.conversationId
-              ? await usageTotals("AND ar.conversation_id = ?", [query.conversationId])
+              ? await usageTotals(
+                  "AND ar.conversation_id = ?",
+                  [query.conversationId],
+                  (live) => live.conversationId === query.conversationId,
+                )
               : null,
             conversationWithChildren,
             latestRunTokPerSec,
-            agent: query.agentId ? await usageTotals("AND ar.agent_id = ?", [query.agentId]) : null,
-            today: await usageTotals("AND ar.created_at >= ?", [startOfDay.getTime()]),
+            agent: query.agentId
+              ? await usageTotals(
+                  "AND ar.agent_id = ?",
+                  [query.agentId],
+                  (live) => live.agentId === query.agentId,
+                )
+              : null,
+            today: await usageTotals(
+              "AND ar.created_at >= ?",
+              [startOfDayMs],
+              (live) => live.createdAt >= startOfDayMs,
+            ),
             // The brake, in the open: capUsd null means no cap is configured.
             budget: input.budgetGate ? await input.budgetGate.dailyStatus() : null,
           };
@@ -698,7 +892,7 @@ export function agentRunRoutes(input: {
             createdAt: run.createdAt,
             terminalAt: run.terminalAt,
             terminalResult: run.terminalResult,
-            usage: run.terminalResult?.usage ?? null,
+            usage: run.terminalResult?.usage ?? liveUsageForRun(run.runId),
             pendingActions: await agentRunService.listPendingActions(runId).catch(() => []),
           },
           inputs: inputs.map((i) => ({
