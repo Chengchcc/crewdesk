@@ -1623,6 +1623,89 @@ const cardActionDeps: CardActionDeps = {
       return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
     }
   },
+  handoffWorkflowHuman: async (executionId, nodeId, opts) => {
+    try {
+      const res = await fetch(
+        `${args.backendUrl}/api/workflow-executions/${encodeURIComponent(executionId)}/human-task/handoff`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-auth-token": args.backendAuthToken ?? "",
+          },
+          body: JSON.stringify({ nodeId }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if (!res.ok) return { error: { status: res.status } };
+      if (opts?.messageId) {
+        const cached = workflowNoticeCache.get(opts.messageId);
+        if (cached) {
+          const nextSeq = cached.sequence + 1;
+          await cardClient
+            .updateCard(
+              cached.cardKitId,
+              renderWorkflowNoticeCard({
+                ...cached.input,
+                resolvedLabel: "已交回 Agent 接管（当前会话继续推进）",
+                resolvedHeader: { prefix: "🤝 已交回 Agent 接管", template: "indigo" },
+              }),
+              nextSeq,
+            )
+            .catch(() => null);
+          cached.sequence = nextSeq;
+          workflowNoticeCache.delete(opts.messageId);
+        }
+      }
+      return {};
+    } catch (err) {
+      return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
+    }
+  },
+  replayWorkflowNode: async (executionId, fromNodeId, opts) => {
+    try {
+      const res = await fetch(
+        `${args.backendUrl}/api/workflow-executions/${encodeURIComponent(executionId)}/replay`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-auth-token": args.backendAuthToken ?? "",
+          },
+          body: JSON.stringify({ fromNodeId }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if (!res.ok) return { error: { status: res.status } };
+      const parsedResp = z
+        .object({ executionId: z.string().optional() })
+        .safeParse(await res.json().catch(() => null));
+      const newExecutionId = parsedResp.success ? parsedResp.data.executionId : undefined;
+      if (opts?.messageId) {
+        const cached = workflowNoticeCache.get(opts.messageId);
+        if (cached) {
+          const nextSeq = cached.sequence + 1;
+          const shortNew = newExecutionId ? `（新执行 ${newExecutionId.slice(0, 12)}）` : "";
+          await cardClient
+            .updateCard(
+              cached.cardKitId,
+              renderWorkflowNoticeCard({
+                ...cached.input,
+                resolvedLabel: `已从节点 \`${fromNodeId}\` 发起重放${shortNew}`,
+                resolvedHeader: { prefix: "🔄 已发起节点重放", template: "blue" },
+              }),
+              nextSeq,
+            )
+            .catch(() => null);
+          cached.sequence = nextSeq;
+          workflowNoticeCache.delete(opts.messageId);
+        }
+      }
+      return { ...(newExecutionId ? { newExecutionId } : {}) };
+    } catch (err) {
+      return { error: { message: err instanceof Error ? err.message : "fetch failed" } };
+    }
+  },
   resolveProposal: async (proposalId, decision) => {
     try {
       const res = await fetch(

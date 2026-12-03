@@ -116,6 +116,22 @@ export function renderWorkflowCard(state: WorkflowCardState): Record<string, unk
         type: "danger",
         behaviors: [{ type: "callback", value: { ...base, approved: false } }],
       },
+      {
+        tag: "button",
+        element_id: "wf_handoff",
+        text: { tag: "plain_text", content: "交回 Agent 接管" },
+        type: "default",
+        behaviors: [
+          {
+            type: "callback",
+            value: {
+              action: "workflow_handoff",
+              executionId: state.executionId,
+              nodeId: state.waitingNodeId,
+            },
+          },
+        ],
+      },
     );
   }
   return card;
@@ -154,6 +170,7 @@ export interface WorkflowNoticeCardInput {
   readonly actions?: ReadonlyArray<WorkflowNoticeAction>;
   readonly webUrl?: string | null;
   readonly resolvedLabel?: string;
+  readonly resolvedHeader?: { readonly prefix: string; readonly template: string };
 }
 
 const NOTICE_PREFIX_TO_KIND: ReadonlyArray<readonly [string, WorkflowNoticeKind]> = [
@@ -330,7 +347,7 @@ export function extractWorkflowNoticeGateActions(
 export function renderWorkflowNoticeCard(input: WorkflowNoticeCardInput): Record<string, unknown> {
   const { notice } = input;
   const headerSpec = input.resolvedLabel
-    ? { prefix: "✅ 已处理人工确认", template: "green" }
+    ? (input.resolvedHeader ?? { prefix: "✅ 已处理人工确认", template: "green" })
     : NOTICE_HEADER[notice.kind];
 
   const metaParts: string[] = [];
@@ -366,21 +383,66 @@ export function renderWorkflowNoticeCard(input: WorkflowNoticeCardInput): Record
         ? `${input.webUrl.replace(/\/+$/, "")}/workflows/${encodeURIComponent(notice.workflowId)}`
         : null;
 
-  if (!input.resolvedLabel && notice.kind === "waiting_human" && input.actions?.length) {
-    for (const act of input.actions) {
+  let hasCallbacks = false;
+  if (!input.resolvedLabel && notice.kind === "waiting_human") {
+    if (input.actions?.length) {
+      hasCallbacks = true;
+      for (const act of input.actions) {
+        elements.push({
+          tag: "button",
+          element_id: act.id,
+          text: { tag: "plain_text", content: act.label },
+          type: act.style,
+          behaviors: [{ type: "callback", value: act.value }],
+        });
+      }
+    }
+    // ADR 0086 Decision 4: Always offer 1-click convergent → divergent handoff on
+    // Lark waiting_human cards (including free-text gates without select options).
+    if (notice.executionId && notice.nodeId) {
+      hasCallbacks = true;
       elements.push({
         tag: "button",
-        element_id: act.id,
-        text: { tag: "plain_text", content: act.label },
-        type: act.style,
-        behaviors: [{ type: "callback", value: act.value }],
+        element_id: "wf_handoff",
+        text: { tag: "plain_text", content: "交回 Agent 接管" },
+        type: "default",
+        behaviors: [
+          {
+            type: "callback",
+            value: {
+              action: "workflow_handoff",
+              executionId: notice.executionId,
+              nodeId: notice.nodeId,
+            },
+          },
+        ],
+      });
+    }
+  } else if (!input.resolvedLabel && notice.kind === "failed" && notice.executionId) {
+    // ADR 0086 Decision 5: Offer 1-click per-node replay from the failed node.
+    const failedNodeId = input.nodes?.find((n) => n.status === "failed")?.nodeId ?? notice.nodeId;
+    if (failedNodeId && failedNodeId !== "start" && failedNodeId !== "end") {
+      hasCallbacks = true;
+      elements.push({
+        tag: "button",
+        element_id: "wf_replay",
+        text: { tag: "plain_text", content: `从 ${failedNodeId} 重放` },
+        type: "primary",
+        behaviors: [
+          {
+            type: "callback",
+            value: {
+              action: "workflow_replay",
+              executionId: notice.executionId,
+              fromNodeId: failedNodeId,
+            },
+          },
+        ],
       });
     }
   }
 
   if (jumpUrl) {
-    const hasCallbacks =
-      !input.resolvedLabel && notice.kind === "waiting_human" && Boolean(input.actions?.length);
     elements.push({
       tag: "button",
       element_id: "wf_open_web",

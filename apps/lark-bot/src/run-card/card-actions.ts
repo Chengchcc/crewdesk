@@ -130,6 +130,16 @@ export type RunCardAction =
       answer?: Record<string, unknown>;
       label?: string;
     }
+  | {
+      action: "workflow_handoff";
+      executionId: string;
+      nodeId: string;
+    }
+  | {
+      action: "workflow_replay";
+      executionId: string;
+      fromNodeId: string;
+    }
   | { action: "proposal_decision"; proposalId: string; decision: "adopted" | "discarded" }
   /** ADR 0037: drop a message that is still waiting. Cancels THAT input — the
    *  turn already running is untouched. */
@@ -212,6 +222,25 @@ export function decodeActionValue(raw: string): RunCardAction | null {
         ...(typeof wfLabel === "string" && wfLabel.trim() !== "" ? { label: wfLabel.trim() } : {}),
       };
     }
+  }
+  if (
+    action === "workflow_handoff" &&
+    typeof executionId === "string" &&
+    executionId.length > 0 &&
+    typeof wfNodeId === "string" &&
+    wfNodeId.length > 0
+  ) {
+    return { action: "workflow_handoff", executionId, nodeId: wfNodeId };
+  }
+  const fromNodeId = "fromNodeId" in parsed ? parsed.fromNodeId : undefined;
+  if (
+    action === "workflow_replay" &&
+    typeof executionId === "string" &&
+    executionId.length > 0 &&
+    typeof fromNodeId === "string" &&
+    fromNodeId.length > 0
+  ) {
+    return { action: "workflow_replay", executionId, fromNodeId };
   }
   if (action === "stop" && runIdValid) return { action: "stop", runId };
   if (action === "feedback_up" && runIdValid) return { action: "feedback_up", runId };
@@ -299,6 +328,18 @@ export interface CardActionDeps {
     approved: boolean,
     opts?: { answer?: Record<string, unknown>; label?: string; messageId?: string },
   ) => Promise<{ error?: unknown }>;
+  /** ADR 0086: Hand off a parked waiting_human workflow to the host Super Agent / PA. */
+  handoffWorkflowHuman?: (
+    executionId: string,
+    nodeId: string,
+    opts?: { messageId?: string },
+  ) => Promise<{ error?: unknown }>;
+  /** ADR 0086: Replay a workflow execution starting from `fromNodeId`. */
+  replayWorkflowNode?: (
+    executionId: string,
+    fromNodeId: string,
+    opts?: { messageId?: string },
+  ) => Promise<{ error?: unknown; newExecutionId?: string }>;
   /** Adopt or discard a conversation proposal from its Lark card. */
   resolveProposal?: (
     proposalId: string,
@@ -394,6 +435,58 @@ export async function handleCardActionLine(line: string, deps: CardActionDeps): 
       return "workflow-human-failed";
     }
     return "workflow-human-resolved";
+  }
+  if (action.action === "workflow_handoff") {
+    const wfCard = getWorkflowCardByLarkMessage(deps.db, event.messageId);
+    if (
+      !wfCard ||
+      wfCard.larkChatId !== event.chatId ||
+      wfCard.executionId !== action.executionId
+    ) {
+      deps.log(
+        `card workflow-handoff rejected: operator=${event.operatorId} msg=${event.messageId} chat=${event.chatId} exec=${action.executionId} (no matching workflow card)`,
+      );
+      return "rejected";
+    }
+    if (!deps.handoffWorkflowHuman) return "workflow-handoff-failed";
+    deps.log(
+      `card workflow-handoff: operator=${event.operatorId} exec=${action.executionId} node=${action.nodeId}`,
+    );
+    const { error } = await deps.handoffWorkflowHuman(action.executionId, action.nodeId, {
+      messageId: event.messageId,
+    });
+    if (error) {
+      releaseEventId(event.eventId);
+      deps.log(`card workflow-handoff failed: ${JSON.stringify(error).slice(0, 120)}`);
+      return "workflow-handoff-failed";
+    }
+    return "workflow-handed-off";
+  }
+  if (action.action === "workflow_replay") {
+    const wfCard = getWorkflowCardByLarkMessage(deps.db, event.messageId);
+    if (
+      !wfCard ||
+      wfCard.larkChatId !== event.chatId ||
+      wfCard.executionId !== action.executionId
+    ) {
+      deps.log(
+        `card workflow-replay rejected: operator=${event.operatorId} msg=${event.messageId} chat=${event.chatId} exec=${action.executionId} (no matching workflow card)`,
+      );
+      return "rejected";
+    }
+    if (!deps.replayWorkflowNode) return "workflow-replay-failed";
+    deps.log(
+      `card workflow-replay: operator=${event.operatorId} exec=${action.executionId} from=${action.fromNodeId}`,
+    );
+    const { error } = await deps.replayWorkflowNode(action.executionId, action.fromNodeId, {
+      messageId: event.messageId,
+    });
+    if (error) {
+      releaseEventId(event.eventId);
+      deps.log(`card workflow-replay failed: ${JSON.stringify(error).slice(0, 120)}`);
+      return "workflow-replay-failed";
+    }
+    return "workflow-replayed";
   }
   // Proposal cards validate card/chat/proposal ownership against the local
   // `proposal_card` table (same trust boundary as `workflow_card` / `run_card`).

@@ -164,6 +164,76 @@ describe("card-actions security & invariants", () => {
     expect(await handleCardActionLine(structuredLine, structuredDeps)).toBe(
       "workflow-human-resolved",
     );
+
+    // ADR 0086: workflow_handoff & workflow_replay enforce the same workflow_card ownership boundary.
+    const handed: Array<{ executionId: string; nodeId: string; messageId?: string }> = [];
+    const replayed: Array<{ executionId: string; fromNodeId: string; messageId?: string }> = [];
+    const adr86Deps: CardActionDeps = {
+      ...baseDeps,
+      handoffWorkflowHuman: async (executionId, nodeId, opts) => {
+        handed.push({ executionId, nodeId, messageId: opts?.messageId });
+        return {};
+      },
+      replayWorkflowNode: async (executionId, fromNodeId, opts) => {
+        replayed.push({ executionId, fromNodeId, messageId: opts?.messageId });
+        return { newExecutionId: "exec-new-1" };
+      },
+    };
+    const mkAdr86Line = (eventId: string, msgId: string, payload: Record<string, unknown>) =>
+      JSON.stringify({
+        event_id: eventId,
+        operator_id: "ou_owner",
+        chat_id: "oc_wf",
+        message_id: msgId,
+        action_tag: "button",
+        action_value: JSON.stringify(payload),
+      });
+
+    expect(
+      await handleCardActionLine(
+        mkAdr86Line("e-ho-forged", "om_other", {
+          action: "workflow_handoff",
+          executionId: "exec-1",
+          nodeId: "author_review",
+        }),
+        adr86Deps,
+      ),
+    ).toBe("rejected");
+    expect(
+      await handleCardActionLine(
+        mkAdr86Line("e-ho-ok", "om_wf", {
+          action: "workflow_handoff",
+          executionId: "exec-1",
+          nodeId: "author_review",
+        }),
+        adr86Deps,
+      ),
+    ).toBe("workflow-handed-off");
+    expect(handed).toEqual([
+      { executionId: "exec-1", nodeId: "author_review", messageId: "om_wf" },
+    ]);
+
+    expect(
+      await handleCardActionLine(
+        mkAdr86Line("e-rp-forged", "om_other", {
+          action: "workflow_replay",
+          executionId: "exec-1",
+          fromNodeId: "draft",
+        }),
+        adr86Deps,
+      ),
+    ).toBe("rejected");
+    expect(
+      await handleCardActionLine(
+        mkAdr86Line("e-rp-ok", "om_wf", {
+          action: "workflow_replay",
+          executionId: "exec-1",
+          fromNodeId: "draft",
+        }),
+        adr86Deps,
+      ),
+    ).toBe("workflow-replayed");
+    expect(replayed).toEqual([{ executionId: "exec-1", fromNodeId: "draft", messageId: "om_wf" }]);
     expect(receivedAnswer).toEqual({
       answers: [{ id: "decision", selectedValues: ["approve"] }],
     });

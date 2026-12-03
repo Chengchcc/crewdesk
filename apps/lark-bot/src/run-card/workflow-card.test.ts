@@ -178,6 +178,8 @@ describe("workflow lifecycle notice cards", () => {
     const pendingJson = JSON.stringify(pendingCard);
     expect(pendingJson).toContain("orange");
     expect(pendingJson).toContain("workflow_human");
+    expect(pendingJson).toContain("workflow_handoff");
+    expect(pendingJson).toContain("交回 Agent 接管");
     expect(pendingJson).toContain(
       "https://crew.example.com/workflows/novel-chapter-pipeline/executions/ex123",
     );
@@ -193,5 +195,20 @@ describe("workflow lifecycle notice cards", () => {
     expect(resolvedJson).toContain("green");
     expect(resolvedJson).toContain("已处理");
     expect(resolvedJson).not.toContain("workflow_human");
+    expect(resolvedJson).not.toContain("workflow_handoff");
+
+    // Failed notice cards expose 1-click replay from the failed node.
+    const failedNotice = parseWorkflowNotice("【Workflow 失败】wf-x（执行 ex9）失败：boom")!;
+    const failedCard = renderWorkflowNoticeCard({
+      notice: failedNotice,
+      nodes: [
+        { nodeId: "prep", status: "completed" },
+        { nodeId: "draft", status: "failed" },
+      ],
+      webUrl: "https://crew.example.com",
+    });
+    const failedJson = JSON.stringify(failedCard);
+    expect(failedJson).toContain("workflow_replay");
+    expect(failedJson).toContain("从 draft 重放");
   });
 });
