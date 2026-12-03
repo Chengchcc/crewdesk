@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { api, setupTestApp, type TestApp } from "../../testing/app-harness.js";
+import { opsRoutes } from "./http.js";
 
 let harness: TestApp;
 
@@ -154,5 +155,52 @@ describe("runtime-ops routes", () => {
     ]);
     expect(lark.counters.chats).toBeUndefined();
     expect(lark.counters.pendingDeliveries).toBe(0);
+  });
+
+  test("drain endpoints enter, report, and cancel drain mode cleanly", async () => {
+    const initial = await api(harness, "GET", "/api/ops/drain");
+    expect(initial.status).toBe(200);
+    const s0 = (await initial.json()) as {
+      draining: boolean;
+      readyForRestart: boolean;
+      inflightCount: number;
+      reason?: string;
+    };
+    expect(s0.draining).toBe(false);
+    expect(s0.readyForRestart).toBe(true);
+
+    const entered = await api(harness, "POST", "/api/ops/drain", { reason: "graceful-test" });
+    expect(entered.status).toBe(200);
+    const s1 = (await entered.json()) as typeof s0;
+    expect(s1.draining).toBe(true);
+    expect(s1.reason).toBe("graceful-test");
+    expect(s1.readyForRestart).toBe(true);
+
+    const cancelled = await api(harness, "DELETE", "/api/ops/drain");
+    expect(cancelled.status).toBe(200);
+    const s2 = (await cancelled.json()) as typeof s0;
+    expect(s2.draining).toBe(false);
+    expect(s2.reason).toBeUndefined();
+  });
+
+  test("opsRoutes defaults to NOOP_DRAIN when no drain controller is provided", async () => {
+    const app = opsRoutes({} as never);
+    const g = await app.handle(new Request("http://test/api/ops/drain"));
+    expect(g.status).toBe(200);
+    expect(await g.json()).toMatchObject({ draining: false, readyForRestart: true });
+
+    const p = await app.handle(
+      new Request("http://test/api/ops/drain", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason: "noop" }),
+      }),
+    );
+    expect(p.status).toBe(200);
+    expect(await p.json()).toMatchObject({ draining: false, readyForRestart: true });
+
+    const d = await app.handle(new Request("http://test/api/ops/drain", { method: "DELETE" }));
+    expect(d.status).toBe(200);
+    expect(await d.json()).toMatchObject({ draining: false, readyForRestart: true });
   });
 });
