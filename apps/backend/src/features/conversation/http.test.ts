@@ -181,7 +181,7 @@ describe("conversation routes", () => {
     expect(results.length).toBeGreaterThan(0);
 
     const title = await api(harness, "PATCH", `${BASE}/c-msg`, { title: "Titled chat" });
-    expect(await title.json()).toEqual({ ok: true });
+    expect(await title.json()).toEqual({ ok: true, modelOverride: null });
 
     const exported = await api(harness, "GET", `${BASE}/c-msg/export`);
     expect(exported.headers.get("content-type")).toContain("text/markdown");

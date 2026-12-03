@@ -423,7 +423,7 @@ export const workflowsZh: Record<string, string> = {
   "Exits the fixed workflow cleanly and wakes the host agent with the shared workspace and context intact.":
     "体面退出固定流程，并带着共享工作区与上下文唤醒宿主会话的 Agent 继续推进。",
   "Host conversation": "宿主会话",
-  "Open conversation": "打开对应会话",
+  "Open conversation": "打开会话",
   "Open in new tab": "在新标签页打开",
   "Replay from this node": "从此节点重放",
   "Not run yet — no conversation": "尚未运行，暂无会话",
