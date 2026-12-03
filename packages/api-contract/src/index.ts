@@ -29,6 +29,14 @@ export {
   OmaTodoItem,
   OmaTodoStatus,
 } from "./sse.js";
+export type {
+  ClassifiedJsonFields,
+  DispatchHandoffMessage,
+  ParsedStructuredMessage,
+  WorkerReturnHandoffMessage,
+  XmlStructuredMessage,
+} from "./structured-message.js";
+export { classifyJsonFields, parseStructuredMessage } from "./structured-message.js";
 export {
   budgetGateDecisionSchema,
   budgetGateSchema,
