@@ -82,7 +82,7 @@
   <text x="50" y="306" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Best fit:</tspan> research, triage, long-term growth cycles</text>
   <text x="50" y="326" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Human role:</tspan> final arbiter on rankings &amp; risky sends</text>
   <rect x="50" y="344" width="400" height="28" rx="6" fill="#221e33" stroke="#53467d" />
-  <text x="250" y="362" text-anchor="middle" class="mono badge" fill="#b8a5ed">CrewDesk: Front-desk PA dispatch ("manual driving")</text>
+  <text x="250" y="362" text-anchor="middle" class="mono badge" fill="#b8a5ed">OmaHQ: Front-desk PA dispatch ("manual driving")</text>
 
   <!-- Right: Closed Loop -->
   <rect x="494" y="198" width="432" height="186" rx="12" fill="#131d19" stroke="#396654" stroke-width="1.4" />
@@ -93,7 +93,7 @@
   <text x="510" y="306" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Best fit:</tspan> bug fixes, test coverage, repeatable SOPs</text>
   <text x="510" y="326" class="sans item">• <tspan font-weight="700" fill="#f5f8f6">Start here:</tspan> nail small Closed Loops before scaling up</text>
   <rect x="510" y="344" width="400" height="28" rx="6" fill="#10241c" stroke="#396654" />
-  <text x="710" y="362" text-anchor="middle" class="mono badge" fill="#b4f1d1">CrewDesk: Acyclic DAG + budgeted rework ("L3 autopilot")</text>
+  <text x="710" y="362" text-anchor="middle" class="mono badge" fill="#b4f1d1">OmaHQ: Acyclic DAG + budgeted rework ("L3 autopilot")</text>
 
   <!-- Bidirectional Switch Badge between Middle Panels -->
   <rect x="458" y="274" width="44" height="32" rx="8" fill="#1d2226" stroke="#4f5f66" />

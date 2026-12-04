@@ -87,7 +87,7 @@ describe("remarkArtifactUrls", () => {
     expect(transform({ type: "thematicBreak" }).children).toBeUndefined();
   });
 
-  test("converts all CrewDesk domain URIs and normalizes aliases", () => {
+  test("converts all OmaHQ domain URIs and normalizes aliases", () => {
     const kids = transform(
       para(
         "see requirement://req-1\u3001wf://artifact-gc/runs/e1 and wiki://decisions/auth.md plus chat://c1#seq=9\u3002",

@@ -1,6 +1,6 @@
 ---
 title: 架构现状索引（中文入口）
-description: CrewDesk 架构文档中文导航入口：按任务路由到对应规范页、核心术语表与全仓不变量（深层子系统规范以英文单源为准）
+description: OmaHQ 架构文档中文导航入口：按任务路由到对应规范页、核心术语表与全仓不变量（深层子系统规范以英文单源为准）
 tags: [index, overview, conventions, zh]
 ---
 
@@ -8,7 +8,7 @@ tags: [index, overview, conventions, zh]
 
 > **语言说明**：**简体中文入口** · [English Index](./README.md)。为避免双语漂移与 Agent 检索重复，**三篇入口页**（[索引](./README.zh-CN.md)、[系统总览](./system-overview.zh-CN.md)、[设计哲学](./design-philosophy.zh-CN.md)）提供中英双版；其余深层子系统规范均为**英文唯一真源**。
 
-本目录描述 CrewDesk（`my-agent-team`）**此刻**的代码现状。每篇文档都锚定到仓库真实文件路径、Schema、默认值与不变量，并由 `bun run audit:docs`（`scripts/audit-docs.ts`）在 CI 中校验死链、frontmatter、禁用旧词与代码路径存在性。
+本目录描述 OmaHQ（`my-agent-team`）**此刻**的代码现状。每篇文档都锚定到仓库真实文件路径、Schema、默认值与不变量，并由 `bun run audit:docs`（`scripts/audit-docs.ts`）在 CI 中校验死链、frontmatter、禁用旧词与代码路径存在性。
 
 - **未做事项与路线图**：[`../roadmap.md`](../roadmap.md)
 - **历史决策记录（含已作废/被取代）**：[`../adr/README.md`](../adr/README.md)

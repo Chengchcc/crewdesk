@@ -7,7 +7,7 @@ description: Build compounding institutional memory in /wiki with plain Markdown
 
 > **Language:** **English** · [简体中文](./wiki.zh-CN.md)
 
-CrewDesk stores durable team knowledge in a product-level **Git-backed Wiki** (`/wiki`) instead of trapping lessons inside ephemeral chat logs or opaque vector stores.
+OmaHQ stores durable team knowledge in a product-level **Git-backed Wiki** (`/wiki`) instead of trapping lessons inside ephemeral chat logs or opaque vector stores.
 
 ![Git Wiki](../screenshots/wiki.png)
 

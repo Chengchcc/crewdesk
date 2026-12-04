@@ -45,7 +45,7 @@ The composer brings AI-native context directly into every prompt:
 
 ## Rewind & Replay Knob-Tuning Workbench
 
-CrewDesk turns chat history into a live experimentation workbench instead of a static log:
+OmaHQ turns chat history into a live experimentation workbench instead of a static log:
 
 - **Rewind / Fork Experiment (`ForkExperimentBar`)**: branch from any historical message sequence (`seq`), tweak **model**, **system prompt override**, **reasoning effort**, or **tool overrides**, and replay from that exact point without touching the main conversation.
 - **Clean Replay & Demo Playback (`SessionReplayBar`)**: step through or replay turns cleanly with live streaming markdown to compare before/after behavior side by side.

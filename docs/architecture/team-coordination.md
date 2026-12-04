@@ -6,7 +6,7 @@ tags: [backend, coordination, product-tools, proposals]
 
 # Team Coordination
 
-CrewDesk structures multi-agent work around a **hard code-enforced split** between a human-facing **PA (Front Desk)** and specialist **Workers** (ADRs 0047, 0049, 0051, 0054, 0056–0060, 0070, 0072, 0074–0075, 0080–0081). Coordination happens exclusively through backend-owned **Product Tools MCP** servers authenticated by ephemeral per-Run tokens.
+OmaHQ structures multi-agent work around a **hard code-enforced split** between a human-facing **PA (Front Desk)** and specialist **Workers** (ADRs 0047, 0049, 0051, 0054, 0056–0060, 0070, 0072, 0074–0075, 0080–0081). Coordination happens exclusively through backend-owned **Product Tools MCP** servers authenticated by ephemeral per-Run tokens.
 
 ## Authoritative files
 

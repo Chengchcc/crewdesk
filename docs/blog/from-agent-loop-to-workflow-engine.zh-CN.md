@@ -1,6 +1,6 @@
 ---
 title: 删掉自研 Loop 子系统之后：为什么我把 Agent 返工做成「无环 DAG + 追加尝试行」
-description: 复盘我在 CrewDesk 里亲手建过又删掉独立 Loop 引擎（LOOP.md + 文件回写状态）的真实教训：为什么外层裸 while 循环容易失控且难审计，以及如何用「前向无环图 + 强制预算返工边 + SQLite 追加尝试账本」做出可崩溃续跑的外层控制面。
+description: 复盘我在 OmaHQ 里亲手建过又删掉独立 Loop 引擎（LOOP.md + 文件回写状态）的真实教训：为什么外层裸 while 循环容易失控且难审计，以及如何用「前向无环图 + 强制预算返工边 + SQLite 追加尝试账本」做出可崩溃续跑的外层控制面。
 date: 2026-12-01
 tags: Workflow 引擎, Loop Engineering, Agent Loop, 架构复盘
 image: screenshots/workflow-loop-architecture-zh.svg
@@ -18,7 +18,7 @@ while (模型发出 tool_call):
 
 这层**内层 Agent Loop** 在人机交互时非常顺手：丢给它一个仓库和报错，它自己查代码、改补丁、跑测试，直到报错消失。但只要你想把它放进凌晨三点无人值守的流程里（比如每晚自动修 CI、写代码加独立验收），单靠内层 `while` 循环很快就会撞上四件事：没有外部预算上限、自己写完自己审容易放水、遇到高危决策停不下来等人类审批、崩在半路后账本里只剩一长串原始聊天日志。
 
-早期做 [CrewDesk](https://github.com/Chengchcc/crewdesk) 时，我顺着外层循环的直觉，真的写过一整套独立的 **`Loop` 子系统**（`LOOP.md`、`loopStep`、`loop-generator` / `loop-verifier`，再靠脚本回写 `.workflows/loop.js` 的元数据）。
+早期做 [OmaHQ](https://github.com/Chengchcc/oma-hq) 时，我顺着外层循环的直觉，真的写过一整套独立的 **`Loop` 子系统**（`LOOP.md`、`loopStep`、`loop-generator` / `loop-verifier`，再靠脚本回写 `.workflows/loop.js` 的元数据）。
 
 跑了一段时间，我把整个 `Loop` 子系统删掉了。这篇复盘记录那套设计具体怎么坏的，以及后来改成的「图拓扑严格无环 + 执行记录追加尝试行」是怎么落地的。
 

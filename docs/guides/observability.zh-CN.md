@@ -7,7 +7,7 @@ description: 零日志 AI 健康摘要、一键根因诊断、带工具沙箱与
 
 > **语言：** [English](./observability.md) · **简体中文**
 
-CrewDesk 为每一次 Agent Run 记录独立的结构化遥测（不污染权威对话账本 `conversation_ledger`），并将**面向注意力管理的异常压缩**与**AI-Native 自进化评测闭环**打通在一起。
+OmaHQ 为每一次 Agent Run 记录独立的结构化遥测（不污染权威对话账本 `conversation_ledger`），并将**面向注意力管理的异常压缩**与**AI-Native 自进化评测闭环**打通在一起。
 
 ## 运行观测面板（`/system`）—— 零日志注意力管理
 

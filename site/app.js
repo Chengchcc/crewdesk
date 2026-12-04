@@ -1,7 +1,7 @@
 /* global window, document, navigator, URLSearchParams */
 (() => {
   const DEMO_VIDEO_URL =
-    "https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4";
+    "https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-main-flow.mp4";
 
   const I18N = {
     en: {
@@ -21,12 +21,12 @@
       "hero.title":
         "Guard Your Attention at the Front Desk.<br />Run an AI-Native Team in the Workshop.",
       "hero.lead":
-        "Stop babysitting isolated terminal tabs or scanning raw agent logs. CrewDesk pairs a <strong>Personal Assistant</strong> that triages blockers and surfaces only high-leverage decisions with an <strong>AI-native engineering loop</strong> — mixing <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP rail, with <code>@ Cite</code> live previews, Rewind/Replay knob-tuning, and Auto-Tune eval regression gates.",
+        "Stop babysitting isolated terminal tabs or scanning raw agent logs. OmaHQ pairs a <strong>Personal Assistant</strong> that triages blockers and surfaces only high-leverage decisions with an <strong>AI-native engineering loop</strong> — mixing <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP rail, with <code>@ Cite</code> live previews, Rewind/Replay knob-tuning, and Auto-Tune eval regression gates.",
       "hero.ctaStart": "Quick Start",
       "hero.ctaDemo": "Watch HD Walkthrough",
       "hero.ctaDocs": "User Guide →",
       "hero.windowTitle":
-        "crewdesk — Today · Chat (Live Previews & Ask) · Requirements · 4-Harness Team · Workflow DAG · Observability & Evals",
+        "oma-hq — Today · Chat (Live Previews & Ask) · Requirements · 4-Harness Team · Workflow DAG · Observability & Evals",
       "hero.playMp4": "▶ HD MP4",
       "metric.harnesses": "Coding Harnesses (oma · Claude · pi · omp)",
       "metric.uris": "Domain Resource URIs (@ Cite & Live Previews)",
@@ -35,7 +35,7 @@
       "pillars.kicker": "PRODUCT MODEL · TWO CORE PILLARS",
       "pillars.title": "Attention Management Meets an AI-Native Loop",
       "pillars.desc":
-        "Scaling from one coding agent to an engineering team breaks human attention first — not token limits. CrewDesk treats operator attention as a scarce resource while closing the loop from chat execution to self-improving evaluations.",
+        "Scaling from one coding agent to an engineering team breaks human attention first — not token limits. OmaHQ treats operator attention as a scarce resource while closing the loop from chat execution to self-improving evaluations.",
       "pillars.att.kicker": "PILLAR 01 · ATTENTION MANAGEMENT",
       "pillars.att.title": "Spend Attention Only on Irreducible Decisions",
       "pillars.att.lead":
@@ -47,7 +47,7 @@
       "model.kicker": "ORGANIZATIONAL BOUNDARY IN CODE",
       "model.title": "The PA + Worker Team Model",
       "model.desc":
-        "Putting chat, planning, shell execution, and git writes inside one omnipotent loop lets one misunderstanding silently mutate your repository. CrewDesk enforces a hard tool-layer boundary between the front desk and isolated workshops.",
+        "Putting chat, planning, shell execution, and git writes inside one omnipotent loop lets one misunderstanding silently mutate your repository. OmaHQ enforces a hard tool-layer boundary between the front desk and isolated workshops.",
       "flow.nodeHumanTag": "OPERATOR",
       "flow.nodeHumanTitle": "You (Web / Lark)",
       "flow.nodeHumanSub": "Goals · Approvals · Merge",
@@ -152,12 +152,12 @@
       "hero.kicker": "AI-NATIVE 工程团队控制台 · 注意力管理 · BUN + SQLITE",
       "hero.title": "前台守住你的注意力。<br />后台跑起 AI-Native 工程团队。",
       "hero.lead":
-        "别再盯十几个终端标签页，也别逐页翻原始日志。CrewDesk 用<strong>超级助理（PA）</strong>替你挡住执行噪音、只把关键决策推到面前；同时在单机 Bun + SQLite 上闭环 <strong>AI-Native 研发飞轮</strong>——统一编排 <code>oma</code> / Claude Code / <code>pi</code> / <code>omp</code> 四引擎，配合 <code>@ Cite</code> 实时预览、Rewind/Replay 调参回放与 Auto-Tune 评测回归门。",
+        "别再盯十几个终端标签页，也别逐页翻原始日志。OmaHQ 用<strong>超级助理（PA）</strong>替你挡住执行噪音、只把关键决策推到面前；同时在单机 Bun + SQLite 上闭环 <strong>AI-Native 研发飞轮</strong>——统一编排 <code>oma</code> / Claude Code / <code>pi</code> / <code>omp</code> 四引擎，配合 <code>@ Cite</code> 实时预览、Rewind/Replay 调参回放与 Auto-Tune 评测回归门。",
       "hero.ctaStart": "两分钟启动",
       "hero.ctaDemo": "观看高清主流程演示",
       "hero.ctaDocs": "使用指南 →",
       "hero.windowTitle":
-        "crewdesk — Today · 对话实时预览与问答 · 事项 · 四引擎团队 · Workflow DAG · 可观测与回归评测",
+        "oma-hq — Today · 对话实时预览与问答 · 事项 · 四引擎团队 · Workflow DAG · 可观测与回归评测",
       "hero.playMp4": "▶ 播放高清 MP4",
       "metric.harnesses": "统一接入的 Coding 引擎（oma · Claude · pi · omp）",
       "metric.uris": "统一领域资源协议（@ Cite 与实时内嵌预览）",
@@ -166,7 +166,7 @@
       "pillars.kicker": "最新产品模型 · 双核心支柱",
       "pillars.title": "注意力管理 × AI-Native 自进化闭环",
       "pillars.desc":
-        "当开发从单个 Agent 扩展成一支多引擎团队，最先到达瓶颈的不是 Token 额度，而是人的注意力。CrewDesk 把「人类注意力」当作最稀缺资源来设计交互，同时用 AI-Native 手段打通对话、回放调参、回归评测与知识复利。",
+        "当开发从单个 Agent 扩展成一支多引擎团队，最先到达瓶颈的不是 Token 额度，而是人的注意力。OmaHQ 把「人类注意力」当作最稀缺资源来设计交互，同时用 AI-Native 手段打通对话、回放调参、回归评测与知识复利。",
       "pillars.att.kicker": "支柱 01 · 注意力管理",
       "pillars.att.title": "把精力只花在不可替代的决策上",
       "pillars.att.lead":
@@ -178,7 +178,7 @@
       "model.kicker": "代码级强制的组织边界",
       "model.title": "PA + Worker 团队协作模型",
       "model.desc":
-        "把聊天、规划、跑命令和改代码全塞进一个全能循环，一次理解偏差就可能改坏仓库。CrewDesk 在工具层与运行时强制隔离前台助理与隔离车间。",
+        "把聊天、规划、跑命令和改代码全塞进一个全能循环，一次理解偏差就可能改坏仓库。OmaHQ 在工具层与运行时强制隔离前台助理与隔离车间。",
       "flow.nodeHumanTag": "操作员",
       "flow.nodeHumanTitle": "你（Web / 飞书）",
       "flow.nodeHumanSub": "目标 · 决策审批 · 合并验收",
@@ -375,9 +375,9 @@
       enTitle: "Oma TUI — Standalone CLI Runtime with Inline Mermaid & Tool Cards",
       zhTitle: "Oma TUI — 独立命令行运行时，原生渲染 Mermaid 与工具卡片",
       enDesc:
-        "Run oma standalone in your terminal or spawn it as CrewDesk's built-in ACP harness — complete with interactive editor, Markdown, and Mermaid rendering.",
+        "Run oma standalone in your terminal or spawn it as OmaHQ's built-in ACP harness — complete with interactive editor, Markdown, and Mermaid rendering.",
       zhDesc:
-        "既可独立作为终端 TUI 运行，也可作为 CrewDesk 内置 ACP 引擎拉起，内置富交互编辑器、Markdown 与 Mermaid 图表渲染。",
+        "既可独立作为终端 TUI 运行，也可作为 OmaHQ 内置 ACP 引擎拉起，内置富交互编辑器、Markdown 与 Mermaid 图表渲染。",
     },
   };
 
@@ -600,7 +600,7 @@
     const param = new URLSearchParams(window.location.search).get("lang");
     if (param === "zh" || param === "en") return param;
     try {
-      const saved = window.localStorage.getItem("crewdesk-site-lang");
+      const saved = window.localStorage.getItem("oma-hq-site-lang");
       if (saved === "zh" || saved === "en") return saved;
     } catch {
       // Ignore storage failures in private browsing.
@@ -612,7 +612,7 @@
     lang = nextLang;
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
     try {
-      window.localStorage.setItem("crewdesk-site-lang", lang);
+      window.localStorage.setItem("oma-hq-site-lang", lang);
     } catch {
       // Ignore storage failures.
     }
@@ -766,7 +766,7 @@
     video.autoplay = true;
     video.playsInline = true;
     openModal(
-      lang === "zh" ? "CrewDesk 全流程高清演示（MP4）" : "CrewDesk End-to-End Walkthrough (HD MP4)",
+      lang === "zh" ? "OmaHQ 全流程高清演示（MP4）" : "OmaHQ End-to-End Walkthrough (HD MP4)",
       video,
     );
   }

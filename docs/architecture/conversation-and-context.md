@@ -6,7 +6,7 @@ tags: [conversation, context, history, backend]
 
 # Conversation & Context
 
-CrewDesk strictly separates **shared conversation facts** (`conversation_ledger`) from **per-agent semantic history** (`AgentContext`). Every surface (Web, Lark, Coding, Workflows) reads the same ledger, while each member agent in a conversation maintains its own isolated context tree, branch cursor, and native harness session reference.
+OmaHQ strictly separates **shared conversation facts** (`conversation_ledger`) from **per-agent semantic history** (`AgentContext`). Every surface (Web, Lark, Coding, Workflows) reads the same ledger, while each member agent in a conversation maintains its own isolated context tree, branch cursor, and native harness session reference.
 
 ## Authoritative files
 

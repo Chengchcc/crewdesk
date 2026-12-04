@@ -45,7 +45,7 @@ description: 注意力优先的 Today 收件箱（/today）与 AI-Native 对话�
 
 ## Rewind & Replay 旋钮调参工作台
 
-CrewDesk 把对话记录升级为可交互的实验台，而不是只读历史：
+OmaHQ 把对话记录升级为可交互的实验台，而不是只读历史：
 
 - **回溯分叉实验（Rewind / Fork）**：从任意历史消息序号（`seq`）分叉实验分支，现场调整**模型**、**系统提示词覆盖**、**推理强度（reasoning effort）**或**工具覆盖（tool overrides）**并重跑，不影响主对话账本。
 - **回放对比与演示播放（Replay）**：支持以流式渲染干净回放会话过程，直观对比不同参数组合的输出质量。

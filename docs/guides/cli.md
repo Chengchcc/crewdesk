@@ -1,13 +1,13 @@
 ---
 title: oma CLI, TUI & Gateway
-description: Use oma as a standalone terminal coding agent with native Mermaid rendering, and manage the prebuilt CrewDesk gateway lifecycle.
+description: Use oma as a standalone terminal coding agent with native Mermaid rendering, and manage the prebuilt OmaHQ gateway lifecycle.
 ---
 
 # `oma` CLI, TUI & Gateway
 
 > **Language:** **English** · [简体中文](./cli.zh-CN.md)
 
-`oma` (`@chengchenccc/oh-my-agent`) serves two roles: CrewDesk's built-in ACP coding harness **and** a standalone terminal agent that talks directly to LLM APIs with no backend required.
+`oma` (`@chengchenccc/oh-my-agent`) serves two roles: OmaHQ's built-in ACP coding harness **and** a standalone terminal agent that talks directly to LLM APIs with no backend required.
 
 ![Oma TUI](../screenshots/oma-tui-mermaid.png)
 
@@ -25,7 +25,7 @@ The interactive TUI (`packages/tui`) renders multi-line editing, collapsible too
 
 ## `oma gateway` Commands
 
-When installed with the prebuilt CrewDesk bundle (`install.sh` or `bun add -g @chengchenccc/oh-my-agent@rc`), `oma gateway` controls both the backend (`:3000`) and web console (`:3001`):
+When installed with the prebuilt OmaHQ bundle (`install.sh` or `bun add -g @chengchenccc/oh-my-agent@rc`), `oma gateway` controls both the backend (`:3000`) and web console (`:3001`):
 
 | Command | Action |
 |---|---|

@@ -8,7 +8,7 @@ image: screenshots/novel-studio-pipeline-zh.svg
 
 # 用多 Agent 写十万字小说：为什么单对话到第 5 章就吃书，以及怎么用 Git Wiki 和审校工作流解决
 
-[CrewDesk](https://github.com/Chengchcc/crewdesk) 最初是为研发写的，后来我拿它连载了一部开源硬科幻长篇 [**《气泡常量》（The Bubble Constant）**](https://github.com/Chengchcc/bubble-constant)（目前已跑完 10 / 18 章），意外发现长篇小说其实是检验多 Agent 系统最直白的场景。
+[OmaHQ](https://github.com/Chengchcc/oma-hq) 最初是为研发写的，后来我拿它连载了一部开源硬科幻长篇 [**《气泡常量》（The Bubble Constant）**](https://github.com/Chengchcc/bubble-constant)（目前已跑完 10 / 18 章），意外发现长篇小说其实是检验多 Agent 系统最直白的场景。
 
 原因很现实：一本十万字以上的小说，在单对话 Agent 面前暴露出的毛病，和大型代码仓库几乎一模一样：
 

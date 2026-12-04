@@ -21,7 +21,7 @@ image: screenshots/social-preview.png
 3. **静默改配置会直接坏掉信任。** Agent 若能背着人改权限、改定时工作流，或者审批超时后自动放行高危命令，人还得一直盯着，省下的注意力又还回去了。
 4. **把终端日志搬进网页，噪音不会自己消失。**
 
-这篇笔记记录我在 [CrewDesk](https://github.com/Chengchcc/crewdesk) 里针对这四个问题落下的几条代码级边界，以及选择单机架构后需要接受的现实局限。
+这篇笔记记录我在 [OmaHQ](https://github.com/Chengchcc/oma-hq) 里针对这四个问题落下的几条代码级边界，以及选择单机架构后需要接受的现实局限。
 
 ## 一、把角色边界写进工具注册层，不靠提示词自觉
 
@@ -41,15 +41,15 @@ image: screenshots/social-preview.png
 3. **二号成员交付门（Two-Agent Delivery Gate）。** Worker 的 `project_push` 在代码层限定只能推 `agent/<runId>` 分支，推 `main` 或 `master` 直接拒掉。在第二个独立 Worker（如 Reviewer）审完 diff 并跑完校验前，交付物会自动标成「未经核验」，把人的精力留给过过一遍筛子的改动。
 4. **高风险配置「提议 ≠ 保存」。** 修改成员权限、项目绑定、含 `script` 代码或 `cron` 定时触发器的工作流时，不静默落库，先返回逐字段可对比的 Proposal 卡片（成员提示词改动还会先过 Eval 回归门禁），人点采纳才生效。
 
-![CrewDesk Today 收件箱：待决审批、进行中目标与团队成员状态](../screenshots/today.png)
+![OmaHQ Today 收件箱：待决审批、进行中目标与团队成员状态](../screenshots/today.png)
 
-![CrewDesk 对话控制台：内嵌交付门禁报告与二号成员核验状态](../screenshots/chat.png)
+![OmaHQ 对话控制台：内嵌交付门禁报告与二号成员核验状态](../screenshots/chat.png)
 
 ## 三、为什么选单机 Bun + SQLite，以及它的诚实边界
 
 为了让个人和小团队两分钟就能在自己机器上跑起来，我刻意避开了 Docker Compose、Postgres 和 Redis，整套后端只靠 **单机 Bun + 单个 SQLite 文件（WAL 模式）**：
 
-![CrewDesk 系统架构图：多端入口、Elysia + SQLite WAL 控制面、ACP 子进程边界、无执行权限前台与后台隔离工作区](../screenshots/crewdesk-architecture-zh.svg)
+![OmaHQ 系统架构图：多端入口、Elysia + SQLite WAL 控制面、ACP 子进程边界、无执行权限前台与后台隔离工作区](../screenshots/omahq-architecture-zh.svg)
 
 几个关键取舍：
 - **单一账本、多端投影**：Web、飞书交互卡片和终端工作区全读同一份 SQLite 账本，经 WebSocket 实时同步；代码目录（`~/.oma/gateway/`）和状态目录（`~/.oma/gateway-data/`）分开，升级不碰历史数据。
@@ -62,7 +62,7 @@ image: screenshots/social-preview.png
 如果想在本地两分钟试跑（MIT 开源）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up
 ```
 

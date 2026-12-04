@@ -7,7 +7,7 @@ description: 用工作区纯文件（SOUL.md / USER.md）定制成员人设，�
 
 > **语言：** [English](./skills.md) · **简体中文**
 
-CrewDesk 坚持 **工作区即配置（Workspace-as-Config）**：每个成员的人设、协作偏好与技能都以普通文件存在其工作区中，每次 Run 开始时冻结快照。
+OmaHQ 坚持 **工作区即配置（Workspace-as-Config）**：每个成员的人设、协作偏好与技能都以普通文件存在其工作区中，每次 Run 开始时冻结快照。
 
 ## 成员人设（`SOUL.md` 与 `USER.md`）
 

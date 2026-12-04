@@ -7,7 +7,7 @@ description: 在 /wiki 中维护落在 Git 里的团队长期知识库：纯 Mar
 
 > **语言：** [English](./wiki.md) · **简体中文**
 
-CrewDesk 用产品级的 **Git 驱动共享 Wiki**（`/wiki`）沉淀长期工程经验，而不是把关键结论埋进聊天历史或黑盒向量库。
+OmaHQ 用产品级的 **Git 驱动共享 Wiki**（`/wiki`）沉淀长期工程经验，而不是把关键结论埋进聊天历史或黑盒向量库。
 
 ![Git Wiki](../screenshots/wiki.png)
 

@@ -7,7 +7,7 @@ description: 理解按 Run 隔离注入的内置 Product MCP（product-tools / a
 
 > **语言：** [English](./mcp.md) · **简体中文**
 
-CrewDesk 在两层使用 Model Context Protocol（MCP）：**内置按次注入的 Product MCP**（Agent 操控 CrewDesk 产品自身）与 **外部 MCP Server**（连接你自己的内部工具与第三方服务）。
+OmaHQ 在两层使用 Model Context Protocol（MCP）：**内置按次注入的 Product MCP**（Agent 操控 OmaHQ 产品自身）与 **外部 MCP Server**（连接你自己的内部工具与第三方服务）。
 
 ## 内置 Product MCP（按 Run 隔离签发）
 

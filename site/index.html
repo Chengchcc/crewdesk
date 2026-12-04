@@ -3,22 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CrewDesk — AI-Native Engineering Team &amp; Attention Console</title>
+    <title>OmaHQ — AI-Native Engineering Team &amp; Attention Console</title>
     <meta
       name="description"
       content="Self-hosted AI-native engineering team built for human attention management on Bun + SQLite: PA front desk, 4 coding harnesses (oma, Claude Code, pi, omp), live previews, rewind/replay eval flywheel, and Web + Lark sync."
     />
-    <meta property="og:title" content="CrewDesk — AI-Native Engineering Team &amp; Attention Console" />
+    <meta property="og:title" content="OmaHQ — AI-Native Engineering Team &amp; Attention Console" />
     <meta
       property="og:description"
       content="Guard your attention at the front desk while an AI-native engineering team builds, reviews, evaluates, and compounds knowledge in isolated workshops."
     />
     <meta
       property="og:image"
-      content="https://chengchcc.github.io/crewdesk/screenshots/social-preview.png"
+      content="https://chengchcc.github.io/oma-hq/screenshots/social-preview.png"
     />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://chengchcc.github.io/crewdesk/" />
+    <meta property="og:url" content="https://chengchcc.github.io/oma-hq/" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#101214" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -30,9 +30,9 @@
 
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand" href="#top" aria-label="CrewDesk Home">
+        <a class="brand" href="#top" aria-label="OmaHQ Home">
           <img src="./icon.svg" alt="" width="24" height="24" />
-          <span class="brand-name">CrewDesk</span>
+          <span class="brand-name">OmaHQ</span>
           <span class="brand-tag">MIT</span>
         </a>
 
@@ -67,7 +67,7 @@
           </div>
           <a
             class="btn btn-ghost"
-            href="https://github.com/Chengchcc/crewdesk"
+            href="https://github.com/Chengchcc/oma-hq"
             target="_blank"
             rel="noreferrer"
           >
@@ -100,7 +100,7 @@
             </h1>
 
             <p class="hero-lead" data-i18n="hero.lead">
-              Stop babysitting isolated terminal tabs or scanning raw agent logs. CrewDesk pairs a
+              Stop babysitting isolated terminal tabs or scanning raw agent logs. OmaHQ pairs a
               <strong>Personal Assistant</strong> that triages blockers and surfaces only
               high-leverage decisions with an <strong>AI-native engineering loop</strong> — mixing
               <code>oma</code>, Claude Code, <code>pi</code>, and <code>omp</code> over one ACP
@@ -111,7 +111,7 @@
             <div class="install-bar" role="region" aria-label="Install command">
               <span class="install-prompt" aria-hidden="true">$</span>
               <code id="hero-install-cmd"
-                >curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh</code
+                >curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh</code
               >
               <button
                 type="button"
@@ -149,7 +149,7 @@
               <div class="window-bar">
                 <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span class="win-title" data-i18n="hero.windowTitle"
-                  >crewdesk — Today · Chat · Requirements · 4-Harness Team · Workflow DAG · Git Wiki</span
+                  >oma-hq — Today · Chat · Requirements · 4-Harness Team · Workflow DAG · Git Wiki</span
                 >
                 <button
                   type="button"
@@ -167,8 +167,8 @@
                 aria-label="Play full HD walkthrough video"
               >
                 <img
-                  src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp"
-                  alt="CrewDesk end-to-end walkthrough preview"
+                  src="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-preview.webp"
+                  alt="OmaHQ end-to-end walkthrough preview"
                   loading="eager"
                 />
                 <span class="preview-play-overlay" aria-hidden="true">
@@ -215,7 +215,7 @@
             <h2 data-i18n="pillars.title">Attention Management Meets an AI-Native Loop</h2>
             <p class="section-desc" data-i18n="pillars.desc">
               Scaling from one coding agent to an engineering team breaks human attention first —
-              not token limits. CrewDesk treats operator attention as a scarce resource while
+              not token limits. OmaHQ treats operator attention as a scarce resource while
               closing the loop from chat execution to self-improving evaluations.
             </p>
           </div>
@@ -256,7 +256,7 @@
             <h2 data-i18n="model.title">The PA + Worker Team Model</h2>
             <p class="section-desc" data-i18n="model.desc">
               Putting chat, planning, shell execution, and git writes inside one omnipotent loop
-              lets one misunderstanding silently mutate your repository. CrewDesk enforces a hard
+              lets one misunderstanding silently mutate your repository. OmaHQ enforces a hard
               tool-layer boundary between the front desk and isolated workshops.
             </p>
           </div>
@@ -552,7 +552,7 @@
                   Copy
                 </button>
               </div>
-              <pre><code id="qs-cmd-gateway">curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+              <pre><code id="qs-cmd-gateway">curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up        # foreground; use `oma gateway up -d` for background</code></pre>
             </div>
 
@@ -594,8 +594,8 @@ oma gateway up        # foreground; use `oma gateway up -d` for background</code
                   Copy
                 </button>
               </div>
-              <pre><code id="qs-cmd-source">git clone https://github.com/Chengchcc/crewdesk.git
-cd crewdesk
+              <pre><code id="qs-cmd-source">git clone https://github.com/Chengchcc/oma-hq.git
+cd oma-hq
 bun install
 export ANTHROPIC_API_KEY=sk-ant-...   # or OpenAI / DeepSeek / Groq / OpenRouter
 bun run dev</code></pre>
@@ -615,23 +615,23 @@ bun run dev</code></pre>
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="./icon.svg" alt="" width="20" height="20" />
-          <span>CrewDesk</span>
+          <span>OmaHQ</span>
           <span class="footer-sep">·</span>
           <span data-i18n="footer.license">MIT License</span>
         </div>
         <div class="footer-links">
           <a href="./docs/" data-docs-link data-i18n="nav.docs">Docs</a>
           <a href="./blog/" data-blog-link data-i18n="nav.blog">Blog</a>
-          <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">GitHub</a>
           <a
-            href="https://github.com/Chengchcc/crewdesk/blob/master/docs/README.md"
+            href="https://github.com/Chengchcc/oma-hq/blob/master/docs/README.md"
             target="_blank"
             rel="noreferrer"
             data-i18n="footer.wiki"
             >Project Wiki</a
           >
           <a
-            href="https://github.com/Chengchcc/crewdesk/blob/master/docs/architecture/design-philosophy.md"
+            href="https://github.com/Chengchcc/oma-hq/blob/master/docs/architecture/design-philosophy.md"
             target="_blank"
             rel="noreferrer"
             data-i18n="footer.philosophy"
@@ -643,7 +643,7 @@ bun run dev</code></pre>
             rel="noreferrer"
             >npm (oma)</a
           >
-          <a href="https://github.com/Chengchcc/crewdesk/issues" target="_blank" rel="noreferrer"
+          <a href="https://github.com/Chengchcc/oma-hq/issues" target="_blank" rel="noreferrer"
             >Issues</a
           >
         </div>

@@ -1,6 +1,6 @@
 ---
 title: 设计哲学（中文）
-description: CrewDesk 架构判断准则：八条核心原则、动手前三组检查、正反例、红旗信号与决策顺序
+description: OmaHQ 架构判断准则：八条核心原则、动手前三组检查、正反例、红旗信号与决策顺序
 tags: [conventions, rules, zh]
 ---
 
@@ -35,7 +35,7 @@ tags: [conventions, rules, zh]
 
 ## 正反例对照
 
-| 场景 | 反例 | CrewDesk 现行做法 |
+| 场景 | 反例 | OmaHQ 现行做法 |
 |---|---|---|
 | **消息流转** | `RunEventMessage → LedgerMessage → UiMessage → LarkMessage` 四套漂移结构 | 统一使用 `@chengchenccc/message` 的规范 `Message`，各层只加外层元数据（账本 `seq`、AHP `_meta`、飞书 `message_delivery`）。 |
 | **流式输出** | 每个增量分片建一条消息，各端自维护草稿 | 增量仅走 `/ws/ahp` 临时流；终态 `BackendRunOutcome` 单事务落账并折叠到同一轮次。 |

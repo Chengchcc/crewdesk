@@ -7,7 +7,7 @@ description: Zero-log AI Health Brief, one-click root-cause diagnosis, Functiona
 
 > **Language:** **English** · [简体中文](./observability.zh-CN.md)
 
-CrewDesk records structured execution telemetry for every Agent Run without polluting the canonical `conversation_ledger` — then pairs **attention-first anomaly compression** with an **AI-native evaluation and Auto-Tune loop**.
+OmaHQ records structured execution telemetry for every Agent Run without polluting the canonical `conversation_ledger` — then pairs **attention-first anomaly compression** with an **AI-native evaluation and Auto-Tune loop**.
 
 ## Observability Dashboard (`/system`) — Zero-Log Attention Management
 

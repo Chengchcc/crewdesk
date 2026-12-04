@@ -1,6 +1,6 @@
 ---
 title: "Why I Deleted My Ad-Hoc Loop Engine and Modeled Agent Rework as Append-Only Attempts"
-description: A postmortem of building and deleting a file-driven Loop subsystem (LOOP.md + script meta write-backs) in CrewDesk — and why keeping forward DAGs strictly acyclic with budgeted rework edges and append-only SQLite attempts makes unattended agent loops auditable and crash-recoverable.
+description: A postmortem of building and deleting a file-driven Loop subsystem (LOOP.md + script meta write-backs) in OmaHQ — and why keeping forward DAGs strictly acyclic with budgeted rework edges and append-only SQLite attempts makes unattended agent loops auditable and crash-recoverable.
 date: 2026-12-01
 tags: Workflow Engine, Loop Engineering, Agent Loop, Postmortem
 image: screenshots/workflow-loop-architecture.svg
@@ -18,7 +18,7 @@ while (model emits tool_call):
 
 That **inner agent loop** shines during interactive debugging: hand it a repo and a failing test, and it greps, edits, and re-runs until green. The moment you run it unattended overnight (nightly CI fixes, dependency audits, maker-checker PRs), four cracks open at once: no hard budget ceiling, self-review blind spots, no durable pause point for human approval, and an unreadable chat transcript whenever a retry crashes mid-flight.
 
-Early in [CrewDesk](https://github.com/Chengchcc/crewdesk), I followed the obvious instinct and built a standalone **`Loop` subsystem** (`LOOP.md`, `loopStep`, `loop-generator` / `loop-verifier`, and `.workflows/loop.js` metadata write-backs).
+Early in [OmaHQ](https://github.com/Chengchcc/oma-hq), I followed the obvious instinct and built a standalone **`Loop` subsystem** (`LOOP.md`, `loopStep`, `loop-generator` / `loop-verifier`, and `.workflows/loop.js` metadata write-backs).
 
 After running it in practice, I deleted the entire subsystem. This post explains how that file-driven loop broke and why modeling rework as **append-only attempts on an acyclic DAG** turned out far cleaner.
 
@@ -94,7 +94,7 @@ Cramming every task into a declarative DAG is just as bad as running unbounded s
 - One-off refactors and live debugging belong in an interactive CLI agent loop.
 - Ambiguous exploration belongs in an Open Loop coordinator until the path stabilizes (see [Open Loop vs. Closed Loop](../workflow-vs-super-agent/)).
 
-At the infrastructure layer, CrewDesk's engine currently targets single-host SQLite (`BEGIN IMMEDIATE` for concurrency locks). If you need thousands of concurrent executions across multiple workers, you would swap the storage and queue layer — while keeping the exact same domain model: acyclic forward graphs, mandatory rework budgets, and append-only attempt rows.
+At the infrastructure layer, OmaHQ's engine currently targets single-host SQLite (`BEGIN IMMEDIATE` for concurrency locks). If you need thousands of concurrent executions across multiple workers, you would swap the storage and queue layer — while keeping the exact same domain model: acyclic forward graphs, mandatory rework budgets, and append-only attempt rows.
 
 ---
 

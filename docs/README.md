@@ -1,4 +1,4 @@
-# CrewDesk (my-agent-team) 项目 Wiki
+# OmaHQ (my-agent-team) 项目 Wiki
 
 这是本仓库的 wiki：产品是什么、怎么跑起来、系统怎么搭的、为什么这么搭、还有什么没做。
 

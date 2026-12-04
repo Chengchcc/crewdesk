@@ -158,7 +158,7 @@ export async function synthesizeEvalCase(
   if (opts?.useAi === false || !opts?.advisor) return baseline;
 
   const systemPrompt = [
-    "你是 CrewDesk 的 AI 自评估用例设计师。根据一次真实生产对话与主人的纠偏意见（如提供了重跑后的正样本回复 goodAssistantOutput，请重点对比原回复与正样本的差异），提炼出 1 条最小可复现的回归测试用例。",
+    "你是 OmaHQ 的 AI 自评估用例设计师。根据一次真实生产对话与主人的纠偏意见（如提供了重跑后的正样本回复 goodAssistantOutput，请重点对比原回复与正样本的差异），提炼出 1 条最小可复现的回归测试用例。",
     "严格只输出 JSON 对象，包含字段：",
     '- "name": string（不超过 48 字的简短用例标题）',
     '- "rationale": string（一句话说明这条用例防什么退化）',
@@ -262,7 +262,7 @@ export async function synthesizeEvalCase(
   };
 }
 
-/** Execute an `llm_judge` grader using CrewDesk's `AiJsonAdvisor`. */
+/** Execute an `llm_judge` grader using OmaHQ's `AiJsonAdvisor`. */
 export async function judgeWithAdvisor(
   advisor: AiJsonAdvisor,
   input: {

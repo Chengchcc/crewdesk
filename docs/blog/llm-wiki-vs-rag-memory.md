@@ -10,7 +10,7 @@ image: screenshots/llm-wiki-vs-rag-memory.svg
 
 I first learned about the **LLM Wiki** pattern systematically during a technical talk on how to make a review agent's knowledge base improve through actual use.
 
-Before that, in my own multi-agent project [CrewDesk](https://github.com/Chengchcc/crewdesk), I had built what almost everyone reaches for first: vector-indexed "knowledge packs" plus a local SQLite vector memory store. In practice, it felt off. Nobody maintained the knowledge packs (only 2 built-in entries ever sat in the database), while every real architectural decision and postmortem I cared about ended up as plain Markdown committed to Git.
+Before that, in my own multi-agent project [OmaHQ](https://github.com/Chengchcc/oma-hq), I had built what almost everyone reaches for first: vector-indexed "knowledge packs" plus a local SQLite vector memory store. In practice, it felt off. Nobody maintained the knowledge packs (only 2 built-in entries ever sat in the database), while every real architectural decision and postmortem I cared about ended up as plain Markdown committed to Git.
 
 The first half of that talk covered how to add a knowledge feedback loop to a review agent. The second half pushed much deeper into knowledge management itself: **the real question is not "Markdown vs. vector DB," but how much applicability context survives after compilation, how real usage feeds corrections back into the wiki, and where the boundary sits between maintaining compiled knowledge and optimizing retrieval of primary sources.**
 
@@ -54,7 +54,7 @@ The litmus test is simple — remove any qualifying clause and check whether the
   - Drop **"US"** and the geographic scope breaks.
   - Drop **"data-sovereignty scenarios"** and the triggering condition vanishes.
   - Drop **"partially"** and the degree of the conclusion becomes false.
-- The exact same thing happened in my own codebase. In CrewDesk, standalone CLI mode safely auto-backfills `.oma/memory/learned.md` into a local SQLite store, whereas multi-agent server mode **must forbid** auto-backfilling workspace files — otherwise untrusted repo text or sub-agent notes become persistent prompt injections into front-desk routing. Writing *"never backfill `learned.md`"* without its runtime scope makes the rule false for CLI development.
+- The exact same thing happened in my own codebase. In OmaHQ, standalone CLI mode safely auto-backfills `.oma/memory/learned.md` into a local SQLite store, whereas multi-agent server mode **must forbid** auto-backfilling workspace files — otherwise untrusted repo text or sub-agent notes become persistent prompt injections into front-desk routing. Writing *"never backfill `learned.md`"* without its runtime scope makes the rule false for CLI development.
 
 In Markdown on disk, I encode scope, provenance (`sources`), and explicit replacement chains (`supersedes`) directly into each page:
 
@@ -133,7 +133,7 @@ return withPageLock(input.path, async () => {
 
 Every change lands as a plain Git commit that anyone can diff, edit, or revert.
 
-![CrewDesk Git Wiki UI showing topic pages, backlinks, and structure checks](../screenshots/wiki.png)
+![OmaHQ Git Wiki UI showing topic pages, backlinks, and structure checks](../screenshots/wiki.png)
 
 ## 4. Acquiring and Organizing Knowledge: Goal-Driven Learning, Links, and Multi-Task Indexes
 
@@ -176,5 +176,5 @@ Looking back, the lasting idea from that talk is simpler than any specific frame
 
 **References & Source Code:**
 - External reading: [Karpathy's LLM Wiki Gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) · [Vishal Mysore: RAG vs. Agent Memory vs. LLM Wiki](https://dev.to/vishalmysore/rag-vs-agent-memory-vs-llm-wiki-a-practical-comparison-1oo6)
-- Code cited in this post: [wiki/domain.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/wiki/domain.ts) · [wiki/service.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/wiki/service.ts) · [recall/cues.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/recall/cues.ts) · [embedding/vector-recall.ts](https://github.com/Chengchcc/crewdesk/blob/master/packages/embedding/src/vector-recall.ts)
+- Code cited in this post: [wiki/domain.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/wiki/domain.ts) · [wiki/service.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/wiki/service.ts) · [recall/cues.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/recall/cues.ts) · [embedding/vector-recall.ts](https://github.com/Chengchcc/oma-hq/blob/master/packages/embedding/src/vector-recall.ts)
 - Related ADRs: [ADR 0078](../adr/0078-one-knowledge-surface.md) · [ADR 0065](../adr/0065-memory-producer.md) · [ADR 0058](../adr/0058-unified-recall.md)

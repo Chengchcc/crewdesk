@@ -1,6 +1,6 @@
 ---
 title: Architecture Index
-description: Entry point for CrewDesk's current-state architecture docs — task-based reading router, flat subsystem map, canonical glossary, global invariants, and wiki rules
+description: Entry point for OmaHQ's current-state architecture docs — task-based reading router, flat subsystem map, canonical glossary, global invariants, and wiki rules
 tags: [index, overview, conventions]
 ---
 
@@ -8,7 +8,7 @@ tags: [index, overview, conventions]
 
 > **Language:** **English (canonical)** · [简体中文入口](./README.zh-CN.md) (Chinese mirrors available for [Index](./README.zh-CN.md), [System Overview](./system-overview.zh-CN.md), and [Design Philosophy](./design-philosophy.zh-CN.md); all deep subsystem specs are English single-source).
 
-This directory is the **current-state** technical specification of CrewDesk (`my-agent-team`). Every page documents what the code does **today**, anchored to verified repository paths, concrete schemas, defaults, and invariants. CI enforces link integrity, frontmatter presence, vocabulary hygiene, and code-path existence via `bun run audit:docs` (`scripts/audit-docs.ts`).
+This directory is the **current-state** technical specification of OmaHQ (`my-agent-team`). Every page documents what the code does **today**, anchored to verified repository paths, concrete schemas, defaults, and invariants. CI enforces link integrity, frontmatter presence, vocabulary hygiene, and code-path existence via `bun run audit:docs` (`scripts/audit-docs.ts`).
 
 - **Future work / unbuilt features** live in [`../roadmap.md`](../roadmap.md).
 - **Historical rationale & superseded decisions** live in [`../adr/README.md`](../adr/README.md).

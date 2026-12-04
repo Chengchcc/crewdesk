@@ -1,6 +1,6 @@
 ---
 title: System Overview
-description: End-to-end architecture of CrewDesk — PA + Worker team topology, process container map, ownership boundaries, the single Agent Run execution pipeline, failure rules, and global invariants
+description: End-to-end architecture of OmaHQ — PA + Worker team topology, process container map, ownership boundaries, the single Agent Run execution pipeline, failure rules, and global invariants
 tags: [overview, runtime, backend]
 ---
 
@@ -8,7 +8,7 @@ tags: [overview, runtime, backend]
 
 > **Language:** **English (canonical)** · [简体中文](./system-overview.zh-CN.md)
 
-CrewDesk (`my-agent-team`) is a single-node, Bun + SQLite control plane that coordinates a team of AI coding agents across four CLI harnesses (`oma`, `claude`, `pi`, `omp`) behind one Agent Client Protocol (ACP) rail and exposes one synchronized truth to Web, Lark/Feishu, and workspace PTY terminals.
+OmaHQ (`my-agent-team`) is a single-node, Bun + SQLite control plane that coordinates a team of AI coding agents across four CLI harnesses (`oma`, `claude`, `pi`, `omp`) behind one Agent Client Protocol (ACP) rail and exposes one synchronized truth to Web, Lark/Feishu, and workspace PTY terminals.
 
 ## Authoritative files
 
@@ -26,7 +26,7 @@ CrewDesk (`my-agent-team`) is a single-node, Bun + SQLite control plane that coo
 ## Container & Process Topology
 
 ```text
-CrewDesk Control Plane
+OmaHQ Control Plane
 ───────────────────────────────────────────────────────────────────────────────
 Web Console (Next.js 15, :3001) ──HTTP BFF + /ws/ahp + /ws/coding──┐
                                                                    ├─→ Product Backend (Elysia, :3000)
@@ -50,11 +50,11 @@ User Terminal ──→ oma (tui / print / json) ──→ @chengchenccc/ai (LLM
 - **Surfaces over Product Backend** are **Web** and **Lark Bot**:
   - **Web** never holds backend credentials in the browser; `/api/bff/[...path]` validates the `maw_session` cookie and injects `x-auth-token` server-side. Real-time updates travel over `/ws/ahp` and `/ws/coding/:id` using 60-second single-use tickets; there are no SSE routes left in the backend.
   - **Lark bots** run one process per PA agent (supervised by `DevLarkBotRegistry` in dev or `systemd` template `my-agent-team-lark-bot@<agent>` in production), speak directly to Feishu OpenAPI for streaming CardKit cards, and subscribe to backend state over `/ws/ahp`.
-- **Oma (`apps/oh-my-agent`) is NOT a surface client of Product Backend.** In `tui` / `print` / `json` modes it is a self-contained runtime talking directly to LLM providers (`@chengchenccc/ai`) and local workspace/JSONL session files. Inside CrewDesk it runs strictly as a child process — either as an ephemeral ACP harness (`oma --mode acp`) per Agent Run or inside a Coding `bun-pty` terminal pane.
+- **Oma (`apps/oh-my-agent`) is NOT a surface client of Product Backend.** In `tui` / `print` / `json` modes it is a self-contained runtime talking directly to LLM providers (`@chengchenccc/ai`) and local workspace/JSONL session files. Inside OmaHQ it runs strictly as a child process — either as an ephemeral ACP harness (`oma --mode acp`) per Agent Run or inside a Coding `bun-pty` terminal pane.
 
 ## PA + Worker Team Model
 
-CrewDesk enforces a hard code-level split between two agent roles (ADRs 0049, 0072, 0074):
+OmaHQ enforces a hard code-level split between two agent roles (ADRs 0049, 0072, 0074):
 
 | Role | Responsibility | Code-enforced boundary |
 |---|---|---|

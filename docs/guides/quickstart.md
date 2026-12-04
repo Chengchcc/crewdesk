@@ -1,20 +1,20 @@
 ---
 title: Quickstart
-description: Install CrewDesk in two minutes with the prebuilt CLI + Gateway bundle or from source, sign in, and run your first task.
+description: Install OmaHQ in two minutes with the prebuilt CLI + Gateway bundle or from source, sign in, and run your first task.
 ---
 
 # Quickstart
 
 > **Language:** **English** · [简体中文](./quickstart.zh-CN.md)
 
-CrewDesk runs on a single **Bun + SQLite** process pair — no Docker Compose, no Postgres, and no Redis required.
+OmaHQ runs on a single **Bun + SQLite** process pair — no Docker Compose, no Postgres, and no Redis required.
 
 ## Option 1: Prebuilt CLI + Gateway (Fastest)
 
 Install `oma` together with the prebuilt backend + web gateway bundle (requires `tar` and `zstd`; Bun is installed automatically if missing):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up        # foreground; use `oma gateway up -d` for background
 ```
 
@@ -41,8 +41,8 @@ Code (`~/.oma/gateway/`) and state (`~/.oma/gateway-data/`) stay strictly separa
 **Prerequisites**: Bun `>= 1.3.14` (`1.4.4` in CI), `ripgrep`, `bubblewrap`, and `openssl`.
 
 ```bash
-git clone https://github.com/Chengchcc/crewdesk.git
-cd crewdesk
+git clone https://github.com/Chengchcc/oma-hq.git
+cd oma-hq
 bun install
 export ANTHROPIC_API_KEY=sk-ant-...   # or configure any provider via dev:backend + dev:web
 bun run dev

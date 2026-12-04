@@ -6,7 +6,7 @@ tags: [oma, runtime, compaction, context]
 
 # Compaction
 
-CrewDesk has **two distinct compaction mechanisms** that must not be confused:
+OmaHQ has **two distinct compaction mechanisms** that must not be confused:
 1. **`oma` internal compaction (`compactSession`)** — runs inside the `oma` runtime over `oma`'s own session transcript; preserves structured state across repeated compactions (ADR 0053).
 2. **Backend `POST /api/conversations/:id/compact`** — folds older `agent_context_entry` rows in SQLite into a `ProductSummaryEntry` for first-turn branch projections; **it does not rewrite an active ACP child's native session** once `cli_session_ref` is bound.
 

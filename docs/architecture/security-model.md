@@ -6,7 +6,7 @@ tags: [security, sandbox, auth, oma, debt]
 
 # Security Model
 
-CrewDesk is designed for a **single-operator, local / self-hosted deployment** (ADR 0026). Web login, BFF, and Product Backend share one operator identity; **there is no multi-tenant isolation** across SQLite tables. Do not expose CrewDesk directly to untrusted multi-user networks without addressing the network-exposure items in the debt register below.
+OmaHQ is designed for a **single-operator, local / self-hosted deployment** (ADR 0026). Web login, BFF, and Product Backend share one operator identity; **there is no multi-tenant isolation** across SQLite tables. Do not expose OmaHQ directly to untrusted multi-user networks without addressing the network-exposure items in the debt register below.
 
 ## Authoritative files
 

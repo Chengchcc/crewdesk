@@ -404,7 +404,7 @@ export function createEvalService(deps: EvalServiceDeps) {
       dir = wt.path;
       baseCleanup = wt.cleanup;
     } else {
-      dir = mkdtempSync(join(tmpdir(), `crewdesk-eval-${evalCase.id}-`));
+      dir = mkdtempSync(join(tmpdir(), `oma-hq-eval-${evalCase.id}-`));
       baseCleanup = async () => {
         rmSync(dir, { recursive: true, force: true });
       };

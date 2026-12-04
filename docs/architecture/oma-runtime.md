@@ -6,7 +6,7 @@ tags: [oma, runtime, tools, tui, delegation, orchestrate, settings, worktree]
 
 # Oma Runtime
 
-`apps/oh-my-agent` (`@chengchenccc/oh-my-agent`) is CrewDesk's in-repo coding agent CLI and runtime. It runs standalone (`print`, `json`, `tui` modes) and as a Product Backend harness (`oma --mode acp`). Core runtime modules (`src/core/runtime/`) are strictly decoupled from `modes/`, `core/gateway/`, and `core/update/` (enforced by `scripts/audit-contracts.ts`), and depend only on `@chengchenccc/message`'s `ChatModel` contract.
+`apps/oh-my-agent` (`@chengchenccc/oh-my-agent`) is OmaHQ's in-repo coding agent CLI and runtime. It runs standalone (`print`, `json`, `tui` modes) and as a Product Backend harness (`oma --mode acp`). Core runtime modules (`src/core/runtime/`) are strictly decoupled from `modes/`, `core/gateway/`, and `core/update/` (enforced by `scripts/audit-contracts.ts`), and depend only on `@chengchenccc/message`'s `ChatModel` contract.
 
 ## Authoritative files
 

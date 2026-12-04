@@ -79,7 +79,7 @@ export function createFsEvalSuiteStore(root: string): EvalSuiteStore {
       stdout: "pipe",
       stderr: "pipe",
     });
-    Bun.spawnSync(["git", "config", "user.name", "CrewDesk Evals"], {
+    Bun.spawnSync(["git", "config", "user.name", "OmaHQ Evals"], {
       cwd: dir,
       stdout: "pipe",
       stderr: "pipe",

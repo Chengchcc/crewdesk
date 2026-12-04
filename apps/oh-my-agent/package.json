@@ -46,7 +46,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Chengchcc/crewdesk.git",
+    "url": "git+https://github.com/Chengchcc/oma-hq.git",
     "directory": "apps/oh-my-agent"
   }
 }

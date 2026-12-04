@@ -6,7 +6,7 @@
 
 ## 背景与问题
 
-CrewDesk 当前的观察页面（`/system` 与 `/system/runs/[runId]`）仅覆盖了基础的运行清单、进程 RSS 与单张 Token 面积图，远不足以支撑团队对 Agent 系统的两大核心诉求：**性能观察（Performance & Reliability Observability）** 与 **功能评测（Skill / Workflow / Agent Functional Evals）**。
+OmaHQ 当前的观察页面（`/system` 与 `/system/runs/[runId]`）仅覆盖了基础的运行清单、进程 RSS 与单张 Token 面积图，远不足以支撑团队对 Agent 系统的两大核心诉求：**性能观察（Performance & Reliability Observability）** 与 **功能评测（Skill / Workflow / Agent Functional Evals）**。
 
 盘点现有代码（`apps/web/src/app/(main)/system/page.tsx`、[runtime-ops/store.ts](../../apps/backend/src/features/runtime-ops/store.ts)、[RunWaterfall.tsx](../../apps/web/src/components/ops/RunWaterfall.tsx)）后，具体存在 6 处结构性缺口：
 
@@ -25,7 +25,7 @@ CrewDesk 当前的观察页面（`/system` 与 `/system/runs/[runId]`）仅覆�
 
 遵循 [设计哲学](../architecture/design-philosophy.md)（**统一本体、不复制语义；暴露领域、隐藏机制；边界要硬、概念要少**）：
 
-> **CrewDesk 不再造一套外挂式通用 Trace/Span 平台，也不维护第二套评测 Runner。性能观察直接扎根于 `Agent Run` 与 `Workflow Execution` 单一事实源；功能评测只引入 `EvalSuite` 与 `EvalRun` 两个领域对象，其每一次评测执行本身就是一次受隔离的真实 `Agent Run` 或 `Workflow Execution`。**
+> **OmaHQ 不再造一套外挂式通用 Trace/Span 平台，也不维护第二套评测 Runner。性能观察直接扎根于 `Agent Run` 与 `Workflow Execution` 单一事实源；功能评测只引入 `EvalSuite` 与 `EvalRun` 两个领域对象，其每一次评测执行本身就是一次受隔离的真实 `Agent Run` 或 `Workflow Execution`。**
 
 ## 架构决策
 
@@ -140,7 +140,7 @@ CrewDesk 当前的观察页面（`/system` 与 `/system/runs/[runId]`）仅覆�
 
 ## 拒绝的方案
 
-1. **强依赖外部 OTel Collector / ClickHouse / Langfuse 部署**：CrewDesk 定位于单机零外部运维依赖（单一 SQLite 文件），内置控制面已持有全部执行事实；若未来需要对接外部监控系统，只需在 `agent_run_event` 侧挂只读 OTLP 导出器，不改变内部真相源。
+1. **强依赖外部 OTel Collector / ClickHouse / Langfuse 部署**：OmaHQ 定位于单机零外部运维依赖（单一 SQLite 文件），内置控制面已持有全部执行事实；若未来需要对接外部监控系统，只需在 `agent_run_event` 侧挂只读 OTLP 导出器，不改变内部真相源。
 2. **新建平行的 `trace` / `span` 表或独立评测 Runner**：违反 [设计哲学](../architecture/design-philosophy.md) 单一本体原则，会导致生产执行与评测执行出现行为漂移（测的不是线上跑的同一套代码）。
 3. **评测集仅存 SQLite 不落盘**：无法进行 Git 版本对比、PR 审查与 CLI/CI 复用，也与 ADR 0084 的 Workflow 文件模型割裂。
 4. **默认所有 Case 启用 LLM-as-a-Judge**：慢、贵、评分漂移大；80% 的 Skill 触发、工具路径、Workflow 路由与代码校验应由 Layer 1 硬断言 + Layer 2 轨迹预算零成本拦截，LLM Judge 仅作可选补充。

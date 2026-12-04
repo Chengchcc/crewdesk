@@ -10,7 +10,7 @@ image: screenshots/llm-wiki-vs-rag-memory-zh.svg
 
 我最初系统了解 **LLM Wiki**，是因为听了一场关于「如何让评审 Agent 的知识库在使用中持续完善」的讲座。
 
-在这之前，我在自己的多 Agent 项目 [CrewDesk](https://github.com/Chengchcc/crewdesk) 里走的是最常见的路：接一套带 Embedding 的向量知识包，再加一套本地 SQLite 向量记忆库。用下来却很别扭，知识包几乎没人维护，库里一直只有 2 条内置数据；而我自己记架构决定和故障复盘，最后全写进了 Git 里的 Markdown。
+在这之前，我在自己的多 Agent 项目 [OmaHQ](https://github.com/Chengchcc/oma-hq) 里走的是最常见的路：接一套带 Embedding 的向量知识包，再加一套本地 SQLite 向量记忆库。用下来却很别扭，知识包几乎没人维护，库里一直只有 2 条内置数据；而我自己记架构决定和故障复盘，最后全写进了 Git 里的 Markdown。
 
 那场讲座前半段聊怎么给评审 Agent 补上知识反馈机制，后半段则把问题推深了一层：**知识管理真正要解决的，不是「选 Markdown 还是选向量库」，而是怎么保留知识的适用语境、怎么让知识在真实使用中被纠错，以及「维护知识」和「优化召回」的边界到底划在哪里。**
 
@@ -56,7 +56,7 @@ image: screenshots/llm-wiki-vs-rag-memory-zh.svg
   - 去掉「美国」，适用范围变了；
   - 去掉「数据主权场景」，业务背景变了；
   - 去掉「部分」，结论的程度也变了。
-- 放到工程实践里也一样。我在 CrewDesk 里踩过一个真实安全坑：本地单机 CLI 模式下，允许自动把 Agent 写的 `.oma/memory/learned.md` 同步进本地记忆库；但在服务端多 Agent 模式下必须禁止，否则代码库或子 Worker 写入的不可信内容就会变成持久提示词注入。如果只记一句「禁止自动同步 `learned.md`」，丢掉「仅限服务端多 Agent 模式」这个语境，本地 CLI 的开发就会被误导。
+- 放到工程实践里也一样。我在 OmaHQ 里踩过一个真实安全坑：本地单机 CLI 模式下，允许自动把 Agent 写的 `.oma/memory/learned.md` 同步进本地记忆库；但在服务端多 Agent 模式下必须禁止，否则代码库或子 Worker 写入的不可信内容就会变成持久提示词注入。如果只记一句「禁止自动同步 `learned.md`」，丢掉「仅限服务端多 Agent 模式」这个语境，本地 CLI 的开发就会被误导。
 
 所以原子知识完全可以是一句不短的话，只要它能在独立语境下把边界说清。落到 Markdown 文件里，我在 Frontmatter 里强制要求写清来源（`sources`）与替代链（`supersedes`），正文开头直接点明适用范围：
 
@@ -179,5 +179,5 @@ return withPageLock(input.path, async () => {
 
 **参考与源码：**
 - 外部阅读：[Karpathy LLM Wiki Gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) · [Vishal Mysore: RAG vs. Agent Memory vs. LLM Wiki](https://dev.to/vishalmysore/rag-vs-agent-memory-vs-llm-wiki-a-practical-comparison-1oo6)
-- 文中代码出处：[wiki/domain.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/wiki/domain.ts) · [wiki/service.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/wiki/service.ts) · [recall/cues.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/recall/cues.ts) · [embedding/vector-recall.ts](https://github.com/Chengchcc/crewdesk/blob/master/packages/embedding/src/vector-recall.ts)
+- 文中代码出处：[wiki/domain.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/wiki/domain.ts) · [wiki/service.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/wiki/service.ts) · [recall/cues.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/recall/cues.ts) · [embedding/vector-recall.ts](https://github.com/Chengchcc/oma-hq/blob/master/packages/embedding/src/vector-recall.ts)
 - 相关决策记录：[ADR 0078](../adr/0078-one-knowledge-surface.md) · [ADR 0065](../adr/0065-memory-producer.md) · [ADR 0058](../adr/0058-unified-recall.md)

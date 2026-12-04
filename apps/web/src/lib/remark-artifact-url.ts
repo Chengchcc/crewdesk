@@ -29,7 +29,7 @@ function splitResourceLinks(value: string): MdastNode[] {
   return nodes;
 }
 
-/** Convert bare CrewDesk domain URIs (`artifacts://`, `requirement://`,
+/** Convert bare OmaHQ domain URIs (`artifacts://`, `requirement://`,
  *  `workflow://`, `wiki://`, `project://`, `chat://`, `agent://`, plus legacy
  *  `conversation:<id>:<from>-<to>`) in markdown text nodes into links so the
  *  Markdown `a` renderer turns them into semantic chips/cards. Skips code

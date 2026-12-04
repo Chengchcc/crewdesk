@@ -1,22 +1,22 @@
 ---
 title: Documentation Overview
-description: Complete CrewDesk documentation — built around Attention Management and an AI-Native Engineering Loop on a single Bun + SQLite stack.
+description: Complete OmaHQ documentation — built around Attention Management and an AI-Native Engineering Loop on a single Bun + SQLite stack.
 ---
 
-# CrewDesk Documentation
+# OmaHQ Documentation
 
 > **Language:** **English** · [简体中文](./user-guide.zh-CN.md)
 
-**CrewDesk** is a self-hosted **AI-native engineering team console** designed around **human attention management** on a single **Bun + SQLite** stack.
+**OmaHQ** is a self-hosted **AI-native engineering team console** designed around **human attention management** on a single **Bun + SQLite** stack.
 
-Scaling from one coding agent to a multi-agent team breaks human attention long before it hits token limits. CrewDesk organizes the entire product around two pillars:
+Scaling from one coding agent to a multi-agent team breaks human attention long before it hits token limits. OmaHQ organizes the entire product around two pillars:
 
 | Pillar | What It Solves | Key Capabilities |
 |---|---|---|
 | **Attention Management** | Protects you from terminal sprawl, worker back-and-forth, and raw log scanning so you spend energy only on irreducible decisions. | [PA Front Desk & `/today`](./chat.md), persistent [Ask Q&A & Fail-Closed Approvals](./approvals.md), [Two-Agent Delivery Gate](./requirements.md), `Propose ≠ Save`, and zero-log [AI Health Brief](./observability.md). |
 | **AI-Native Engineering Loop** | Turns every chat turn, failure, and delivery into an addressable, replayable, self-improving engineering loop. | [4 Harnesses over ACP](./harnesses.md), 7 `@ Cite` [Domain URIs & Live HTML Previews](./artifacts.md), [Rewind/Replay Knob-Tuning](./chat.md), [Functional Evals & Auto-Tune Regression Gate](./observability.md), and [Git Wiki](./wiki.md). |
 
-> **New here?** Jump straight to [Quickstart](./quickstart.md) to launch CrewDesk locally in two minutes.
+> **New here?** Jump straight to [Quickstart](./quickstart.md) to launch OmaHQ locally in two minutes.
 
 ## Start
 

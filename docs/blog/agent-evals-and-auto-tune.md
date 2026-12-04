@@ -16,7 +16,7 @@ Most teams slide into one of two traps. Either they run two manual sanity chats 
 
 The reason is structural: **a standalone script tests a stunt double, not your production agent.** The parts that actually break — tool registries, permission checks, progressive skill loading, Git worktree isolation, and compaction — are bypassed completely.
 
-This post walks through how I built evals directly on top of the real runtime in [CrewDesk](https://github.com/Chengchcc/crewdesk): isolating live trials, layering deterministic graders before LLM judges, tracking `pass^k` instead of `pass@1`, and where human judgment still cannot be automated away.
+This post walks through how I built evals directly on top of the real runtime in [OmaHQ](https://github.com/Chengchcc/oma-hq): isolating live trials, layering deterministic graders before LLM judges, tracking `pass^k` instead of `pass@1`, and where human judgment still cannot be automated away.
 
 ![Production telemetry to Git eval suites, isolated real runtime, 3-layer graders, pass^k A/B diff, and human-gated Auto-Tune](../screenshots/eval-flywheel.svg)
 
@@ -142,6 +142,6 @@ The limits are equally plain: evals only guard against failure modes you have al
 ---
 
 **Source Code & Related Reading:**
-- Graders & multi-turn mock answers: [graders.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/evals/graders.ts) · [mock-ask.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/evals/mock-ask.ts)
+- Graders & multi-turn mock answers: [graders.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/evals/graders.ts) · [mock-ask.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/evals/mock-ask.ts)
 - ADR & guide: [ADR 0085](../adr/0085-observability-telemetry-and-evals.md) · [Observability & Evals Guide](../../docs/observability/)
 - Companion posts: [Open Loop vs. Closed Loop: Understanding Workflow and Super Agent Through Loop Engineering](../workflow-vs-super-agent/) · [LLM Wiki and Agent Knowledge Management](../llm-wiki-vs-rag-memory/)

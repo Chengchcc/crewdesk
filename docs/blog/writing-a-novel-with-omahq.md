@@ -8,7 +8,7 @@ image: screenshots/novel-studio-pipeline.svg
 
 # Why Single-Prompt AI Fiction Breaks After Chapter 5 — and How a Git Story Bible + Audit Workflow Fixes It
 
-I originally built [CrewDesk](https://github.com/Chengchcc/crewdesk) for software teams, then tested it on a 100k-word open-source hard sci-fi serial — [**The Bubble Constant**](https://github.com/Chengchcc/bubble-constant) (10 of 18 chapters completed). Fiction turned out to be an unforgiving stress test for multi-agent architecture.
+I originally built [OmaHQ](https://github.com/Chengchcc/oma-hq) for software teams, then tested it on a 100k-word open-source hard sci-fi serial — [**The Bubble Constant**](https://github.com/Chengchcc/bubble-constant) (10 of 18 chapters completed). Fiction turned out to be an unforgiving stress test for multi-agent architecture.
 
 A long novel hits the exact same four failure modes as a large codebase:
 
@@ -32,7 +32,7 @@ Stuffing tens of thousands of words of lore into a system prompt wrecks context 
 
 The non-negotiable rule is **separating canon from brainstorming**: the Archivist may update `/wiki` *only* after the author approves a chapter. Unapproved ideas stay in chat or tracked requirements so abandoned subplots never leak into later chapters.
 
-![CrewDesk Git Wiki UI organizing Story Bible pages with citations and structure checks](../screenshots/wiki.png)
+![OmaHQ Git Wiki UI organizing Story Bible pages with citations and structure checks](../screenshots/wiki.png)
 
 ## 2. Four Isolated Roles With Code-Enforced Boundaries
 

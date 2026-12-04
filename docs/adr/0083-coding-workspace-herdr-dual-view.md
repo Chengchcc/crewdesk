@@ -6,7 +6,7 @@
 
 ## 背景
 
-CrewDesk 的 `/coding` 页面已经具备 Herdr（`herdr.dev`，“tmux for AI coding agents”）最底层的一块基建：后端进程托管可断连重连的 `bun-pty` 终端（`apps/backend/src/features/coding/terminal-registry.ts`）、基于单次票据的 `/ws/coding/:id` WebSocket 转发与 ring-buffer 回放、以及重启后的布局恢复（SQLite `coding_terminal` 表）。
+OmaHQ 的 `/coding` 页面已经具备 Herdr（`herdr.dev`，“tmux for AI coding agents”）最底层的一块基建：后端进程托管可断连重连的 `bun-pty` 终端（`apps/backend/src/features/coding/terminal-registry.ts`）、基于单次票据的 `/ws/coding/:id` WebSocket 转发与 ring-buffer 回放、以及重启后的布局恢复（SQLite `coding_terminal` 表）。
 
 但从产品形态与真机使用看，当前 `/coding` 仍停留在“通用终端列表 + 扁平 Worktree 列表”的雏形，与“**同一件事拥有「Conversation 视角」与「Coding 视角」**”的核心心智存在五个结构性缺口：
 
@@ -20,7 +20,7 @@ CrewDesk 的 `/coding` 页面已经具备 Herdr（`herdr.dev`，“tmux for AI c
    - 后台通过 ACP 派单执行的 Worker Run（`agent_run` 状态为 `running`/`waiting`）和人类在 `/coding` 打开的交互式 PTY 运行在同一个 ADR 0077 需求工作树（`workspace.path`）上；
    - 当前 `/coding` 看不到同一工作区上正在跑的 ACP Run，人打开 PTY 直接改代码或切分支时没有任何防撞提示。
 4. **终端启动硬编码 `oma` 单一 CLI，且 respawn 丢失 `workspaceId`**：
-   - `TerminalKind` 仅支持 `"shell" | "oma"`，面板只有单一 `oma` 启动按钮，无法按成员配置或用户选择在 PTY 中启动 CrewDesk 已注册的其他 harness（`claude`、`pi`、`omp`）；
+   - `TerminalKind` 仅支持 `"shell" | "oma"`，面板只有单一 `oma` 启动按钮，无法按成员配置或用户选择在 PTY 中启动 OmaHQ 已注册的其他 harness（`claude`、`pi`、`omp`）；
    - `launch-oma` 与 `respawn` 调用 `resolveTarget(info.projectId, info.agentId)` 时漏传 `info.workspaceId`，在多需求工作树并存时会落回错误目录。
 5. **非 `oma` Harness 缺少语义状态检测**：
    - 只有 `oma` 通过 `.oma/agent-status.json`（ADR 0029）上报 `working / blocked / idle`；在 PTY 中运行 `claude` / `pi` / `omp` 时侧栏与页头永远只显示泛化的 `running`，无法像 Herdr 一样一眼分辨哪个窗格在干活、哪个窗格卡在授权确认。

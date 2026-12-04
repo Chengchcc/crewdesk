@@ -7,7 +7,7 @@ description: Track durable goals, constraints, and acceptance criteria in /requi
 
 > **Language:** **English** · [简体中文](./requirements.zh-CN.md)
 
-Chat threads scroll out of sight; engineering goals and verification standards should stay structured and auditable across weeks. CrewDesk binds **Requirements** and the **Two-Agent Delivery Gate** directly into every delivery.
+Chat threads scroll out of sight; engineering goals and verification standards should stay structured and auditable across weeks. OmaHQ binds **Requirements** and the **Two-Agent Delivery Gate** directly into every delivery.
 
 ![Tracked Requirements](../screenshots/requirements.png)
 
@@ -30,7 +30,7 @@ Open **Work → Requirements** to inspect all open and completed engineering goa
 
 ## Two-Agent Delivery Gate
 
-A single coding agent grading its own work routinely misses subtle regressions. CrewDesk enforces a deterministic **Two-Agent Delivery Gate** in the backend:
+A single coding agent grading its own work routinely misses subtle regressions. OmaHQ enforces a deterministic **Two-Agent Delivery Gate** in the backend:
 
 1. **Coder delivers on `agent/<runId>`**: the worker pushes changes only to an isolated branch and uploads verification evidence / `artifacts://`.
 2. **Automatic verification stamp**: unless a **second distinct teammate** (such as a Reviewer or QA worker) has completed an independent read-only check *after* the Coder's final file edit, the backend stamps the delivery **Unverified**. The model cannot talk around this rule.

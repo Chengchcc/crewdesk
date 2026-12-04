@@ -16,7 +16,7 @@ image: screenshots/eval-flywheel-zh.svg
 
 原因很简单：**离线脚本测的是线上 Agent 的假替身。** 真正容易出岔子的工具注册表、权限拦截、渐进式 Skill 加载、Git worktree 隔离和上下文压缩，全被外挂脚本绕过去了。
 
-这篇笔记记录我在开源项目 [CrewDesk](https://github.com/Chengchcc/crewdesk) 里从零搭这套评测体系时的几个核心取舍：为什么不另写 Runner、为什么把代码断言排在 LLM 裁判前面、为什么单看 `pass@1` 会骗人，以及这套体系至今仍绕不开的人工边界。
+这篇笔记记录我在开源项目 [OmaHQ](https://github.com/Chengchcc/oma-hq) 里从零搭这套评测体系时的几个核心取舍：为什么不另写 Runner、为什么把代码断言排在 LLM 裁判前面、为什么单看 `pass@1` 会骗人，以及这套体系至今仍绕不开的人工边界。
 
 ![生产遥测到评测与 Auto-Tune 的闭环：真实遥测沉淀为 Git 评测集、隔离真实执行引擎、三层评分器、pass^k A/B Diff 与 Proposal 回归门禁](../screenshots/eval-flywheel-zh.svg)
 
@@ -162,6 +162,6 @@ case "tool_forbidden": {
 ---
 
 **源码与延伸阅读：**
-- 评分器与多轮追问模拟：[graders.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/evals/graders.ts) · [mock-ask.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/backend/src/features/evals/mock-ask.ts)
+- 评分器与多轮追问模拟：[graders.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/evals/graders.ts) · [mock-ask.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/backend/src/features/evals/mock-ask.ts)
 - 相关决策与文档：[ADR 0085](../adr/0085-observability-telemetry-and-evals.md) · [可观测性与评测指南](../../docs/zh/observability/)
 - 系列文章：[Open Loop 与 Closed Loop：从 Loop Engineering 看 Workflow 和 Super Agent 的边界](../workflow-vs-super-agent/) · [LLM Wiki 与 Agent 知识管理](../llm-wiki-vs-rag-memory/)

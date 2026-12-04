@@ -78,7 +78,7 @@ Loop Engineering 的核心主张很直接：**把「检查与接续」也放进�
 
 实际写过自动修复循环的人都知道，**明确的验收条件只能让失败可见、让停止条件清楚，但既不能保证 Agent 一定修得好，也不能保证成本有上界。** 测试本身还可能覆盖不足，模型偶尔也会为了过检去改弱断言，或者卡在同一个报错里连续烧掉几十轮 Token。
 
-因此，在真实工程里落地 Loop Engineering，除了验收条件，必须从代码层补齐三道硬护栏。下面这几段来自我在 [CrewDesk](https://github.com/Chengchcc/crewdesk) 里的实际实现，思路可以独立复用：
+因此，在真实工程里落地 Loop Engineering，除了验收条件，必须从代码层补齐三道硬护栏。下面这几段来自我在 [OmaHQ](https://github.com/Chengchcc/oma-hq) 里的实际实现，思路可以独立复用：
 
 ### 1. 返工边必须带预算上限与人工退出门
 
@@ -108,7 +108,7 @@ Loop Engineering 的核心主张很直接：**把「检查与接续」也放进�
 - 往往前半段是 **Open Loop**（和前台 Super Agent 聊需求、派人调研查根因），查清之后立刻转入标准 **Closed Loop**（修代码 → 跑测试 → 独立验收 → 人工终审）；
 - 反过来，**Closed Loop** 停在审批门或预算门前，人临时决定改方向，又需要切回 **Open Loop** 临场探索，调顺后再接回固定流程。
 
-如果把对话控制台和工作流画布做成两套孤立系统，一旦中途换挡，只能靠人手动搬上下文。我在 CrewDesk 里通过 [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) 把两者放进了**同一棵父子会话树与同一份共享 Git worktree**：
+如果把对话控制台和工作流画布做成两套孤立系统，一旦中途换挡，只能靠人手动搬上下文。我在 OmaHQ 里通过 [ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md) 把两者放进了**同一棵父子会话树与同一份共享 Git worktree**：
 - 前台 PA 自主 `dispatch` 对应 Open Loop（手动驾驶）；
 - Workflow DAG 挂在同一宿主会话上运行，拉起的每个 Worker 子会话都设 `parentConversationId = hostConversationId`，确定性脚本节点跑完直接向宿主账本写一对 0 Token 的合成 `tool_use` / `tool_result` 消息，这样无论界面查看还是中途切回 PA 接管，上下文和代码现场都是连续的。
 
@@ -124,5 +124,5 @@ Loop Engineering 真正有价值的地方，不是让 Agent 永不停歇地自�
 
 **延伸阅读与源码参考：**
 - 姊妹篇：[LLM Wiki 与 Agent 知识管理：保留适用语境、使用中纠错，以及召回与维护的边界](../llm-wiki-vs-rag-memory/)
-- 演进实录：[从 Agent Loop 到 Loop Engineering：为什么 CrewDesk 把循环拆成「无环工作流 + 预算返工」](../from-agent-loop-to-workflow-engine/)
+- 演进实录：[从 Agent Loop 到 Loop Engineering：为什么 OmaHQ 把循环拆成「无环工作流 + 预算返工」](../from-agent-loop-to-workflow-engine/)
 - 相关决策记录：[ADR 0042（返工即新尝试）](../adr/0042-workflow-rework-as-new-attempts.md) · [ADR 0084（共享 Worktree 工作流）](../adr/0084-workflow-as-pa-managed-team-sop.md) · [ADR 0086（统一 PA 与 Workflow 会话树）](../adr/0086-unify-workflow-and-pa-dispatch.md)

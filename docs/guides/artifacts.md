@@ -1,13 +1,13 @@
 ---
 title: Artifacts, Domain URIs & Live Previews
-description: Address every CrewDesk entity with 7 unified domain URIs, inspect inline chips and sandboxed HTML/SVG/image previews right inside chat, and browse the Evidence Gallery (/artifacts).
+description: Address every OmaHQ entity with 7 unified domain URIs, inspect inline chips and sandboxed HTML/SVG/image previews right inside chat, and browse the Evidence Gallery (/artifacts).
 ---
 
 # Artifacts, Domain URIs & Live Previews
 
 > **Language:** **English** · [简体中文](./artifacts.zh-CN.md)
 
-Every durable entity in CrewDesk — artifacts, requirements, workflows, wiki pages, projects, chats, and agents — is addressable through a **unified domain resource URI scheme** shared across the Web UI, Markdown renderer, and the PA's `resource_read` tool.
+Every durable entity in OmaHQ — artifacts, requirements, workflows, wiki pages, projects, chats, and agents — is addressable through a **unified domain resource URI scheme** shared across the Web UI, Markdown renderer, and the PA's `resource_read` tool.
 
 ## Unified Domain Resource URIs (7 Protocols)
 

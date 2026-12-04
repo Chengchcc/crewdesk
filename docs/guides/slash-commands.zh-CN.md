@@ -7,7 +7,7 @@ description: 内置会话斜杠命令（/clear、/compact、/stop、/title、/ex
 
 > **语言：** [English](./slash-commands.md) · **简体中文**
 
-在输入框开头输入 `/` 或点击 **/ Commands** 即可唤起命令面板。CrewDesk 将**客户端即时会话命令**与基于 Product MCP 的 **11 个按角色分流渐进式技能**统一收口在同一入口。
+在输入框开头输入 `/` 或点击 **/ Commands** 即可唤起命令面板。OmaHQ 将**客户端即时会话命令**与基于 Product MCP 的 **11 个按角色分流渐进式技能**统一收口在同一入口。
 
 ## 内置会话命令
 

@@ -1,20 +1,20 @@
 ---
 title: 快速安装与启动
-description: 通过预编译 CLI + Gateway 或源码两分钟本地启动 CrewDesk，完成首次登录与模型配置。
+description: 通过预编译 CLI + Gateway 或源码两分钟本地启动 OmaHQ，完成首次登录与模型配置。
 ---
 
 # 快速安装与启动
 
 > **语言：** [English](./quickstart.md) · **简体中文**
 
-CrewDesk 基于单机 **Bun + SQLite** 运行，无需 Docker Compose、Postgres 或 Redis。
+OmaHQ 基于单机 **Bun + SQLite** 运行，无需 Docker Compose、Postgres 或 Redis。
 
 ## 方式一：预编译 CLI + Gateway（推荐，最快跑通）
 
 一条命令安装 `oma` 及预编译的 backend + web 产物（系统需有 `tar` 与 `zstd`，缺 Bun 会自动安装）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up        # 前台运行；加 -d 放后台，健康检查通过后返回
 ```
 
@@ -41,8 +41,8 @@ oma gateway up -d
 **前置依赖**：Bun `>= 1.3.14`（CI 使用 `1.4.4`）、`ripgrep`、`bubblewrap`、`openssl`。
 
 ```bash
-git clone https://github.com/Chengchcc/crewdesk.git
-cd crewdesk
+git clone https://github.com/Chengchcc/oma-hq.git
+cd oma-hq
 bun install
 export ANTHROPIC_API_KEY=sk-ant-...   # 其他厂商可分别启动 dev:backend 与 dev:web
 bun run dev

@@ -7,7 +7,7 @@ description: Configure Anthropic, OpenAI, DeepSeek, Groq, OpenRouter, custom Ope
 
 > **Language:** **English** · [简体中文](./providers.zh-CN.md)
 
-CrewDesk supports both major hosted LLM providers and custom OpenAI/Anthropic-compatible gateways — with strict isolation between provider secrets and agent workspaces.
+OmaHQ supports both major hosted LLM providers and custom OpenAI/Anthropic-compatible gateways — with strict isolation between provider secrets and agent workspaces.
 
 ## Built-In Providers
 

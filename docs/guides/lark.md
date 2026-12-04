@@ -1,24 +1,24 @@
 ---
 title: Lark / Feishu Bot
-description: Sync your CrewDesk Personal Assistant with Lark or Feishu IM over the shared SQLite conversation ledger with strict open_id sender allowlists.
+description: Sync your OmaHQ Personal Assistant with Lark or Feishu IM over the shared SQLite conversation ledger with strict open_id sender allowlists.
 ---
 
 # Lark / Feishu Bot
 
 > **Language:** **English** · [简体中文](./lark.zh-CN.md)
 
-CrewDesk's Lark / Feishu adapter (`apps/lark-bot`) projects the exact same canonical SQLite `conversation_ledger` as the Web console. Start a goal on mobile Lark, approve a tool call or inspect an HTML artifact in Web, and jump straight into a worktree terminal with zero context loss.
+OmaHQ's Lark / Feishu adapter (`apps/lark-bot`) projects the exact same canonical SQLite `conversation_ledger` as the Web console. Start a goal on mobile Lark, approve a tool call or inspect an HTML artifact in Web, and jump straight into a worktree terminal with zero context loss.
 
 ## Setup Wizard (`/channels`)
 
 1. Create a custom bot application in the **Feishu Open Platform** or **Lark Open Platform** with bot capability and long-connection (WebSocket) event subscription enabled.
-2. Open **System → Channels** (`/channels`) in CrewDesk.
+2. Open **System → Channels** (`/channels`) in OmaHQ.
 3. Choose the platform brand (**Feishu** or **Lark**), enter your `App ID` and `App Secret`, and follow the scope-apply shortcut to grant message read/send permissions.
 4. Enable the channel toggle and verify the connection status indicator turns green.
 
 ## Sender Allowlist (`allowed_senders`)
 
-Because CrewDesk follows a single-operator trust model, inbound Lark messages are guarded by an explicit allowlist:
+Because OmaHQ follows a single-operator trust model, inbound Lark messages are guarded by an explicit allowlist:
 
 - Add your own Lark `open_id` (and any explicitly trusted operator IDs) to `agent.lark.allowed_senders`.
 - Messages from unlisted `open_id`s are dropped before reaching any agent.

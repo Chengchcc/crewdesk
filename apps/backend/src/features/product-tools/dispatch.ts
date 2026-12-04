@@ -890,7 +890,7 @@ export const PRODUCT_TOOLS: readonly ProductToolDescriptor[] = [
   {
     name: "resource_read",
     description:
-      "Read any CrewDesk domain resource by its canonical URI: artifacts://<folder>/<file>, requirement://<id>, workflow://<id>[/runs/<executionId>], wiki://<path>, project://<id>, chat://<conversationId>[#seq=<start>[-<end>]], or agent://<id>. Prefer citing these canonical URIs in replies and briefs so humans can click straight through.",
+      "Read any OmaHQ domain resource by its canonical URI: artifacts://<folder>/<file>, requirement://<id>, workflow://<id>[/runs/<executionId>], wiki://<path>, project://<id>, chat://<conversationId>[#seq=<start>[-<end>]], or agent://<id>. Prefer citing these canonical URIs in replies and briefs so humans can click straight through.",
     inputSchema: {
       type: "object",
       properties: {

@@ -7,7 +7,7 @@ description: 详解刷新不丢失的持久化 Ask 问答卡片、超时默认�
 
 > **语言：** [English](./approvals.md) · **简体中文**
 
-CrewDesk 中每一次人在环（HITL）交互都先持久化进 SQLite（`pending_action`）再推送到界面——刷新页面、关闭标签页甚至重启后端都不会丢失状态。
+OmaHQ 中每一次人在环（HITL）交互都先持久化进 SQLite（`pending_action`）再推送到界面——刷新页面、关闭标签页甚至重启后端都不会丢失状态。
 
 ## 持久化 Ask 问答卡片（`ask_question`）
 

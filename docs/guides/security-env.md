@@ -9,7 +9,7 @@ description: Single-operator security model, runtime boundaries, key environment
 
 ## Single-Operator Threat Model
 
-CrewDesk is built strictly for a **single-operator, local / self-hosted** setup. Web login, the BFF proxy, and the backend share one operator identity — there is **no multi-tenant isolation**. Do not expose CrewDesk directly to the public internet as a shared multi-user service.
+OmaHQ is built strictly for a **single-operator, local / self-hosted** setup. Web login, the BFF proxy, and the backend share one operator identity — there is **no multi-tenant isolation**. Do not expose OmaHQ directly to the public internet as a shared multi-user service.
 
 Full specification: [Security Model](../architecture/security-model.md).
 
@@ -50,7 +50,7 @@ curl -s http://127.0.0.1:3000/health
 
 ### Harness Unavailable in Team / Model Picker
 
-Verify that `claude`, `pi`, or `omp` is installed and on `PATH` for the user running the backend service, and that its provider API key is configured. `oma` is bundled directly with CrewDesk.
+Verify that `claude`, `pi`, or `omp` is installed and on `PATH` for the user running the backend service, and that its provider API key is configured. `oma` is bundled directly with OmaHQ.
 
 ### Schema Error After Pulling Latest Source (Dev Only)
 

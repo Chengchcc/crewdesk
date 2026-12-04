@@ -6,7 +6,7 @@ tags: [backend, wiki, recall, requirements, reminders]
 
 # Proactive & Knowledge
 
-This document covers the five backend capabilities that keep CrewDesk stateful across turns and rooms: **Reminders**, **Requirements**, the **Git-backed Wiki**, **Unified Recall & Cross-Process Memory**, and **Attention Debt**. (Legacy `features/proactive/` ambient rules & semantic assessment were retired.)
+This document covers the five backend capabilities that keep OmaHQ stateful across turns and rooms: **Reminders**, **Requirements**, the **Git-backed Wiki**, **Unified Recall & Cross-Process Memory**, and **Attention Debt**. (Legacy `features/proactive/` ambient rules & semantic assessment were retired.)
 
 ## Authoritative files
 

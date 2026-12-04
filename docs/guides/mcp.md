@@ -1,13 +1,13 @@
 ---
 title: MCP Servers
-description: Understand CrewDesk's per-Run Product MCP servers (product-tools, agent-config, workflow) and how to mount external MCP servers safely per teammate.
+description: Understand OmaHQ's per-Run Product MCP servers (product-tools, agent-config, workflow) and how to mount external MCP servers safely per teammate.
 ---
 
 # MCP Servers
 
 > **Language:** **English** · [简体中文](./mcp.zh-CN.md)
 
-CrewDesk uses the Model Context Protocol (MCP) in two distinct layers: **built-in per-Run Product MCP servers** (how agents interact with CrewDesk itself) and **external MCP servers** (how teammates connect to your own tools and APIs).
+OmaHQ uses the Model Context Protocol (MCP) in two distinct layers: **built-in per-Run Product MCP servers** (how agents interact with OmaHQ itself) and **external MCP servers** (how teammates connect to your own tools and APIs).
 
 ## Built-In Product MCP (Per-Run Scoped)
 

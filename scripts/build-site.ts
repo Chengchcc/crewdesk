@@ -19,8 +19,8 @@ import { dirname, join, posix } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const OUT = join(ROOT, "_site");
-const REPO_BLOB = "https://github.com/Chengchcc/crewdesk/blob/master";
-const SITE_ORIGIN = "https://chengchcc.github.io/crewdesk";
+const REPO_BLOB = "https://github.com/Chengchcc/oma-hq/blob/master";
+const SITE_ORIGIN = "https://chengchcc.github.io/oma-hq";
 
 function wrapTables(html: string): string {
   return html.replace(
@@ -631,8 +631,8 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
   const description =
     fmDesc ??
     (doc.lang === "zh"
-      ? "CrewDesk 官方使用文档与指南"
-      : "CrewDesk official documentation and user guide");
+      ? "OmaHQ 官方使用文档与指南"
+      : "OmaHQ official documentation and user guide");
   const rootPrefix = rootPrefixOf(doc.route);
 
   const renderedRaw = ensureHeadingIds(
@@ -670,7 +670,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${escapeHtml(title)} — CrewDesk Docs</title>
+    <title>${escapeHtml(title)} — OmaHQ Docs</title>
     <meta name="description" content="${escapeHtml(description)}" />
     <meta name="theme-color" content="#101214" />
     <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
@@ -696,7 +696,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
           </button>
           <a class="brand" href="${homeHref}">
             <img src="${rootPrefix}icon.svg" alt="" width="24" height="24" />
-            <span class="brand-name">CrewDesk</span>
+            <span class="brand-name">OmaHQ</span>
             <span class="brand-tag">DOCS</span>
           </a>
         </div>
@@ -715,7 +715,7 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
             <a href="${enHref}" aria-current="${!isZh ? "true" : "false"}">EN</a>
             <a href="${zhHref}" aria-current="${isZh ? "true" : "false"}">中文</a>
           </div>
-          <a class="btn btn-ghost" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">
+          <a class="btn btn-ghost" href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
         </div>
@@ -746,14 +746,14 @@ function compileDoc(doc: DocSpec): { html: string; searchEntry: SearchEntry } {
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="${rootPrefix}icon.svg" alt="" width="20" height="20" />
-          <span>CrewDesk</span>
+          <span>OmaHQ</span>
           <span class="footer-sep">·</span>
           <span>${isZh ? "MIT 开源协议" : "MIT License"}</span>
         </div>
         <div class="footer-links">
           <a href="${homeHref}">${isZh ? "官网首页" : "Website"}</a>
           <a href="${rootPrefix}${isZh ? "blog/zh/" : "blog/"}">${isZh ? "博客" : "Blog"}</a>
-          <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">GitHub</a>
           <a href="${REPO_BLOB}/docs/README.md" target="_blank" rel="noreferrer">${isZh ? "项目 Wiki" : "Project Wiki"}</a>
         </div>
       </div>
@@ -987,7 +987,7 @@ function discoverBlogPosts(): BlogPost[] {
     const title = fm.title ?? h1Match?.[1]?.trim() ?? slug;
     const description =
       fm.description ??
-      (isZh ? "CrewDesk 工程博客与架构实录" : "CrewDesk engineering notes and architecture");
+      (isZh ? "OmaHQ 工程博客与架构实录" : "OmaHQ engineering notes and architecture");
     posts.push({
       slug,
       source,
@@ -1080,7 +1080,7 @@ function renderBlogHeader(opts: {
         <div class="header-left">
           <a class="brand" href="${homeHref}">
             <img src="${rootPrefix}icon.svg" alt="" width="24" height="24" />
-            <span class="brand-name">CrewDesk</span>
+            <span class="brand-name">OmaHQ</span>
             <span class="brand-tag">BLOG</span>
           </a>
         </div>
@@ -1099,7 +1099,7 @@ function renderBlogHeader(opts: {
             <a href="${enHref}" aria-current="${!isZh ? "true" : "false"}">EN</a>
             <a href="${zhHref}" aria-current="${isZh ? "true" : "false"}">中文</a>
           </div>
-          <a class="btn btn-ghost" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">
+          <a class="btn btn-ghost" href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
         </div>
@@ -1113,7 +1113,7 @@ function renderBlogFooter(rootPrefix: string, isZh: boolean): string {
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="${rootPrefix}icon.svg" alt="" width="20" height="20" />
-          <span>CrewDesk</span>
+          <span>OmaHQ</span>
           <span class="footer-sep">·</span>
           <span>${isZh ? "MIT 开源协议" : "MIT License"}</span>
         </div>
@@ -1121,7 +1121,7 @@ function renderBlogFooter(rootPrefix: string, isZh: boolean): string {
           <a href="${homeHref}">${isZh ? "官网首页" : "Website"}</a>
           <a href="${rootPrefix}${isZh ? "docs/zh/" : "docs/"}">${isZh ? "文档" : "Docs"}</a>
           <a href="${rootPrefix}${isZh ? "blog/zh/rss.xml" : "blog/rss.xml"}">RSS</a>
-          <a href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>
     </footer>`;
@@ -1132,7 +1132,7 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
   const route = isZh ? "blog/zh/" : "blog/";
   const rootPrefix = rootPrefixOf(route);
   const langPosts = posts.filter((p) => p.lang === lang);
-  const title = isZh ? "工程博客 — CrewDesk" : "Engineering Blog — CrewDesk";
+  const title = isZh ? "工程博客 — OmaHQ" : "Engineering Blog — OmaHQ";
   const description = isZh
     ? "关于 Super Agent 注意力防火墙架构、oma 独立 Coding Agent 运行时、单机 Bun + SQLite 设计取舍与实战复盘。"
     : "Engineering notes on Super Agent attention firewalls, the standalone oma coding agent runtime, and single-box Bun + SQLite architecture.";
@@ -1183,7 +1183,7 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
     <link rel="canonical" href="${ogUrl}" />
     <link rel="alternate" hreflang="en" href="${SITE_ORIGIN}/blog/" />
     <link rel="alternate" hreflang="zh-CN" href="${SITE_ORIGIN}/blog/zh/" />
-    <link rel="alternate" type="application/rss+xml" title="${isZh ? "CrewDesk 工程博客" : "CrewDesk Engineering Blog"}" href="${rssHref}" />
+    <link rel="alternate" type="application/rss+xml" title="${isZh ? "OmaHQ 工程博客" : "OmaHQ Engineering Blog"}" href="${rssHref}" />
     <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
@@ -1201,12 +1201,12 @@ function renderBlogIndex(posts: readonly BlogPost[], lang: "en" | "zh"): string 
 
     <main class="container blog-index-main">
       <section class="blog-hero">
-        <div class="blog-kicker">${isZh ? "CREWDESK · 工程博客" : "CREWDESK · ENGINEERING BLOG"}</div>
+        <div class="blog-kicker">${isZh ? "OMAHQ · 工程博客" : "OMAHQ · ENGINEERING BLOG"}</div>
         <h1>${isZh ? "工程笔记与架构实录" : "Engineering Notes & Architecture"}</h1>
         <p>${escapeHtml(description)}</p>
         <div class="blog-hero-actions">
           <a class="btn btn-secondary" href="${rssHref}">RSS Feed</a>
-          <a class="btn btn-ghost" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">${isZh ? "查看 GitHub 仓库 ↗" : "View on GitHub ↗"}</a>
+          <a class="btn btn-ghost" href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">${isZh ? "查看 GitHub 仓库 ↗" : "View on GitHub ↗"}</a>
         </div>
       </section>
 
@@ -1292,7 +1292,7 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${escapeHtml(post.title)} — CrewDesk Blog</title>
+    <title>${escapeHtml(post.title)} — OmaHQ Blog</title>
     <meta name="description" content="${escapeHtml(post.description)}" />
     <meta property="og:title" content="${escapeHtml(post.title)}" />
     <meta property="og:description" content="${escapeHtml(post.description)}" />
@@ -1304,7 +1304,7 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
     <link rel="canonical" href="${ogUrl}" />
     ${post.lang === "en" ? `<link rel="alternate" hreflang="en" href="${ogUrl}" />` : post.counterpart ? `<link rel="alternate" hreflang="en" href="${SITE_ORIGIN}/${post.counterpart}" />` : ""}
     ${post.lang === "zh" ? `<link rel="alternate" hreflang="zh-CN" href="${ogUrl}" />` : post.counterpart ? `<link rel="alternate" hreflang="zh-CN" href="${SITE_ORIGIN}/${post.counterpart}" />` : ""}
-    <link rel="alternate" type="application/rss+xml" title="${isZh ? "CrewDesk 工程博客" : "CrewDesk Engineering Blog"}" href="${rootPrefix}${isZh ? "blog/zh/rss.xml" : "blog/rss.xml"}" />
+    <link rel="alternate" type="application/rss+xml" title="${isZh ? "OmaHQ 工程博客" : "OmaHQ Engineering Blog"}" href="${rootPrefix}${isZh ? "blog/zh/rss.xml" : "blog/rss.xml"}" />
     <link rel="icon" href="${rootPrefix}icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="${rootPrefix}styles.css" />
     <link rel="stylesheet" href="${rootPrefix}docs.css" />
@@ -1331,14 +1331,14 @@ function compileBlogPost(post: BlogPost, allPosts: readonly BlogPost[]): string 
           ${htmlBody}
         </article>
 
-        <section class="blog-cta-box" aria-label="${isZh ? "体验 CrewDesk" : "Try CrewDesk"}">
+        <section class="blog-cta-box" aria-label="${isZh ? "体验 OmaHQ" : "Try OmaHQ"}">
           <div class="blog-cta-copy">
             <h3>${isZh ? "想在自己机器上试一试？" : "Want to try it on your own machine?"}</h3>
-            <p>${isZh ? "CrewDesk 与 oma 全部 MIT 开源，单机 Bun + SQLite 两行命令即可启动。" : "Both CrewDesk and oma are MIT open source — run locally on Bun + SQLite in two commands."}</p>
+            <p>${isZh ? "OmaHQ 与 oma 全部 MIT 开源，单机 Bun + SQLite 两行命令即可启动。" : "Both OmaHQ and oma are MIT open source — run locally on Bun + SQLite in two commands."}</p>
           </div>
           <div class="blog-cta-actions">
             <a class="btn btn-primary" href="${rootPrefix}${isZh ? "docs/zh/quickstart/" : "docs/quickstart/"}">${isZh ? "快速开始" : "Quickstart"}</a>
-            <a class="btn btn-secondary" href="https://github.com/Chengchcc/crewdesk" target="_blank" rel="noreferrer">GitHub ↗</a>
+            <a class="btn btn-secondary" href="https://github.com/Chengchcc/oma-hq" target="_blank" rel="noreferrer">GitHub ↗</a>
           </div>
         </section>
 
@@ -1423,10 +1423,10 @@ function renderBlogRss(posts: readonly BlogPost[], lang: "en" | "zh"): string {
   const isZh = lang === "zh";
   const langPosts = posts.filter((p) => p.lang === lang);
   const channelLink = `${SITE_ORIGIN}/${isZh ? "blog/zh/" : "blog/"}`;
-  const channelTitle = isZh ? "CrewDesk 工程博客" : "CrewDesk Engineering Blog";
+  const channelTitle = isZh ? "OmaHQ 工程博客" : "OmaHQ Engineering Blog";
   const channelDesc = isZh
     ? "关于 Super Agent 注意力管理架构、oma 独立 Coding Agent 运行时与实战案例。"
-    : "Engineering notes on Super Agent attention firewalls, oma coding agent runtime, and practical CrewDesk workflows.";
+    : "Engineering notes on Super Agent attention firewalls, oma coding agent runtime, and practical OmaHQ workflows.";
   const items = langPosts
     .map((p) => {
       const link = `${SITE_ORIGIN}/${p.route}`;

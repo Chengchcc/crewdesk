@@ -1,15 +1,15 @@
 ---
 title: 文档总览
-description: CrewDesk 完整使用文档——围绕「注意力管理 × AI-Native 工程闭环」构建的单机 Bun + SQLite 多 Agent 团队控制台。
+description: OmaHQ 完整使用文档——围绕「注意力管理 × AI-Native 工程闭环」构建的单机 Bun + SQLite 多 Agent 团队控制台。
 ---
 
-# CrewDesk 使用文档
+# OmaHQ 使用文档
 
 > **语言：** [English](./user-guide.md) · **简体中文**
 
-**CrewDesk** 是面向个人与研发团队的自托管 **AI-Native 工程团队控制台**，在单机 **Bun + SQLite** 栈上围绕 **人类注意力管理** 与 **AI-Native 自进化闭环** 设计。
+**OmaHQ** 是面向个人与研发团队的自托管 **AI-Native 工程团队控制台**，在单机 **Bun + SQLite** 栈上围绕 **人类注意力管理** 与 **AI-Native 自进化闭环** 设计。
 
-当研发从单个 Coding Agent 扩展成多引擎团队，最先到达瓶颈的不是 Token 额度，而是人的注意力。CrewDesk 的产品模型由两条核心支柱构成：
+当研发从单个 Coding Agent 扩展成多引擎团队，最先到达瓶颈的不是 Token 额度，而是人的注意力。OmaHQ 的产品模型由两条核心支柱构成：
 
 | 支柱 | 解决的核心问题 | 关键能力 |
 |---|---|---|

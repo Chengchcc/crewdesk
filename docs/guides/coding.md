@@ -7,7 +7,7 @@ description: Register Git repositories in /team/projects, isolate worker edits o
 
 > **Language:** **English** · [简体中文](./coding.zh-CN.md)
 
-CrewDesk connects your team to real Git repositories while protecting your main branches from accidental or concurrent mutations.
+OmaHQ connects your team to real Git repositories while protecting your main branches from accidental or concurrent mutations.
 
 ## Registering & Binding Projects (`/team/projects`)
 
@@ -21,7 +21,7 @@ Open **Team & Projects → Projects** (or use `/project_manage` in chat with you
 
 When a task tied to a Requirement and project starts:
 
-- CrewDesk creates a **Requirement-owned isolated git copy / worktree** so multiple concurrent Workers never trample each other's uncommitted edits.
+- OmaHQ creates a **Requirement-owned isolated git copy / worktree** so multiple concurrent Workers never trample each other's uncommitted edits.
 - When a Worker finishes and invokes `project_push`, the backend enforces a hard branch rule:
   - Pushing to `agent/<runId>` is allowed.
   - Pushing directly to `main`, `master`, or any non-`agent/<runId>` branch is **rejected in code**.

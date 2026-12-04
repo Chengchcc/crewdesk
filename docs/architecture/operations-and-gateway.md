@@ -6,7 +6,7 @@ tags: [operations, gateway, di, troubleshooting, systemd]
 
 # Operations & Gateway
 
-This document covers how CrewDesk is assembled in-process (composition-root DI), packaged and upgraded for self-hosting (`oma gateway` and `systemd`), and diagnosed when runs, surfaces, or sandboxes misbehave.
+This document covers how OmaHQ is assembled in-process (composition-root DI), packaged and upgraded for self-hosting (`oma gateway` and `systemd`), and diagnosed when runs, surfaces, or sandboxes misbehave.
 
 ## Authoritative files
 
@@ -56,7 +56,7 @@ $OMA_HOME/ (default ~/.oma/)
   models.yml                # Hardened model/provider catalog (OMA_WORKSPACE_CATALOG=0)
 ```
 
-- **Packaging (`scripts/pack-gateway.sh`):** emits `oma-gateway-<version>.tar.zst` + `SHA256SUMS`. `oma gateway fetch` verifies SHA-256 (`60 s` stall timeout; default GitHub repo `Chengchcc/crewdesk`, overridable via `OMA_GATEWAY_REPO` / `OMA_GATEWAY_BASE_URL`).
+- **Packaging (`scripts/pack-gateway.sh`):** emits `oma-gateway-<version>.tar.zst` + `SHA256SUMS`. `oma gateway fetch` verifies SHA-256 (`60 s` stall timeout; default GitHub repo `Chengchcc/oma-hq`, overridable via `OMA_GATEWAY_REPO` / `OMA_GATEWAY_BASE_URL`).
 - **Supervision (`supervisor.ts`, `daemon.ts`):** resolves `{root}`, `{dataDir}`, `{omaBin}`, `{secret:NAME}` placeholders in `gateway.json` (unknown placeholders throw), starts components in `dependsOn` order gated on health checks, and stops in reverse order (`SIGTERM` → 5s → `SIGKILL`). `oma gateway up -d` polls web health up to `60 s`; `oma gateway down` verifies `/proc/<pid>/cmdline` (or `ps`) contains `"gateway up"` before signaling (`10 s` grace → `SIGKILL`).
 - **Password rotation (`oma gateway passwd`):** generates a random password, updates `gateway-secrets.json`, pushes via `PUT /api/auth/password` if running, or drops `PASSWORD_RESET_MARKER` in `gateway-data/backend/` for next boot.
 - **Upgrade (`oma update [--check] [--version]`):** checks npm `latest` / `rc` dist-tags (`5 s` timeout; refuses silent downgrade unless `--version` pinned), fetches gateway artifact, runs `bun add -g` **only** when `detectInstallOwner()` confirms `bun-global` (skips source checkouts), and restarts a running detached gateway if on an older version.

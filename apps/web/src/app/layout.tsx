@@ -3,7 +3,7 @@ import { QueryProvider } from "@/providers/QueryProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "oh-my-agent",
+  title: "OmaHQ",
   description: "Multi-agent collaboration workspace",
 };
 

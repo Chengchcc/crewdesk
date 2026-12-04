@@ -5,7 +5,7 @@
 
 ## 背景与问题
 
-CrewDesk 已经拥有成熟的声明式工作流引擎（`packages/workflow` + `apps/backend/src/features/workflow`），但它在当前架构中与 Agent Team 存在 6 处结构脱节：
+OmaHQ 已经拥有成熟的声明式工作流引擎（`packages/workflow` + `apps/backend/src/features/workflow`），但它在当前架构中与 Agent Team 存在 6 处结构脱节：
 
 1. **PA 对 Workflow 无运行期工具**：`workflow` MCP 仅暴露只读 `workflow_read` 与仅提议 `workflow_write`；`product-tools` 的 32 个工具里没有任何工作流列举、启动、查询或取消工具，PA 无法在对话中复用或管理 SOP。
 2. **多节点代码流水线的 Requirement / Worktree 断链**：`runAgentNode` 为每个节点创建 `workflow:<executionId>:<nodeId>` 会话并写入 `projectId`，但从未挂载 `execution.requirementId`，导致 ADR 0077 的 `workspaceForRun` 为每个带 `repo` 的节点新建孤儿 Requirement 和独立 git worktree（`coder` 与 `reviewer` 不在同一份代码树工作），且 `Requirement` 读模型不感知关联的 `workflow_execution`。

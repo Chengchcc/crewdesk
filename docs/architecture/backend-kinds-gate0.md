@@ -6,7 +6,7 @@ tags: [archive, acp, models, runs]
 
 # Backend Kinds: Gate 0 Measurement Snapshot
 
-> **Archive notice:** This page is a point-in-time measurement record from **2026-08-12 to 2026-08-13** capturing the raw CLI invocation flags, wire events, usage fields, and cancellation behavior of `claude`, `pi`, and `omp` before CrewDesk converged onto a single ACP rail (ADRs 0039/0040). It is **not** a current-state contract; for the active ACP implementation, see [ACP Backend Contract](./acp-backend-contract.md).
+> **Archive notice:** This page is a point-in-time measurement record from **2026-08-12 to 2026-08-13** capturing the raw CLI invocation flags, wire events, usage fields, and cancellation behavior of `claude`, `pi`, and `omp` before OmaHQ converged onto a single ACP rail (ADRs 0039/0040). It is **not** a current-state contract; for the active ACP implementation, see [ACP Backend Contract](./acp-backend-contract.md).
 
 ## Measured Environment (2026-08-12/13)
 

@@ -13,7 +13,7 @@ Building an interactive coding agent takes fifty lines of code. Keeping it safe 
 1. **Prompts cannot enforce security boundaries.** Instructions hidden in a repo README or fetched web page, or a destructive command padded past an 8,000-character truncation limit, routinely slip past naive filters. Even inside a sandbox, a command that edits `.mcp.json` or `.oma/settings.json` inside the workspace can weaken its own guardrails.
 2. **Long sessions bloat KV Cache and break on naive compaction.** Dozens of `grep` and test logs quickly overflow context windows, and cutting conversation history between an `assistant(tool_use)` and its `tool(tool_result)` triggers instant HTTP 400 errors from model APIs.
 
-This post walks through the concrete code I wrote to handle both in **`oma`** (`@chengchenccc/oh-my-agent`, an open-source Bun coding agent that runs standalone or as [CrewDesk](https://github.com/Chengchcc/crewdesk)'s ACP worker runtime), followed by an honest comparison with Mario Zechner's **`pi`** (`pi-coding-agent`).
+This post walks through the concrete code I wrote to handle both in **`oma`** (`@chengchenccc/oh-my-agent`, an open-source Bun coding agent that runs standalone or as [OmaHQ](https://github.com/Chengchcc/oma-hq)'s ACP worker runtime), followed by an honest comparison with Mario Zechner's **`pi`** (`pi-coding-agent`).
 
 ## 1. Keeping Provider SDKs Out of the Core Loop
 
@@ -121,10 +121,10 @@ export ANTHROPIC_API_KEY=sk-ant-...
 oma
 ```
 
-Works with Anthropic, OpenAI, DeepSeek, Groq, OpenRouter, or custom endpoints (see [Models & Providers](../../docs/providers/)). When one terminal stops being enough, `oma gateway up` boots full [CrewDesk](../super-agent-attention-firewall/) on the exact same runtime.
+Works with Anthropic, OpenAI, DeepSeek, Groq, OpenRouter, or custom endpoints (see [Models & Providers](../../docs/providers/)). When one terminal stops being enough, `oma gateway up` boots full [OmaHQ](../super-agent-attention-firewall/) on the exact same runtime.
 
 ---
 
 **Source Code:**
-- Classifier & truncation defense: [permission-classifier.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/oh-my-agent/src/core/runtime/permission-classifier.ts)
-- Pair-safe compaction & read-side pruning: [compaction.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/oh-my-agent/src/core/runtime/compaction.ts) · [tool-pruning.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/oh-my-agent/src/core/runtime/tool-pruning.ts)
+- Classifier & truncation defense: [permission-classifier.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/oh-my-agent/src/core/runtime/permission-classifier.ts)
+- Pair-safe compaction & read-side pruning: [compaction.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/oh-my-agent/src/core/runtime/compaction.ts) · [tool-pruning.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/oh-my-agent/src/core/runtime/tool-pruning.ts)

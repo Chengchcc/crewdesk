@@ -1,14 +1,14 @@
 <div align="center">
 
-# CrewDesk
+# OmaHQ
 
 **Run a self-hosted AI engineering team without drowning in terminal noise.**
 
 One front-desk Personal Assistant guards your attention while specialist workers execute in isolated git workshops — across `oma`, Claude Code, `pi`, and `omp` on a single Bun + SQLite stack.
 
-**English** · [简体中文](README.zh-CN.md) · [Website](https://chengchcc.github.io/crewdesk/) · [User Guide](https://chengchcc.github.io/crewdesk/docs/)
+**English** · [简体中文](README.zh-CN.md) · [Website](https://chengchcc.github.io/oma-hq/) · [User Guide](https://chengchcc.github.io/oma-hq/docs/)
 
-[![Website](https://img.shields.io/badge/website-crewdesk-203b30?style=flat-square&labelColor=101214&color=b4f1d1)](https://chengchcc.github.io/crewdesk/)
+[![Website](https://img.shields.io/badge/website-oma-hq-203b30?style=flat-square&labelColor=101214&color=b4f1d1)](https://chengchcc.github.io/oma-hq/)
 [![Bun](https://img.shields.io/badge/runtime-Bun-14151a?style=flat-square&logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Next.js](https://img.shields.io/badge/web-Next.js_15-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
@@ -16,23 +16,23 @@ One front-desk Personal Assistant guards your attention while specialist workers
 [![npm version (rc)](https://img.shields.io/npm/v/@chengchenccc/oh-my-agent/rc?style=flat-square)](https://www.npmjs.com/package/@chengchenccc/oh-my-agent?activeTab=versions)
 [![npm downloads](https://img.shields.io/npm/dm/@chengchenccc/oh-my-agent?style=flat-square)](https://www.npmjs.com/package/@chengchenccc/oh-my-agent)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
-[![CI](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml)
+[![CI](https://github.com/Chengchcc/oma-hq/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Chengchcc/oma-hq/actions/workflows/ci.yml)
 
 [Product Model](#-two-pillars-attention-management--ai-native-loop) · [PA + Worker](#-the-pa--worker-team-model) · [Skills + MCP](#-operate-the-console-via-chat-skills--product-mcp) · [Screenshots](#-screenshots) · [Quick Start](#-quick-start) · [Architecture](#-architecture) · [Security](#-security-model) · [Docs](#-documentation)
 
 <br />
 
-<a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">
-  <img src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp" alt="CrewDesk walkthrough: Today, Chat with Live HTML Preview & Ask Q&A, Requirements, Multi-Harness Team, Workflow DAG, Observability & Evals, and Git Wiki" width="100%" />
+<a href="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-main-flow.mp4">
+  <img src="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-preview.webp" alt="OmaHQ walkthrough: Today, Chat with Live HTML Preview & Ask Q&A, Requirements, Multi-Harness Team, Workflow DAG, Observability & Evals, and Git Wiki" width="100%" />
 </a>
 
-<sub>End-to-end walkthrough: Today → Chat (Ask Q&A & Live HTML Preview) → Requirements → 4-Harness Team → Workflow DAG → Observability & Evals → Git Wiki · <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">Download full HD MP4</a></sub>
+<sub>End-to-end walkthrough: Today → Chat (Ask Q&A & Live HTML Preview) → Requirements → 4-Harness Team → Workflow DAG → Observability & Evals → Git Wiki · <a href="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-main-flow.mp4">Download full HD MP4</a></sub>
 
 </div>
 
 ---
 
-Scaling from one coding agent to an engineering team breaks **human attention** long before it hits token limits. **CrewDesk** turns isolated terminal agents into a coordinated, self-improving team on a single Bun + SQLite stack:
+Scaling from one coding agent to an engineering team breaks **human attention** long before it hits token limits. **OmaHQ** turns isolated terminal agents into a coordinated, self-improving team on a single Bun + SQLite stack:
 
 ## 🧭 Two Pillars: Attention Management × AI-Native Loop
 
@@ -45,7 +45,7 @@ Scaling from one coding agent to an engineering team breaks **human attention** 
 
 Most coding agents put chat, planning, shell execution, and git writes inside one omnipotent loop — one misunderstanding silently mutates your repository or buries your chat in tool noise.
 
-**CrewDesk** enforces a hard organizational boundary in code (not just system prompts): **one Personal Assistant (PA)** manages your attention at the front desk, while **Specialist Workers** execute in isolated workshops.
+**OmaHQ** enforces a hard organizational boundary in code (not just system prompts): **one Personal Assistant (PA)** manages your attention at the front desk, while **Specialist Workers** execute in isolated workshops.
 
 ```mermaid
 flowchart LR
@@ -78,7 +78,7 @@ flowchart LR
 
 ## 🎛 Operate the Console via Chat (Skills + Product MCP)
 
-In CrewDesk, conversation isn't only for coding tasks — **you operate the control plane itself through chat**.
+In OmaHQ, conversation isn't only for coding tasks — **you operate the control plane itself through chat**.
 
 Resource editors (Members, Projects, Workflows, Evals) embed a live PA side-panel next to the form. Type `/` to invoke **11 progressive Skills** from `skills/`, backed by per-Run **Product MCP** servers (`product-tools`, `agent-config`, `workflow`) authenticated with single-Run bearer tokens revoked on settle.
 
@@ -100,7 +100,7 @@ Resource editors (Members, Projects, Workflows, Evals) embed a live PA side-pane
 
 > **AI-Native Diagnostics & Eval Tools**: The PA can also directly call `run_diagnose`, `eval_list`, `eval_inspect`, `eval_run`, `eval_diff`, `eval_case_add`, and `eval_auto_tune` to diagnose anomalies, turn failures into regression cases, and propose Auto-Tune patches. Builtin skills are **role-scoped** (`roles: front` vs `roles: worker`) across all four harnesses (`oma`, Claude Code, `pi`, `omp`) and load progressively in two stages (`skill_load` + `${SKILL_DIR}`).
 
-## ✨ Why CrewDesk
+## ✨ Why OmaHQ
 
 | Capability | What you get |
 |---|---|
@@ -168,7 +168,7 @@ Resource editors (Members, Projects, Workflows, Evals) embed a live PA side-pane
 Install `oma` together with the prebuilt backend + web gateway bundle (requires `tar` and `zstd`; Bun is installed automatically if missing):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up        # foreground; use `oma gateway up -d` for background
 ```
 
@@ -297,7 +297,7 @@ flowchart TB
 
 ## 🔐 Security Model
 
-`CrewDesk` is built for a **single-operator, local/self-hosted** threat model. Web login, the BFF, and the backend share one operator identity — there is **no multi-tenant isolation**. Do not expose this stack directly to the public internet as a multi-user service.
+`OmaHQ` is built for a **single-operator, local/self-hosted** threat model. Web login, the BFF, and the backend share one operator identity — there is **no multi-tenant isolation**. Do not expose this stack directly to the public internet as a multi-user service.
 
 Concrete security boundaries enforced by the runtime:
 
@@ -349,7 +349,7 @@ bun run quality:mutate  # On-demand mutation testing probe
 
 | Document | Contents |
 |---|---|
-| [Website & User Guide](https://chengchcc.github.io/crewdesk/docs/) | Product overview and end-to-end usage guide (also in [`docs/guides/user-guide.md`](docs/guides/user-guide.md)) |
+| [Website & User Guide](https://chengchcc.github.io/oma-hq/docs/) | Product overview and end-to-end usage guide (also in [`docs/guides/user-guide.md`](docs/guides/user-guide.md)) |
 | [Project Wiki](docs/README.md) | Current-state architecture, ADRs, guides, and roadmap |
 | [System Overview](docs/architecture/system-overview.md) | Execution pipeline, ownership boundaries, and invariants |
 | [Design Philosophy](docs/architecture/design-philosophy.md) | 8 architectural principles behind the codebase |

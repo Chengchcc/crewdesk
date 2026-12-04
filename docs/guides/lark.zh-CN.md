@@ -7,18 +7,18 @@ description: 在 /channels 接入飞书或 Lark 机器人，实现与 Web 控制
 
 > **语言：** [English](./lark.md) · **简体中文**
 
-CrewDesk 的飞书 / Lark 适配器（`apps/lark-bot`）与 Web 控制台投影同一份 SQLite `conversation_ledger`。手机上在飞书里发需求，回到电脑在 Web 点审批、预览 HTML 产物、进 Coding 终端，全程无缝接力。
+OmaHQ 的飞书 / Lark 适配器（`apps/lark-bot`）与 Web 控制台投影同一份 SQLite `conversation_ledger`。手机上在飞书里发需求，回到电脑在 Web 点审批、预览 HTML 产物、进 Coding 终端，全程无缝接力。
 
 ## 接入步骤（`/channels`）
 
 1. 在 **飞书开放平台** 或 **Lark Open Platform** 创建企业自建应用，开启机器人能力与长连接（WebSocket）事件订阅。
-2. 打开 CrewDesk **System → Channels**（`/channels`）。
+2. 打开 OmaHQ **System → Channels**（`/channels`）。
 3. 选择品牌（**飞书 Feishu** 或 **Lark**），填入 `App ID` 与 `App Secret`，可点击页面内置的权限申请直达链接一键配齐收发消息权限。
 4. 打开启用开关，确认连接状态指示变为在线。
 
 ## 发件人白名单（`allowed_senders`）
 
-由于 CrewDesk 面向单人自托管模型，入站消息由严格白名单保护：
+由于 OmaHQ 面向单人自托管模型，入站消息由严格白名单保护：
 
 - 在 `agent.lark.allowed_senders` 中填入你的飞书 `open_id`；
 - 不在白名单中的任何发件人消息都会在到达 Agent 前被直接丢弃；

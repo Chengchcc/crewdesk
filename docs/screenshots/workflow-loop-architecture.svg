@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="CrewDesk Loop Engineering to Acyclic Workflow Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="OmaHQ Loop Engineering to Acyclic Workflow Architecture">
   <defs>
     <linearGradient id="wfBg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#111517" />
@@ -31,7 +31,7 @@
   <rect width="960" height="520" rx="16" fill="url(#wfBg)" stroke="#252c2f" stroke-width="1.5" />
 
   <!-- Header -->
-  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">CREWDESK · LOOP ENGINEERING → ACYCLIC WORKFLOW ENGINE</text>
+  <text x="34" y="38" class="mono kicker" fill="#b4f1d1">OMAHQ · LOOP ENGINEERING → ACYCLIC WORKFLOW ENGINE</text>
   <text x="34" y="61" class="sans" style="font-size:18.5px; font-weight:700; fill:#f4f7f5">Inner Agent Loops Inside Nodes · Budgeted Rework Outside (ADR 0042 / 0045 / 0084)</text>
 
   <!-- Rework Arc (Verifier -> Maker) -->

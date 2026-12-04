@@ -7,7 +7,7 @@ description: 在 /team/projects 安全登记并授权 Git 仓库、强制隔离 
 
 > **语言：** [English](./coding.md) · **简体中文**
 
-CrewDesk 让 AI 团队直接操作真实 Git 仓库，同时在代码层严格保护主分支不被并发踩踏或误推。
+OmaHQ 让 AI 团队直接操作真实 Git 仓库，同时在代码层严格保护主分支不被并发踩踏或误推。
 
 ## 登记与授权 Git 项目（`/team/projects`）
 

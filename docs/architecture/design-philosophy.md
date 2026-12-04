@@ -1,6 +1,6 @@
 ---
 title: Design Philosophy
-description: Core architectural judgment criteria for CrewDesk — 8 principles, pre-implementation checks, concrete anti-patterns, red flags, and decision order
+description: Core architectural judgment criteria for OmaHQ — 8 principles, pre-implementation checks, concrete anti-patterns, red flags, and decision order
 tags: [conventions, rules]
 ---
 
@@ -8,7 +8,7 @@ tags: [conventions, rules]
 
 > **Language:** **English (canonical)** · [简体中文](./design-philosophy.zh-CN.md)
 
-This document defines the architectural decision criteria for writing code, reviewing PRs, and updating specs in CrewDesk. Its single thesis is:
+This document defines the architectural decision criteria for writing code, reviewing PRs, and updating specs in OmaHQ. Its single thesis is:
 
 > **Keep the domain mental model small and stable. Implementation mechanisms may be sophisticated, but they must never leak upward into domain concepts.**
 
@@ -37,7 +37,7 @@ Run three checks before writing code:
 
 ## Concrete Contrast Examples
 
-| Area | Anti-pattern | CrewDesk pattern |
+| Area | Anti-pattern | OmaHQ pattern |
 |---|---|---|
 | **Message flow** | `RunEventMessage → LedgerMessage → UiMessage → LarkMessage` (4 drifting schemas) | One canonical `Message` (`@chengchenccc/message`); each layer attaches only its outer envelope (storage seq, AHP `_meta`, Lark `message_delivery` row). |
 | **Streaming output** | Every delta chunk creates a message; each surface manages ad-hoc drafts. | Ephemeral deltas stream over `/ws/ahp`; canonical `Message` commits once atomically at `BackendRunOutcome` and folds onto the same turn. |
@@ -90,5 +90,5 @@ Keep boundaries hard and concepts few.
 
 - [E2E Contract Rules](./e2e-contract-rules.md) — Mechanical enforcement of single-ontology across processes
 - [DB Type-Safe Rules](./db-typesafe-rules.md) — Mechanical enforcement of single-ontology from SQLite to HTTP
-- [System Overview](./system-overview.md) — How these principles shape CrewDesk's runtime layers
+- [System Overview](./system-overview.md) — How these principles shape OmaHQ's runtime layers
 - [Operations & Gateway](./operations-and-gateway.md) — Composition-root DI and startup/shutdown boundaries

@@ -1,13 +1,13 @@
 ---
 title: Approvals & Ask HITL
-description: How CrewDesk persists Ask Q&A cards across reloads, enforces fail-closed tool approvals, and applies per-agent path and command fences.
+description: How OmaHQ persists Ask Q&A cards across reloads, enforces fail-closed tool approvals, and applies per-agent path and command fences.
 ---
 
 # Approvals & Ask HITL
 
 > **Language:** **English** · [简体中文](./approvals.zh-CN.md)
 
-Every human-in-the-loop (HITL) interaction in CrewDesk is persisted in SQLite (`pending_action`) **before** it is rendered on screen — surviving browser refreshes, tab closes, and backend restarts.
+Every human-in-the-loop (HITL) interaction in OmaHQ is persisted in SQLite (`pending_action`) **before** it is rendered on screen — surviving browser refreshes, tab closes, and backend restarts.
 
 ## Ask Q&A Cards (`ask_question`)
 

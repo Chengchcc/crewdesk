@@ -660,7 +660,7 @@ describe("rememberLesson (C2-A personal Wiki memory)", () => {
 });
 
 describe("resolveDispatchProject & buildRosterCards", () => {
-  const p1 = { projectId: "p1", name: "crewdesk" };
+  const p1 = { projectId: "p1", name: "oma-hq" };
   const p2 = { projectId: "p2", name: "billing" };
   const projects: Record<string, { projectId: string; name: string }> = { p1, p2 };
 
@@ -750,7 +750,7 @@ describe("resolveDispatchProject & buildRosterCards", () => {
         name: "Coder",
         description: "Writes code",
         skills: ["ts：TypeScript", "git"],
-        projects: [{ projectId: "p1", name: "crewdesk" }],
+        projects: [{ projectId: "p1", name: "oma-hq" }],
       },
     ]);
   });

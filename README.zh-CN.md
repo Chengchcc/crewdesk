@@ -1,14 +1,14 @@
 <div align="center">
 
-# CrewDesk
+# OmaHQ
 
 **自托管 AI 工程团队控制台——让多 Agent 协作不再淹没你的注意力。**
 
 前台由一位超级助理（PA）守住注意力、收口需求与审批，后台多位专职 Worker 在隔离 Git 车间里干活——单机 Bun + SQLite 统一接入 `oma` / Claude Code / `pi` / `omp` 四引擎，Web 与飞书实时同步。
 
-[English](README.md) · **简体中文** · [官方网站](https://chengchcc.github.io/crewdesk/?lang=zh) · [使用文档](https://chengchcc.github.io/crewdesk/docs/zh/)
+[English](README.md) · **简体中文** · [官方网站](https://chengchcc.github.io/oma-hq/?lang=zh) · [使用文档](https://chengchcc.github.io/oma-hq/docs/zh/)
 
-[![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-crewdesk-203b30?style=flat-square&labelColor=101214&color=b4f1d1)](https://chengchcc.github.io/crewdesk/?lang=zh)
+[![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-oma-hq-203b30?style=flat-square&labelColor=101214&color=b4f1d1)](https://chengchcc.github.io/oma-hq/?lang=zh)
 [![Bun](https://img.shields.io/badge/runtime-Bun-14151a?style=flat-square&logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Next.js](https://img.shields.io/badge/web-Next.js_15-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
@@ -16,23 +16,23 @@
 [![npm version (rc)](https://img.shields.io/npm/v/@chengchenccc/oh-my-agent/rc?style=flat-square)](https://www.npmjs.com/package/@chengchenccc/oh-my-agent?activeTab=versions)
 [![npm downloads](https://img.shields.io/npm/dm/@chengchenccc/oh-my-agent?style=flat-square)](https://www.npmjs.com/package/@chengchenccc/oh-my-agent)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
-[![CI](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Chengchcc/crewdesk/actions/workflows/ci.yml)
+[![CI](https://github.com/Chengchcc/oma-hq/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Chengchcc/oma-hq/actions/workflows/ci.yml)
 
 [产品模型](#-双核心支柱注意力管理--ai-native-工程闭环) · [PA + Worker](#-pa--worker-团队协作模型) · [Skills + MCP](#-用对话操控整个工作台skills--product-mcp) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [架构设计](#-架构设计) · [安全模型](#-安全模型) · [文档入口](#-文档入口)
 
 <br />
 
-<a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">
-  <img src="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-preview.webp" alt="CrewDesk 主流程演示：Today、对话实时 HTML 预览与问答、事项追踪、多引擎团队、Workflow DAG、可观测与回归评测及 Git Wiki" width="100%" />
+<a href="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-main-flow.mp4">
+  <img src="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-preview.webp" alt="OmaHQ 主流程演示：Today、对话实时 HTML 预览与问答、事项追踪、多引擎团队、Workflow DAG、可观测与回归评测及 Git Wiki" width="100%" />
 </a>
 
-<sub>主流程演示：Today → 对话（Ask 问答与实时 HTML 预览）→ 事项追踪 → 四引擎团队 → Workflow DAG → 可观测与回归评测 → Git Wiki · <a href="https://github.com/Chengchcc/crewdesk/releases/download/media-assets/demo-main-flow.mp4">下载高清 MP4</a></sub>
+<sub>主流程演示：Today → 对话（Ask 问答与实时 HTML 预览）→ 事项追踪 → 四引擎团队 → Workflow DAG → 可观测与回归评测 → Git Wiki · <a href="https://github.com/Chengchcc/oma-hq/releases/download/media-assets/demo-main-flow.mp4">下载高清 MP4</a></sub>
 
 </div>
 
 ---
 
-当研发从单个 Coding Agent 扩展成一支多引擎团队，最先到达瓶颈的不是 Token 额度，而是**人的注意力**。**CrewDesk** 在单机 Bun + SQLite 技术栈上，把零散终端里的 Agent 组织成一支可审计、可自进化的工程团队：
+当研发从单个 Coding Agent 扩展成一支多引擎团队，最先到达瓶颈的不是 Token 额度，而是**人的注意力**。**OmaHQ** 在单机 Bun + SQLite 技术栈上，把零散终端里的 Agent 组织成一支可审计、可自进化的工程团队：
 
 ## 🧭 双核心支柱：注意力管理 × AI-Native 工程闭环
 
@@ -45,7 +45,7 @@
 
 大多数 Coding Agent 把聊天、规划、跑命令和改代码全塞进同一个全能循环里——一次理解偏差就可能直接改坏仓库，或用满屏工具日志淹没对话。
 
-**CrewDesk** 用代码层（而非仅靠提示词）把团队拆成两类硬隔离角色：**一位超级助理（PA）守在前台管注意力**，**多位专职 Worker 在隔离车间里干活**。
+**OmaHQ** 用代码层（而非仅靠提示词）把团队拆成两类硬隔离角色：**一位超级助理（PA）守在前台管注意力**，**多位专职 Worker 在隔离车间里干活**。
 
 ```mermaid
 flowchart LR
@@ -78,7 +78,7 @@ flowchart LR
 
 ## 🎛 用对话操控整个工作台（Skills + Product MCP）
 
-在 CrewDesk 里，会话不只是用来写代码——**你可以直接通过对话操控整个控制台的功能**。
+在 OmaHQ 里，会话不只是用来写代码——**你可以直接通过对话操控整个控制台的功能**。
 
 成员、项目、工作流与评测编辑页均内置侧边 PA 会话面板。输入 `/` 即可点名调用 `skills/` 目录下的 **11 个渐进式 Skill**，PA 经由后端按次注入的 **Product MCP** 服务（`product-tools`、`agent-config`、`workflow`，每次 Run 独立临时 token，结束即吊销）读取真实状态并生成改动建议。
 
@@ -168,7 +168,7 @@ flowchart LR
 一条命令安装 `oma` CLI 并下发预编译的 backend + web 产物（系统需有 `tar` 与 `zstd`，缺 Bun 会自动安装）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up        # 前台运行；加 -d 放后台，健康后返回
 ```
 
@@ -349,7 +349,7 @@ bun run quality:mutate  # 按需变异测试探针
 
 | 文档 | 内容 |
 |---|---|
-| [官方网站与使用指南](https://chengchcc.github.io/crewdesk/docs/zh/) | 产品介绍与端到端使用手册（源码位于 [`docs/guides/user-guide.zh-CN.md`](docs/guides/user-guide.zh-CN.md)） |
+| [官方网站与使用指南](https://chengchcc.github.io/oma-hq/docs/zh/) | 产品介绍与端到端使用手册（源码位于 [`docs/guides/user-guide.zh-CN.md`](docs/guides/user-guide.zh-CN.md)） |
 | [项目 Wiki](docs/README.md) | 架构现状、ADR 决策记录、开发指南与路线图 |
 | [架构总览](docs/architecture/system-overview.md) | 唯一执行链、模块所有权与核心不变量 |
 | [设计哲学](docs/architecture/design-philosophy.md) | 指导本仓库架构决策的八条原则 |

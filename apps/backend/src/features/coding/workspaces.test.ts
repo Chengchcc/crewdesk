@@ -34,7 +34,7 @@ describe("createCodingWorkspaceReader (ADR 0083 D2)", () => {
 
     db.query(
       "INSERT INTO project (project_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
-    ).run("proj-1", "CrewDesk", now, now);
+    ).run("proj-1", "OmaHQ", now, now);
     db.query(
       "INSERT INTO requirement (requirement_id, title, goal, status, project_id, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?)",
     ).run("req-1", "Build Herdr Coding UI", "Dual view", "proj-1", now, now);
@@ -133,7 +133,7 @@ describe("createCodingWorkspaceReader (ADR 0083 D2)", () => {
     expect(workspaces.map((w) => w.workspaceId)).toEqual(["ws-1", "ws-2"]);
     expect(workspaces[0]).toMatchObject({
       workspaceId: "ws-1",
-      projectName: "CrewDesk",
+      projectName: "OmaHQ",
       requirementTitle: "Build Herdr Coding UI",
       conversationId: "conv-1",
       conversationTitle: "Coding Architecture",

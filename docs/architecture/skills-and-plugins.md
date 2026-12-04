@@ -6,7 +6,7 @@ tags: [skills, plugins, permissions, oma, backend]
 
 # Skills & Plugins
 
-CrewDesk separates **declarative progressive skills** (Markdown `SKILL.md` loaded on demand in two phases across all four harnesses) from **executable Oma plugins** (TypeScript tools and lifecycle hooks governed by a strict scope × mode trust matrix) and **HITL permission gates**.
+OmaHQ separates **declarative progressive skills** (Markdown `SKILL.md` loaded on demand in two phases across all four harnesses) from **executable Oma plugins** (TypeScript tools and lifecycle hooks governed by a strict scope × mode trust matrix) and **HITL permission gates**.
 
 ## Authoritative files
 

@@ -6,7 +6,7 @@ tags: [web, surfaces, nextjs, ui]
 
 # Web Surface
 
-`apps/web` is the Next.js 15 App Router console for CrewDesk. It holds **no database** and **no browser-exposed backend credentials**: every HTTP request flows through the server-side BFF proxy (`/api/bff/[...path]`) typed via Eden Treaty, while live conversation and terminal updates stream over `/ws/ahp` and `/ws/coding/:id`.
+`apps/web` is the Next.js 15 App Router console for OmaHQ. It holds **no database** and **no browser-exposed backend credentials**: every HTTP request flows through the server-side BFF proxy (`/api/bff/[...path]`) typed via Eden Treaty, while live conversation and terminal updates stream over `/ws/ahp` and `/ws/coding/:id`.
 
 ## Authoritative files
 

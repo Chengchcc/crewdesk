@@ -7,7 +7,7 @@ description: 独立使用 oma 终端 Agent（原生支持 Mermaid 图表与工�
 
 > **语言：** [English](./cli.md) · **简体中文**
 
-`oma`（`@chengchenccc/oh-my-agent`）兼具两种用法：既是 CrewDesk 内置的 ACP Coding 引擎，也可完全脱离后端独立运行，直连 LLM API 操作本地代码仓。
+`oma`（`@chengchenccc/oh-my-agent`）兼具两种用法：既是 OmaHQ 内置的 ACP Coding 引擎，也可完全脱离后端独立运行，直连 LLM API 操作本地代码仓。
 
 ![Oma TUI](../screenshots/oma-tui-mermaid.png)
 

@@ -31,7 +31,7 @@ function makeWorkspace(overrides: Partial<CodingWorkspaceRow> = {}): CodingWorks
   return {
     workspaceId: "ws-1",
     projectId: "p-1",
-    projectName: "CrewDesk",
+    projectName: "OmaHQ",
     requirementId: "req-1",
     requirementTitle: "Herdr Coding Upgrade",
     conversationId: "conv-1",

@@ -13,7 +13,7 @@ image: screenshots/oma-tui-mermaid.png
 1. **安全边界靠提示词根本守不住。** 仓库 README 或抓取的网页里藏一段恶意指令，或者一条超长命令把 `rm -rf` 塞在末尾，很容易绕过朴素的正则拦截；即使开了沙箱，命令若能改写工作区里的 `.mcp.json` 或 `.oma/settings.json`，也能从内部削弱策略。
 2. **长重构会话会被旧日志撑垮，压缩一不小心就触发 API 400。** 几十次 `grep` 和测试输出很快把 KV Cache 命中率打崩；简单按长度截断历史消息，一旦把 `assistant(tool_use)` 和 `tool(tool_result)` 从中间切开，大模型接口直接报孤立 `tool_use_id` 错误。
 
-这篇笔记记录我在开源 Bun 运行时 **`oma`**（`@chengchenccc/oh-my-agent`，既可单机独立跑，也是 [CrewDesk](https://github.com/Chengchcc/crewdesk) 后台的 ACP 执行引擎）里踩过真坑后写下的几段核心实现，最后也坦诚对比一下我个人很喜欢的 **`pi`**（`pi-coding-agent`）。
+这篇笔记记录我在开源 Bun 运行时 **`oma`**（`@chengchenccc/oh-my-agent`，既可单机独立跑，也是 [OmaHQ](https://github.com/Chengchcc/oma-hq) 后台的 ACP 执行引擎）里踩过真坑后写下的几段核心实现，最后也坦诚对比一下我个人很喜欢的 **`pi`**（`pi-coding-agent`）。
 
 ## 一、底层契约：把大模型 SDK 挡在核心循环之外
 
@@ -130,10 +130,10 @@ export ANTHROPIC_API_KEY=sk-ant-...
 oma
 ```
 
-支持 OpenAI、DeepSeek、Groq、OpenRouter 或自定义兼容网关（详见[模型与 Provider 配置文档](../../docs/zh/providers/)）。等单终端不够用时，直接敲 `oma gateway up` 就能在同一套运行时上拉起完整的 [CrewDesk](../super-agent-attention-firewall/)。
+支持 OpenAI、DeepSeek、Groq、OpenRouter 或自定义兼容网关（详见[模型与 Provider 配置文档](../../docs/zh/providers/)）。等单终端不够用时，直接敲 `oma gateway up` 就能在同一套运行时上拉起完整的 [OmaHQ](../super-agent-attention-firewall/)。
 
 ---
 
 **源码参考：**
-- 权限分类与截断防护：[permission-classifier.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/oh-my-agent/src/core/runtime/permission-classifier.ts)
-- 配对安全压缩与读侧裁剪：[compaction.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/oh-my-agent/src/core/runtime/compaction.ts) · [tool-pruning.ts](https://github.com/Chengchcc/crewdesk/blob/master/apps/oh-my-agent/src/core/runtime/tool-pruning.ts)
+- 权限分类与截断防护：[permission-classifier.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/oh-my-agent/src/core/runtime/permission-classifier.ts)
+- 配对安全压缩与读侧裁剪：[compaction.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/oh-my-agent/src/core/runtime/compaction.ts) · [tool-pruning.ts](https://github.com/Chengchcc/oma-hq/blob/master/apps/oh-my-agent/src/core/runtime/tool-pruning.ts)

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-label="CrewDesk 长篇小说写作流水线架构图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-label="OmaHQ 长篇小说写作流水线架构图">
   <defs>
     <linearGradient id="novelBgZh" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#111517" />
@@ -28,7 +28,7 @@
   <rect width="960" height="480" rx="16" fill="url(#novelBgZh)" stroke="#252c2f" stroke-width="1.5" />
 
   <!-- Top Header Strip -->
-  <text x="36" y="42" class="sans kicker" fill="#b4f1d1">CREWDESK · 长篇小说创作流水线</text>
+  <text x="36" y="42" class="sans kicker" fill="#b4f1d1">OMAHQ · 长篇小说创作流水线</text>
   <text x="36" y="64" class="sans" style="font-size:19px; font-weight:700; fill:#f4f7f5">章节工作流 DAG + 活体 Git Wiki 设定集</text>
 
   <!-- Top Rework Arc -->

@@ -7,7 +7,7 @@ description: Customize teammate personas with plain workspace files (SOUL.md, US
 
 > **Language:** **English** · [简体中文](./skills.zh-CN.md)
 
-CrewDesk follows **Workspace-as-Config**: every teammate's identity, habits, and skills live as plain files inside its workspace — readable, editable, and frozen once at the start of every Run.
+OmaHQ follows **Workspace-as-Config**: every teammate's identity, habits, and skills live as plain files inside its workspace — readable, editable, and frozen once at the start of every Run.
 
 ## Agent Personas (`SOUL.md` & `USER.md`)
 

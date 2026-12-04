@@ -7,7 +7,7 @@ description: 用 7 类统一领域资源 URI（@ Cite）精准寻址产物与上
 
 > **语言：** [English](./artifacts.md) · **简体中文**
 
-CrewDesk 中的所有核心领域对象——产物、事项、工作流、Wiki 页面、项目、会话与成员——全部遵循一套**统一领域资源 URI 协议**，在前端 `@ Cite` 选择器、Markdown 渲染器和 PA 的 `resource_read` 工具之间无缝互通。
+OmaHQ 中的所有核心领域对象——产物、事项、工作流、Wiki 页面、项目、会话与成员——全部遵循一套**统一领域资源 URI 协议**，在前端 `@ Cite` 选择器、Markdown 渲染器和 PA 的 `resource_read` 工具之间无缝互通。
 
 ## 7 类统一领域资源 URI
 

@@ -266,7 +266,7 @@
         .map((data) => {
           const sec = inferSection(data.url || "", data.meta);
           return {
-            title: (data.meta?.title || data.url || "").replace(/\s+—\s+CrewDesk.*$/, ""),
+            title: (data.meta?.title || data.url || "").replace(/\s+—\s+OmaHQ.*$/, ""),
             excerpt: data.excerpt || "",
             href: resolveUrl(data.url || ""),
             displayUrl: data.url || "",
@@ -308,7 +308,7 @@
         .join("");
     } catch (err) {
       if (seq !== searchSeq) return;
-      console.error("[crewdesk-search]", err);
+      console.error("[oma-hq-search]", err);
       currentHits = [];
       countEl.textContent = "";
       resultsEl.innerHTML = `<div class="pf-state">${escapeHtml(c.unavailable)}</div>`;

@@ -36,7 +36,7 @@ describe("createEntityLabelResolver", () => {
       "INSERT INTO agents (id, workspace_path, config, created_at, updated_at) VALUES ('a-bad', '/tmp/abad', '{bad', ?, ?)",
     ).run(now, now);
     db.query(
-      "INSERT INTO project (project_id, name, created_at, updated_at) VALUES ('p1', 'CrewDesk', ?, ?)",
+      "INSERT INTO project (project_id, name, created_at, updated_at) VALUES ('p1', 'OmaHQ', ?, ?)",
     ).run(now, now);
     db.query(
       "INSERT INTO conversation (conversation_id, title, created_at) VALUES ('c1', 'Sprint Plan', ?)",
@@ -59,7 +59,7 @@ describe("createEntityLabelResolver", () => {
       agentName: "Coder",
       conversationTitle: "Sprint Plan",
       requirementTitle: "Ship v2",
-      projectName: "CrewDesk",
+      projectName: "OmaHQ",
       workflowName: "Nightly Lint",
     });
 

@@ -1,13 +1,13 @@
 ---
 title: PA + Worker Team Model
-description: How CrewDesk enforces Attention Management in code — separating the PA front desk from isolated specialist Workers, gating changes with Propose ≠ Save + Eval Regression Gates, and running Doctor/Fan-Out workflows.
+description: How OmaHQ enforces Attention Management in code — separating the PA front desk from isolated specialist Workers, gating changes with Propose ≠ Save + Eval Regression Gates, and running Doctor/Fan-Out workflows.
 ---
 
 # PA + Worker Team Model
 
 > **Language:** **English** · [简体中文](./team-model.zh-CN.md)
 
-Most coding agents pack chat, planning, shell execution, and git writes into one omnipotent loop — one misunderstanding silently mutates your repository, and running three agents in parallel buries your attention under terminal logs. **CrewDesk** treats **human attention management** as a hard architectural constraint, splitting the team in code (not just system prompts) into three bounded roles.
+Most coding agents pack chat, planning, shell execution, and git writes into one omnipotent loop — one misunderstanding silently mutates your repository, and running three agents in parallel buries your attention under terminal logs. **OmaHQ** treats **human attention management** as a hard architectural constraint, splitting the team in code (not just system prompts) into three bounded roles.
 
 ![Multi-Harness Team](../screenshots/team.png)
 
@@ -21,7 +21,7 @@ Most coding agents pack chat, planning, shell execution, and git writes into one
 
 ## The Attention Escalation Ladder
 
-CrewDesk keeps low-signal chatter away from you through a strict four-tier filter:
+OmaHQ keeps low-signal chatter away from you through a strict four-tier filter:
 
 1. **Worker autonomy**: Workers execute tests, searches, and edits silently inside their own child conversation and git worktree.
 2. **PA interception**: When a worker hits a question or needs clarification, the escalation goes to the **PA first**. The PA checks the Requirement brief and [Git Wiki](./wiki.md) and replies with citations (`answer_worker_request`) — zero interruption to you.

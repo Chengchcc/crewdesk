@@ -32,7 +32,7 @@
   "devDependencies": {},
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Chengchcc/crewdesk.git",
+    "url": "git+https://github.com/Chengchcc/oma-hq.git",
     "directory": "packages/tui"
   },
   "main": "./dist/index.js",

@@ -21,7 +21,7 @@ Turning that research sketch into a console you can live in every day runs strai
 3. **Silent self-modification destroys trust.** If an agent can alter team permissions, schedule cron jobs, or auto-approve risky commands on timeout, you are right back to babysitting it.
 4. **Moving terminal logs into a web dashboard does not remove noise.**
 
-This post explains the code-level guardrails I built in [CrewDesk](https://github.com/Chengchcc/crewdesk) to address those four failure modes — along with the honest limits of choosing a single-machine stack.
+This post explains the code-level guardrails I built in [OmaHQ](https://github.com/Chengchcc/oma-hq) to address those four failure modes — along with the honest limits of choosing a single-machine stack.
 
 ## 1. Enforce Role Boundaries in the Tool Registry, Not the Prompt
 
@@ -41,15 +41,15 @@ Separating roles only solves half the problem. Four more code guardrails keep no
 3. **Two-Agent Delivery Gate.** Worker `project_push` is restricted in code to `agent/<runId>` branches (pushing `main` or `master` is rejected). Until a second independent worker reviews the diff and verifies checks, the delivery stays flagged as unverified so human review focuses on vetted work.
 4. **Propose ≠ Save for high-risk mutations.** Team config changes, project bindings, and workflows containing `script` code or `cron` triggers never commit silently — they return field-by-field Proposal cards (with eval regression checks for agent config edits) that take effect only on human approval.
 
-![CrewDesk Today inbox showing pending approvals, active goals, and team status](../screenshots/today.png)
+![OmaHQ Today inbox showing pending approvals, active goals, and team status](../screenshots/today.png)
 
-![CrewDesk chat console showing embedded delivery gate report and two-agent verification](../screenshots/chat.png)
+![OmaHQ chat console showing embedded delivery gate report and two-agent verification](../screenshots/chat.png)
 
 ## 3. Single-Host Bun + SQLite: Tradeoffs and Honest Boundaries
 
-To keep self-hosting to two minutes for individuals and small teams, CrewDesk skips Docker Compose, Postgres, and Redis in favor of **single-host Bun + one SQLite file in WAL mode**:
+To keep self-hosting to two minutes for individuals and small teams, OmaHQ skips Docker Compose, Postgres, and Redis in favor of **single-host Bun + one SQLite file in WAL mode**:
 
-![CrewDesk system architecture: surfaces, Elysia + SQLite WAL control plane, ACP subprocess boundary, zero-exec front desk, and isolated workers](../screenshots/crewdesk-architecture.svg)
+![OmaHQ system architecture: surfaces, Elysia + SQLite WAL control plane, ACP subprocess boundary, zero-exec front desk, and isolated workers](../screenshots/omahq-architecture.svg)
 
 Two structural choices keep upgrades and isolation clean:
 - **One ledger, multiple surfaces:** Web UI, Lark cards, and terminal views all project from the same SQLite ledger over WebSockets, while code (`~/.oma/gateway/`) stays separate from data (`~/.oma/gateway-data/`).
@@ -62,7 +62,7 @@ Two boundaries are worth stating plainly:
 To try it locally (MIT):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Chengchcc/crewdesk/master/scripts/install.sh | OMA_VERSION=rc sh
+curl -fsSL https://raw.githubusercontent.com/Chengchcc/oma-hq/master/scripts/install.sh | OMA_VERSION=rc sh
 oma gateway up
 ```
 

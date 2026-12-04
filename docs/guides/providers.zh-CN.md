@@ -7,7 +7,7 @@ description: 配置 Anthropic、OpenAI、DeepSeek、Groq、OpenRouter 以及 ~/.
 
 > **语言：** [English](./providers.md) · **简体中文**
 
-CrewDesk 同时支持主流云端模型厂商与自定义兼容网关，并将模型凭据与 Agent 可写工作区严格隔离。
+OmaHQ 同时支持主流云端模型厂商与自定义兼容网关，并将模型凭据与 Agent 可写工作区严格隔离。
 
 ## 内置模型厂商
 

@@ -1,6 +1,6 @@
 ---
 title: 系统总览（中文）
-description: CrewDesk 端到端架构总览：PA + Worker 团队拓扑、容器与进程视图、所有权划分、唯一 Agent Run 执行链、失败原则与全局不变量
+description: OmaHQ 端到端架构总览：PA + Worker 团队拓扑、容器与进程视图、所有权划分、唯一 Agent Run 执行链、失败原则与全局不变量
 tags: [overview, runtime, backend, zh]
 ---
 
@@ -8,7 +8,7 @@ tags: [overview, runtime, backend, zh]
 
 > **语言说明**：**简体中文** · [English (canonical)](./system-overview.md)。本页与英文主本同步；各子系统的深入实现细节见文末英文权威页。
 
-CrewDesk（`my-agent-team`）是一套单机 Bun + SQLite 的 AI 工程团队控制面：它用**唯一一条 ACP（Agent Client Protocol）协议轨**统一驱动 `oma`、`claude`、`pi`、`omp` 四个 CLI 引擎，并把同一份产品事实实时同步给 Web 控制台、飞书机器人与浏览器内 Coding 工作区终端。
+OmaHQ（`my-agent-team`）是一套单机 Bun + SQLite 的 AI 工程团队控制面：它用**唯一一条 ACP（Agent Client Protocol）协议轨**统一驱动 `oma`、`claude`、`pi`、`omp` 四个 CLI 引擎，并把同一份产品事实实时同步给 Web 控制台、飞书机器人与浏览器内 Coding 工作区终端。
 
 ## 权威实现文件
 
@@ -26,7 +26,7 @@ CrewDesk（`my-agent-team`）是一套单机 Bun + SQLite 的 AI 工程团队控
 ## 容器与进程视图
 
 ```text
-CrewDesk 控制面
+OmaHQ 控制面
 ───────────────────────────────────────────────────────────────────────────────
 Web 控制台 (Next.js 15, :3001) ──HTTP BFF + /ws/ahp + /ws/coding──┐
                                                                   ├─→ Product Backend (Elysia, :3000)
@@ -50,11 +50,11 @@ Web 控制台 (Next.js 15, :3001) ──HTTP BFF + /ws/ahp + /ws/coding──┐
 - **Product Backend 之上的端（Surface）只有 Web 与飞书 Bot**：
   - **Web 端**不持后端 token，所有 API 经 `/api/bff/[...path]` 校验 `maw_session` 后在服务端注入 `x-auth-token`；实时更新全部走 `/ws/ahp` 与 `/ws/coding/:id`（60 秒一次性票据），后端已无活跃 SSE 端点。
   - **飞书 Bot**按 PA 成员独立运行（开发态由后端拉起，生产态由 `systemd` 模板 `my-agent-team-lark-bot@<agent>` 托管），直接对接飞书 OpenAPI 渲染 CardKit 流式卡片，经 `/ws/ahp` 订阅会话状态。
-- **`oma`（`apps/oh-my-agent`）不是 Product Backend 的客户端端侧**：在 `tui` / `print` / `json` 模式下它是完全独立的自包含运行时，直接调用模型 API（`@chengchenccc/ai`）并读写本地工作区与 JSONL 会话文件；接入 CrewDesk 时只作为后端拉起的**子进程**存在——要么是按 Run 启动的 ACP 引擎（`oma --mode acp`），要么跑在 Coding 的 `bun-pty` 终端面板里。
+- **`oma`（`apps/oh-my-agent`）不是 Product Backend 的客户端端侧**：在 `tui` / `print` / `json` 模式下它是完全独立的自包含运行时，直接调用模型 API（`@chengchenccc/ai`）并读写本地工作区与 JSONL 会话文件；接入 OmaHQ 时只作为后端拉起的**子进程**存在——要么是按 Run 启动的 ACP 引擎（`oma --mode acp`），要么跑在 Coding 的 `bun-pty` 终端面板里。
 
 ## PA + Worker 团队协作模型
 
-CrewDesk 在代码层（而非仅靠提示词）硬隔离两类 Agent 角色（ADR 0049、0072、0074）：
+OmaHQ 在代码层（而非仅靠提示词）硬隔离两类 Agent 角色（ADR 0049、0072、0074）：
 
 | 角色 | 职责 | 代码级硬边界 |
 |---|---|---|

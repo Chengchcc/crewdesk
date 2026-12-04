@@ -78,7 +78,7 @@ One point in the Loop Engineering essay deserves a skeptical margin note: it tie
 
 In practice, **clear verification makes failures visible and stop conditions unambiguous, yet it neither guarantees the agent can actually fix the bug nor caps the bill.** Test suites themselves can also miss edge cases, or a model stuck on a flaky failure can burn dozens of turns going in circles.
 
-Shipping automated loops safely requires three engineering rails beyond acceptance criteria. Here is how I implemented them in [CrewDesk](https://github.com/Chengchcc/crewdesk) — each pattern transfers cleanly to any agent runtime:
+Shipping automated loops safely requires three engineering rails beyond acceptance criteria. Here is how I implemented them in [OmaHQ](https://github.com/Chengchcc/oma-hq) — each pattern transfers cleanly to any agent runtime:
 
 ### 1. Mandatory rework budgets and human escape hatches
 
@@ -106,7 +106,7 @@ Real work rarely stays purely Open or purely Closed from start to finish:
 - An **Open Loop** investigation with a front-desk Super Agent finds the root cause, then transitions straight into a **Closed Loop** fix → verify → signoff workflow.
 - A **Closed Loop** pauses at a human gate or budget limit, the human changes direction, and the team needs to switch back to **Open Loop** exploration without losing the shared worktree or history.
 
-Bolting a separate workflow canvas beside a chat UI forces humans to copy context manually every time a task crosses that line. In CrewDesk ([ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md)), both live on **the same parent-child conversation tree and shared Git worktree**:
+Bolting a separate workflow canvas beside a chat UI forces humans to copy context manually every time a task crosses that line. In OmaHQ ([ADR 0086](../adr/0086-unify-workflow-and-pa-dispatch.md)), both live on **the same parent-child conversation tree and shared Git worktree**:
 - Front-desk PA `dispatch` is the Open Loop ("manual driving").
 - Workflow DAGs attach to the same host conversation (`parentConversationId = hostConversationId`), and deterministic script nodes append a 0-token synthetic `tool_use` / `tool_result` message pair into the host ledger — so both the UI and any subsequent PA takeover inherit the exact same context and code state.
 
@@ -122,5 +122,5 @@ Loop Engineering is not about letting agents run unattended forever. It is about
 
 **Related Reading & ADRs:**
 - Companion post: [LLM Wiki and Agent Knowledge Management: Preserving Context, Meaning in Use, and the Recall vs. Maintenance Boundary](../llm-wiki-vs-rag-memory/)
-- Evolution notes: [From Agent Loops to Loop Engineering: Why CrewDesk Replaced Ad-Hoc Loops with an Acyclic Workflow Engine](../from-agent-loop-to-workflow-engine/)
+- Evolution notes: [From Agent Loops to Loop Engineering: Why OmaHQ Replaced Ad-Hoc Loops with an Acyclic Workflow Engine](../from-agent-loop-to-workflow-engine/)
 - ADRs: [ADR 0042 (Rework as New Attempts)](../adr/0042-workflow-rework-as-new-attempts.md) · [ADR 0084 (Shared Worktree Workflows)](../adr/0084-workflow-as-pa-managed-team-sop.md) · [ADR 0086 (Unify PA and Workflow Tree)](../adr/0086-unify-workflow-and-pa-dispatch.md)

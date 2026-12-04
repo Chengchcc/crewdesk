@@ -7,7 +7,7 @@ description: Complete reference for built-in session slash commands (/clear, /co
 
 > **Language:** **English** · [简体中文](./slash-commands.zh-CN.md)
 
-Type `/` at the start of the composer or click **/ Commands** to open the command palette. CrewDesk combines **client-side session commands** with **11 role-scoped progressive skills** backed by per-Run Product MCP servers.
+Type `/` at the start of the composer or click **/ Commands** to open the command palette. OmaHQ combines **client-side session commands** with **11 role-scoped progressive skills** backed by per-Run Product MCP servers.
 
 ## Built-In Session Commands
 
