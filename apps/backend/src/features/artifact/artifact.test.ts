@@ -215,4 +215,21 @@ test("download 404 suggests extension-matched sibling when caller omits extensio
   await expect(svc.download("artifacts://reports/totally-missing")).rejects.toThrow(
     /^artifact not found: artifacts:\/\/reports\/totally-missing$/,
   );
+
+  // Multiple extension matches list candidates; list() failure falls back to plain 404.
+  await svc.upload({ folder: "reports", filename: "a5380726.json", content: "{}" });
+  await expect(svc.download("artifacts://reports/a5380726")).rejects.toThrow(
+    /did you mean one of: artifacts:\/\/reports\/a5380726\.(json|md), artifacts:\/\/reports\/a5380726\.(json|md)\?/,
+  );
+
+  const fsPort = createArtifactFsAdapter(dir);
+  const failingListSvc = createArtifactService({
+    ...fsPort,
+    list: async () => {
+      throw new Error("index unavailable");
+    },
+  });
+  await expect(failingListSvc.download("artifacts://reports/a5380726")).rejects.toThrow(
+    /^artifact not found: artifacts:\/\/reports\/a5380726$/,
+  );
 });
