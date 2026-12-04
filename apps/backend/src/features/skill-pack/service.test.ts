@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openDb } from "../../infra/sqlite/db.js";
 import { sqliteSkillPackAdapter } from "./adapter-sqlite.js";
 import { BUILTIN_PACK_ID } from "./entities.js";
@@ -170,5 +173,47 @@ describe("SkillPackService", () => {
     await svc.setAgentPacks("agent-1", [p2.id]);
     expect(await svc.listForAgent("agent-1")).toHaveLength(1);
     expect((await svc.listForAgent("agent-1"))[0]!.id).toBe(p2.id);
+  });
+
+  // ─── validate ──────────────────────────────────────────────────────
+
+  test("validate resolves materialized pack dir from dataDir when installedRef is a revision hash", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "skill-pack-validate-"));
+    try {
+      const db = openDb(":memory:");
+      const port: SkillPackPort = sqliteSkillPackAdapter(db);
+      const svc = createSkillPackService({
+        port,
+        idGen: () => "pack-zip-1",
+        dataDir,
+        triggerInstall: () => {},
+        triggerSync: () => {},
+      });
+
+      const row = await svc.installFromZip({
+        name: "Creative",
+        description: "desc",
+        buffer: Buffer.from("zip"),
+      });
+      await port.applyInstallTransition(row.id, "installing", { now: Date.now() });
+      // Zip/git packs store a content hash or git SHA in installedRef, not a filesystem path.
+      await port.applyInstallTransition(row.id, "ready", {
+        installedRef: "sha256:deadbeef12345678",
+        now: Date.now(),
+      });
+
+      const skillDir = join(dataDir, "skill-packs", row.id, "writing-craft");
+      mkdirSync(skillDir, { recursive: true });
+      writeFileSync(
+        join(skillDir, "SKILL.md"),
+        "---\nname: writing-craft\ndescription: craft\n---\n# Body\n",
+        "utf8",
+      );
+
+      const results = await svc.validate();
+      expect(results).toEqual([{ id: row.id, name: "Creative", ok: true, skills: 1, issues: [] }]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });

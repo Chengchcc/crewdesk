@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ValidationError } from "../../infra/domain-errors.js";
 import type { SkillPackRow, SkillPackSource } from "./entities.js";
+import { installPath } from "./entities.js";
 import { UpstreamChangedError } from "./install-session.js";
 import type { SkillPackPort } from "./ports.js";
 
@@ -18,6 +19,8 @@ export class BuiltinPackImmutableError extends ValidationError {
 export interface SkillPackServiceDeps {
   port: SkillPackPort;
   idGen: () => string;
+  /** Backend dataDir used to derive materialized pack paths (`<dataDir>/skill-packs/<id>`). */
+  dataDir?: string;
   /** Trigger an installation session. Called async after registering the pack record. */
   triggerInstall: (packId: string, ctx: InstallSessionCtx) => void;
   /** Trigger a sync session. */
@@ -178,7 +181,11 @@ export function createSkillPackService(deps: SkillPackServiceDeps) {
       return packs.map((p) => {
         const issues: string[] = [];
         let skills = 0;
-        const root = p.installedRef;
+        // `installedRef` holds a git commit SHA or zip content hash for non-builtin packs,
+        // NOT a filesystem path (see `entities.ts:installPath`). Derive the materialized
+        // directory from `dataDir` when provided, falling back to `installedRef` for callers
+        // that omit `dataDir` (e.g. unit tests with absolute paths in `installedRef`).
+        const root = deps.dataDir ? installPath(deps.dataDir, p.id) : p.installedRef;
         if (!root || !existsSync(root)) {
           issues.push("materialized directory missing");
           return { id: p.id, name: p.name, ok: false, skills, issues };

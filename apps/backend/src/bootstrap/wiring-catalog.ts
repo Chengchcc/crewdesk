@@ -87,6 +87,7 @@ export async function wireCatalogs(deps: CatalogWiringDeps) {
   const skillPackSvc = createSkillPackService({
     port: skillPackPort,
     idGen: ulid,
+    dataDir: config.dataDir,
     checkSync: async (packId, ctx) =>
       checkUpstream(
         {
