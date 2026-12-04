@@ -375,4 +375,105 @@ describe("agent loop harness tools/retry/stop", () => {
     );
     expect(toolResults).toHaveLength(0);
   });
+
+  test("7i. same-turn multi-edit chains updated fingerprint while cross-turn stale fingerprint still fails", async () => {
+    const store = storeFactory("h7i");
+    await createSession(store, "h7i");
+    const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { createEditTool, createReadTool } = await import("../tools/file-tools.js");
+    const { parseFingerprint } = await import("../tools/file-fingerprint.js");
+
+    const dir = mkdtempSync(join(tmpdir(), "oma-multi-edit-"));
+    try {
+      const target = join(dir, "doc.md");
+      writeFileSync(target, "alpha\nbeta\ngamma\n", "utf8");
+      const readTool = createReadTool({ cwd: dir, freshness: "require" });
+      const editTool = createEditTool({ cwd: dir, freshness: "require" });
+      const readRes = await readTool.execute({ path: "doc.md" });
+      const fp0 = parseFingerprint(String(readRes.content))!;
+      expect(fp0).toMatch(/^[0-9a-f]{12}$/);
+
+      let step = 0;
+      const toolResultsSeen: Array<{ isError?: boolean; content?: string }> = [];
+      const loop = createOmaSession({
+        sessionId: "h7i",
+        store,
+        plugins: [{ name: "fs", tools: [editTool as never] }],
+        maxSteps: 5,
+        maxForceContinues: 0,
+        summarize: fakeSummarize,
+        modelStream: async function* () {
+          step++;
+          if (step === 1) {
+            // Two edits to the SAME file in ONE turn, both citing fp0
+            yield { delta: { type: "tool_use", id: "e1", name: "edit" } };
+            yield {
+              delta: {
+                type: "input_json_delta",
+                id: "e1",
+                partial_json: JSON.stringify({
+                  path: "doc.md",
+                  old_string: "alpha",
+                  new_string: "ALPHA",
+                  fingerprint: fp0,
+                }),
+              },
+            };
+            yield { delta: { type: "tool_use", id: "e2", name: "edit" } };
+            yield {
+              delta: {
+                type: "input_json_delta",
+                id: "e2",
+                partial_json: JSON.stringify({
+                  path: "doc.md",
+                  old_string: "gamma",
+                  new_string: "GAMMA",
+                  fingerprint: fp0,
+                }),
+              },
+            };
+            yield { stopReason: "tool_use" };
+          } else if (step === 2) {
+            // On the NEXT turn, stale fp0 must still be rejected!
+            yield { delta: { type: "tool_use", id: "e3", name: "edit" } };
+            yield {
+              delta: {
+                type: "input_json_delta",
+                id: "e3",
+                partial_json: JSON.stringify({
+                  path: "doc.md",
+                  old_string: "beta",
+                  new_string: "BETA",
+                  fingerprint: fp0,
+                }),
+              },
+            };
+            yield { stopReason: "tool_use" };
+          } else {
+            yield { delta: { type: "text", text: "done" } };
+            yield { stopReason: "end_turn" };
+          }
+        },
+      });
+      loop.onEvent((ev) => {
+        if (ev.type === "tool_execution_end") {
+          toolResultsSeen.push({
+            isError: ev.isError,
+            content: String((ev.result as { content?: unknown })?.content ?? ""),
+          });
+        }
+      });
+
+      await loop.startLoop(loopInput({ message: "edit doc" }));
+      expect(readFileSync(target, "utf8")).toBe("ALPHA\nbeta\nGAMMA\n");
+      expect(toolResultsSeen[0]?.isError).toBe(false);
+      expect(toolResultsSeen[1]?.isError).toBe(false);
+      expect(toolResultsSeen[2]?.isError).toBe(true);
+      expect(toolResultsSeen[2]?.content).toContain("file changed since that read");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -44,6 +44,16 @@ function checkFreshness(
     // Absent is fine (nothing to clobber); EXISTS-but-unreadable must fail
     // CLOSED: "cannot hash it" must not become "may overwrite it".
     if (existsSync(full)) {
+      try {
+        if (statSync(full).isDirectory()) {
+          return {
+            content: "Error: path is a directory, not a file.",
+            isError: true,
+          };
+        }
+      } catch {
+        /* fall through to generic unreadable message */
+      }
       return {
         content:
           "Error: the file exists but its content cannot be read (permissions?), so the write gate refuses to touch it.",

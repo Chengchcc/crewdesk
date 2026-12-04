@@ -61,8 +61,18 @@ export function createSkill(opts: SkillOptions): SkillModule {
     ): Promise<Readonly<Record<string, unknown>>> {
       const name = args.name;
       if (typeof name !== "string") return { error: "Skill name must be a string", isError: true };
-      const entry: SkillIndexEntry | undefined = index.find((s) => s.name === name);
-      if (!entry) return { error: `Skill "${name}" not found`, isError: true };
+      const normalize = (s: string) => s.trim().toLowerCase().replace(/[-_]+/g, "_");
+      const wantedNorm = normalize(name);
+      const entry: SkillIndexEntry | undefined =
+        index.find((s) => s.name === name) ?? index.find((s) => normalize(s.name) === wantedNorm);
+      if (!entry) {
+        const visible = index.filter((s) => !s.hide).map((s) => s.name);
+        const hint =
+          visible.length > 0
+            ? ` Available mounted skills: ${visible.join(", ")}. If your instructions cite an external SKILL.md path on disk, use the read tool directly.`
+            : " No skills are mounted in this session; if your instructions cite a SKILL.md path on disk, use the read tool directly.";
+        return { error: `Skill "${name}" not found.${hint}`, isError: true };
+      }
 
       const fullPath = resolve(entry.root, entry.relativePath);
       if (!isWithinRoot(entry.root, fullPath)) {

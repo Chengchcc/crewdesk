@@ -203,3 +203,16 @@ test("getMeta resolves via list fallback and port.getMeta when provided", async 
   expect(directCalled).toBe(1);
   expect(await svcWithDirect.backfill()).toBe(3);
 });
+
+test("download 404 suggests extension-matched sibling when caller omits extension", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "art-suggest-"));
+  const svc = createArtifactService(createArtifactFsAdapter(dir));
+  await svc.upload({ folder: "reports", filename: "a5380726.md", content: "# report" });
+
+  await expect(svc.download("artifacts://reports/a5380726")).rejects.toThrow(
+    "artifact not found: artifacts://reports/a5380726 (did you mean artifacts://reports/a5380726.md?)",
+  );
+  await expect(svc.download("artifacts://reports/totally-missing")).rejects.toThrow(
+    /^artifact not found: artifacts:\/\/reports\/totally-missing$/,
+  );
+});

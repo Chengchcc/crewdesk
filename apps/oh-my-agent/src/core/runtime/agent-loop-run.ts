@@ -1,6 +1,7 @@
 import type { Message } from "@chengchenccc/message";
 import { debugLog } from "../debug-log.js";
 import type { SessionStore } from "../store/session-store.js";
+import { parseFingerprint } from "../tools/file-fingerprint.js";
 import {
   normalizeToolPresentation,
   presentationActivity,
@@ -185,6 +186,12 @@ export async function executeTools(
   const { opts, emit, toolMapRef, controller, rt, state } = ctx;
   const toolMap = toolMapRef.current;
   const results: Array<{ id: string; result: unknown; isError: boolean; terminate: boolean }> = [];
+  // Same-turn edit fingerprint chaining: when a model emits multiple `edit`
+  // calls against the same file in one assistant turn, all calls carry the
+  // pre-turn fingerprint from the prior `read`. Forward the updated
+  // fingerprint produced by earlier edits in THIS batch while preserving
+  // external-mutation detection and cross-turn freshness checks.
+  const batchEditFingerprints = new Map<string, { base: string; current: string }>();
 
   async function runOne(
     call: PendingToolCall,
@@ -277,6 +284,20 @@ export async function executeTools(
         result = { error: blockReason };
         isError = true;
       } else {
+        let editPathKey: string | undefined;
+        let editInputFp: string | undefined;
+        if (
+          call.name === "edit" &&
+          typeof input.path === "string" &&
+          typeof input.fingerprint === "string"
+        ) {
+          editPathKey = input.path.trim();
+          editInputFp = input.fingerprint.trim();
+          const chain = batchEditFingerprints.get(editPathKey);
+          if (chain && editInputFp === chain.base) {
+            input = { ...input, fingerprint: chain.current };
+          }
+        }
         try {
           result = await tool.execute(input, controller?.signal, {
             callId: call.id,
@@ -312,6 +333,22 @@ export async function executeTools(
             }
             if ("terminate" in result) {
               terminate = Boolean((result as { terminate?: unknown }).terminate);
+            }
+            if (
+              !isError &&
+              editPathKey &&
+              editInputFp &&
+              "content" in result &&
+              typeof (result as { content?: unknown }).content === "string"
+            ) {
+              const newFp = parseFingerprint((result as { content: string }).content);
+              if (newFp) {
+                const existing = batchEditFingerprints.get(editPathKey);
+                batchEditFingerprints.set(editPathKey, {
+                  base: existing?.base ?? editInputFp,
+                  current: newFp,
+                });
+              }
             }
           }
         } catch (err) {

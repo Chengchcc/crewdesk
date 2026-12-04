@@ -81,4 +81,26 @@ describe("skill", () => {
     rmSync(linkRoot, { recursive: true, force: true });
     rmSync(realDir, { recursive: true, force: true });
   });
+
+  test("skill_load normalizes hyphens/underscores and lists available skills on miss", async () => {
+    const root = tmpDir("norm");
+    mkdirSync(join(root, "worker_delivery"), { recursive: true });
+    writeFileSync(
+      join(root, "worker_delivery", "SKILL.md"),
+      "---\nname: worker_delivery\ndescription: delivery rules\n---\n\nDeliver cleanly.",
+    );
+    const { plugin: skill } = createSkill({ roots: [root] });
+    const tool = skill.tools!.find((t) => t.name === "skill_load")!;
+
+    const matched = await tool.execute({ name: "worker-delivery" });
+    expect(matched.isError).toBeUndefined();
+    expect(matched.body).toContain("Deliver cleanly.");
+
+    const missing = await tool.execute({ name: "writing-craft" });
+    expect(missing.isError).toBe(true);
+    expect(String(missing.error)).toContain('Skill "writing-craft" not found');
+    expect(String(missing.error)).toContain("worker_delivery");
+    expect(String(missing.error)).toContain("read tool");
+    rmSync(root, { recursive: true, force: true });
+  });
 });

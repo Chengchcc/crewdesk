@@ -1177,7 +1177,8 @@ export function createProductToolsService(deps: ProductToolsServiceDeps): Produc
     if (!deps.pushProject) {
       throw new ProductToolRejectedError("pushing is not available in this deployment");
     }
-    const project = typeof args.project === "string" ? args.project.trim() : "";
+    const rawProject = typeof args.project === "string" ? args.project.trim() : "";
+    const project = rawProject ? unwrapResourceId("project", rawProject) : "";
     const message = typeof args.message === "string" ? args.message.trim() : "";
     if (project === "" || message === "") {
       throw new ProductToolRejectedError("project_push needs project and message");

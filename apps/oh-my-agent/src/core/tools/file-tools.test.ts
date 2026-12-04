@@ -487,6 +487,17 @@ describe("write freshness gate", () => {
       rmSync(locked, { force: true });
     }
   });
+
+  test("editing a directory path reports directory instead of permissions", async () => {
+    const res = await createEditTool({ cwd, freshness: "require" }).execute({
+      path: ".",
+      old_string: "a",
+      new_string: "b",
+      fingerprint: "000000000000",
+    });
+    expect(res.isError).toBe(true);
+    expect(String(res.content)).toContain("directory");
+  });
 });
 
 /** Both provider dialects require tool parameters to be an object schema

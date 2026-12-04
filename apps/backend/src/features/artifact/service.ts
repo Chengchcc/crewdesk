@@ -36,7 +36,26 @@ export function createArtifactService(port: ArtifactPort): ArtifactService {
     async download(url) {
       const ref = parseArtifactUrl(url);
       const rec = await port.get(ref);
-      if (!rec) throw new HttpError(`artifact not found: ${url}`, 404);
+      if (!rec) {
+        // Helpful recovery hint when an agent drops a file extension (e.g. `.md`).
+        let suggestion = "";
+        try {
+          const siblings = await port.list(ref.folder);
+          const prefix = `${ref.filename}.`;
+          const matches = siblings.filter((m) => m.filename.startsWith(prefix));
+          if (matches.length === 1) {
+            suggestion = ` (did you mean ${matches[0]!.url}?)`;
+          } else if (matches.length > 1) {
+            suggestion = ` (did you mean one of: ${matches
+              .slice(0, 3)
+              .map((m) => m.url)
+              .join(", ")}?)`;
+          }
+        } catch {
+          /* best-effort hint only */
+        }
+        throw new HttpError(`artifact not found: ${url}${suggestion}`, 404);
+      }
       return {
         content: rec.content,
         encoding: rec.encoding,

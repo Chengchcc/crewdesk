@@ -308,10 +308,20 @@ export async function wireProductTools(deps: ProductToolsWiringDeps) {
     pushProject: async ({ agentId, runId, project, message, note }) => {
       const agent = await agentSvc.getById(agentId).catch(() => null);
       if (agent === null) return { ok: false as const, error: `agent not found: ${agentId}` };
-      const named = projectSvc
-        .list()
-        .find((candidate) => candidate.projectId === project || candidate.name === project);
-      if (named === undefined) return { ok: false as const, error: `unknown project: ${project}` };
+      const allProjects = projectSvc.list();
+      const named = allProjects.find(
+        (candidate) => candidate.projectId === project || candidate.name === project,
+      );
+      if (named === undefined) {
+        const bound = allProjects
+          .filter((p) => agent.config.runtime_config.projects.includes(p.projectId))
+          .map((p) => `${p.name} (${p.projectId})`)
+          .join(", ");
+        return {
+          ok: false as const,
+          error: `unknown project: ${project}${bound ? ` (bound projects: ${bound})` : ""}`,
+        };
+      }
       if (!agent.config.runtime_config.projects.includes(named.projectId)) {
         return { ok: false as const, error: `${agentId} is not bound to ${named.name}` };
       }
